@@ -83,6 +83,30 @@ func (s *Edit) GetVotes(ctx context.Context, editID uuid.UUID) ([]models.EditVot
 	return converter.EditVotesToModels(votes), nil
 }
 
+// LoadVotesByEditIDs returns votes grouped in the same order as the supplied edit IDs.
+func (s *Edit) LoadVotesByEditIDs(ctx context.Context, ids []uuid.UUID) ([][]models.EditVote, []error) {
+	if len(ids) == 0 {
+		return make([][]models.EditVote, 0), nil
+	}
+
+	votes, err := s.queries.GetEditVotesByEditIDs(ctx, ids)
+	if err != nil {
+		return nil, errutil.DuplicateError(err, len(ids))
+	}
+
+	byEditID := make(map[uuid.UUID][]models.EditVote, len(ids))
+	for _, vote := range converter.EditVotesToModels(votes) {
+		byEditID[vote.EditID] = append(byEditID[vote.EditID], vote)
+	}
+
+	result := make([][]models.EditVote, len(ids))
+	for i, id := range ids {
+		result[i] = byEditID[id]
+	}
+
+	return result, nil
+}
+
 func (s *Edit) Delete(ctx context.Context, id uuid.UUID) (bool, error) {
 	err := s.queries.DeleteEdit(ctx, id)
 	if err != nil {
@@ -1288,12 +1312,7 @@ func decideEdit(tally editTally) models.VoteStatusEnum {
 	}
 
 	if tally.FullPeriodElapsed {
-		netThreshold := 0
-		if tally.Destructive {
-			// Require at least +1 votes to pass destructive edits
-			netThreshold = 1
-		}
-		if tally.Accept-tally.Reject >= netThreshold {
+		if tally.Accept-tally.Reject >= netVoteThreshold(tally.Destructive) {
 			return models.VoteStatusEnumAccepted
 		}
 		return models.VoteStatusEnumRejected
@@ -1302,14 +1321,30 @@ func decideEdit(tally editTally) models.VoteStatusEnum {
 	return models.VoteStatusEnumPending
 }
 
-func (s *Edit) resolveEditStatus(ctx context.Context, edit *models.Edit) (models.VoteStatusEnum, error) {
-	votes, err := s.queries.GetEditVotes(ctx, edit.ID)
+// Require at least +1 votes to pass destructive edits
+func netVoteThreshold(destructive bool) int {
+	if destructive {
+		return 1
+	}
+	return 0
+}
+
+// Passing reports whether the edit closes as accepted on the votes cast so far.
+func (s *Edit) Passing(edit *models.Edit) bool {
+	return edit.VoteCount >= netVoteThreshold(edit.IsDestructive())
+}
+
+func (s *Edit) tallyVotes(ctx context.Context, editID uuid.UUID) (accept int, reject int, err error) {
+	votes, err := s.GetVotes(ctx, editID)
 	if err != nil {
-		return models.VoteStatusEnumPending, err
+		return 0, 0, err
 	}
 
-	accept := 0
-	reject := 0
+	accept, reject = countVotes(votes)
+	return accept, reject, nil
+}
+
+func countVotes(votes []models.EditVote) (accept int, reject int) {
 	for _, vote := range votes {
 		switch vote.Vote {
 		case models.VoteTypeEnumAccept.String():
@@ -1319,12 +1354,42 @@ func (s *Edit) resolveEditStatus(ctx context.Context, edit *models.Edit) (models
 		}
 	}
 
-	// An amended edit restarts its voting period.
-	opened := edit.CreatedAt
+	return accept, reject
+}
+
+// An amended edit restarts its voting period.
+func editOpenedAt(edit *models.Edit) time.Time {
 	if edit.UpdatedAt != nil {
-		opened = *edit.UpdatedAt
+		return *edit.UpdatedAt
 	}
-	elapsed := time.Since(opened).Seconds()
+	return edit.CreatedAt
+}
+
+// ExpiryTime is when the edit closes if no further votes are cast.
+func (s *Edit) ExpiryTime(edit *models.Edit, votes []models.EditVote) *time.Time {
+	duration := config.GetVotingPeriod()
+
+	if edit.IsDestructive() {
+		accept, reject := countVotes(votes)
+
+		threshold := config.GetVoteApplicationThreshold()
+		unanimous := (accept >= threshold && reject == 0) || (reject >= threshold && accept == 0)
+		if threshold > 0 && unanimous {
+			duration = config.GetMinDestructiveVotingPeriod()
+		}
+	}
+
+	expiry := editOpenedAt(edit).Add(time.Second * time.Duration(duration))
+	return &expiry
+}
+
+func (s *Edit) resolveEditStatus(ctx context.Context, edit *models.Edit) (models.VoteStatusEnum, error) {
+	accept, reject, err := s.tallyVotes(ctx, edit.ID)
+	if err != nil {
+		return models.VoteStatusEnumPending, err
+	}
+
+	elapsed := time.Since(editOpenedAt(edit)).Seconds()
 
 	return decideEdit(editTally{
 		Accept:            accept,
