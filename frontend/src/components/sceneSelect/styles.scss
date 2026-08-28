@@ -11,8 +11,16 @@
 
   &-select {
     display: inline-block;
-    margin-left: auto;
     width: 25rem;
+
+    &-thumb {
+      aspect-ratio: 16 / 9;
+      flex-shrink: 0;
+      height: 4rem;
+      margin-right: 0.5rem;
+      object-fit: cover;
+      width: auto;
+    }
 
     &-value {
       font-size: 14px;

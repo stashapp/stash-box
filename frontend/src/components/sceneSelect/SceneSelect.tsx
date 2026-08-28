@@ -3,7 +3,7 @@ import debounce from "p-debounce";
 import { type FC, useState } from "react";
 import type { OnChangeValue } from "react-select";
 import Async from "react-select/async";
-import { SearchInput, TagLink } from "src/components/fragments";
+import { SearchInput, TagLink, Thumbnail } from "src/components/fragments";
 import type {
   SearchScenesQuery,
   SearchScenesQueryVariables,
@@ -31,13 +31,33 @@ interface SceneSelectProps {
 interface SearchResult {
   value: Scene;
   label: string;
-  sublabel: string;
 }
 
 const CLASSNAME = "SceneSelect";
 const CLASSNAME_LIST = `${CLASSNAME}-list`;
 const CLASSNAME_SELECT = `${CLASSNAME}-select`;
 const CLASSNAME_CONTAINER = `${CLASSNAME}-container`;
+
+export const SceneSelectRow: FC<{ scene: Scene }> = ({ scene }) => (
+  <div className="d-flex">
+    <Thumbnail
+      image={scene.images[0]?.url}
+      className={`${CLASSNAME_SELECT}-thumb`}
+      alt={scene.title}
+      size={300}
+    />
+    <div>
+      <div className={`${CLASSNAME_SELECT}-value`}>
+        {scene.deleted ? <del>{scene.title}</del> : scene.title}
+      </div>
+      <div className={`${CLASSNAME_SELECT}-subvalue`}>
+        {[scene.release_date, scene.studio?.name]
+          .filter(Boolean)
+          .join(" \u2022 ")}
+      </div>
+    </div>
+  </div>
+);
 
 const SceneSelect: FC<SceneSelectProps> = ({
   scenes: initialScenes = [],
@@ -92,9 +112,6 @@ const SceneSelect: FC<SceneSelectProps> = ({
       .map((scene) => ({
         value: scene,
         label: scene.title ?? "",
-        sublabel: [scene.release_date, scene.studio?.name]
-          .filter(Boolean)
-          .join(" \u2022 "),
       }));
 
     return results.length > 0 ? [{ label: "Scenes", options: results }] : [];
@@ -102,20 +119,14 @@ const SceneSelect: FC<SceneSelectProps> = ({
 
   const debouncedLoadOptions = debounce(handleSearch, 400);
 
-  const formatOptionLabel = ({ label, sublabel, value }: SearchResult) => (
-    <div>
-      <div className={`${CLASSNAME_SELECT}-value`}>
-        {value.deleted ? <del>{label}</del> : label}
-      </div>
-      <div className={`${CLASSNAME_SELECT}-subvalue`}>{sublabel}</div>
-    </div>
+  const formatOptionLabel = ({ value }: SearchResult) => (
+    <SceneSelectRow scene={value} />
   );
 
   return (
     <div className={CLASSNAME}>
       <div className={CLASSNAME_LIST}>{sceneList}</div>
       <div className={CLASSNAME_CONTAINER}>
-        <span>{message}</span>
         <Async
           isMulti={false}
           inputId={inputId}
@@ -123,7 +134,7 @@ const SceneSelect: FC<SceneSelectProps> = ({
           className={`react-select ${CLASSNAME_SELECT}`}
           onChange={handleChange}
           loadOptions={debouncedLoadOptions}
-          placeholder="Search for scene"
+          placeholder={message}
           noOptionsMessage={({ inputValue }) =>
             inputValue === "" ? null : `No scenes found for "${inputValue}"`
           }
