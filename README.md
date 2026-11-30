@@ -83,6 +83,8 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `vote_application_threshold` | `3` | Number of same votes required for immediate application of an edit. Set to zero to disable automatic application. |
 | `voting_period` | `345600` | Time, in seconds, before a voting period is closed. |
 | `min_destructive_voting_period` | `172800` | Minimum time, in seconds, that needs to pass before a destructive edit can be immediately applied with sufficient positive votes. |
+| `wikidata_user_agent` | (none) | User agent for the birthplace cache worker, including contact information. Set this to enable Wikidata requests. Also configurable via `STASH_BOX_WIKIDATA_USER_AGENT`. |
+| `wikidata_access_token` | (none) | Optional Wikimedia OAuth bearer token. Prefer the `STASH_BOX_WIKIDATA_ACCESS_TOKEN` environment variable for this secret. |
 | `vote_cron_interval` | `5m` | Time between runs to close edits whose voting periods have ended. |
 | `edit_update_limit` | `1` | Number of times an edit can be updated by the creator. |
 | `email_host` | (none) | Address of the SMTP server. Required to send emails for activation and recovery purposes. |
@@ -122,6 +124,8 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `autocert.domain` | (none) | The domain to generate certificates for.|
 | `autocert.email` | (none) | A valid email. Will be submitted to Let's Encrypt, but otherwise not made public. |
 | `mod_audit_retention_days` | 30 | Number of days to retain audit logs of moderator actions. Set `0` to disable. |
+
+The Wikidata worker batches place lookups, shares its request budget across instances using the same database, and honors Wikimedia's `Retry-After`. Keep each database on its own OAuth identity if you operate multiple deployments. Exact QID filtering works while the worker resolves ancestry. Historical ancestor filters use the recorded birth date or partial date and the date ranges available in Wikidata.
 
 ## SSL (HTTPS)
 

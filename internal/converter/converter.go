@@ -227,6 +227,7 @@ func PerformerCreateInputToPerformer(input models.PerformerCreateInput) models.P
 		Disambiguation:  input.Disambiguation,
 		Gender:          input.Gender,
 		BirthDate:       input.Birthdate,
+		BirthplaceQid:   input.BirthplaceQid,
 		DeathDate:       input.Deathdate,
 		Ethnicity:       input.Ethnicity,
 		Country:         input.Country,
@@ -253,6 +254,9 @@ func UpdatePerformerFromUpdateInput(performer *models.Performer, input models.Pe
 	}
 	if input.Gender != nil {
 		performer.Gender = input.Gender
+	}
+	if input.BirthplaceQid != nil {
+		performer.BirthplaceQid = input.BirthplaceQid
 	}
 	if input.Birthdate != nil {
 		performer.BirthDate = input.Birthdate

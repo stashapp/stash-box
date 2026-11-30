@@ -16,6 +16,20 @@ import (
 
 type performerResolver struct{ *Resolver }
 
+func (r *performerResolver) BirthplaceLabel(ctx context.Context, obj *models.Performer) (*string, error) {
+	if obj.BirthplaceQid == nil {
+		return nil, nil
+	}
+	return r.services.Performer().BirthplaceLabel(ctx, *obj.BirthplaceQid)
+}
+
+func (r *performerResolver) BirthplaceCountry(ctx context.Context, obj *models.Performer) (*string, error) {
+	if obj.BirthplaceQid == nil {
+		return nil, nil
+	}
+	return r.services.Performer().BirthplaceCountry(ctx, *obj.BirthplaceQid, obj.BirthDate)
+}
+
 func (r *performerResolver) ID(ctx context.Context, obj *models.Performer) (string, error) {
 	return obj.ID.String(), nil
 }

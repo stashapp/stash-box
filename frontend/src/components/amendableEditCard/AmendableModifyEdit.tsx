@@ -240,6 +240,13 @@ const renderAmendablePerformerDetails = (
       showDiff={showDiff}
     />
     <AmendableChangeRow
+      name="Birthplace"
+      field="birthplace_qid"
+      newValue={performerDetails.birthplace_qid}
+      oldValue={oldPerformerDetails?.birthplace_qid}
+      showDiff={showDiff}
+    />
+    <AmendableChangeRow
       name="Deathdate"
       field="deathdate"
       newValue={performerDetails.deathdate}

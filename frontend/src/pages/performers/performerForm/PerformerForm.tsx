@@ -10,6 +10,7 @@ import { Col, Form, Row, Tab, Tabs } from "react-bootstrap";
 import { Controller, useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import Select from "react-select";
+import { BirthplaceSelect } from "src/components/birthplaceSelect/BirthplaceSelect";
 import { renderPerformerDetails } from "src/components/editCard/ModifyEdit";
 import EditImages from "src/components/editImages";
 import {
@@ -156,6 +157,10 @@ const PerformerForm: FC<PerformerProps> = ({
       disambiguation: initial?.disambiguation ?? performer?.disambiguation,
       aliases: initialAliases,
       gender: initial?.gender ?? performer?.gender ?? "",
+      birthplace_qid:
+        initial?.birthplace_qid === undefined
+          ? (performer?.birthplace_qid ?? undefined)
+          : initial.birthplace_qid,
       birthdate: initial?.birthdate ?? performer?.birth_date ?? undefined,
       deathdate: initial?.deathdate ?? performer?.death_date ?? undefined,
       eye_color: getEnumValue(
@@ -235,6 +240,7 @@ const PerformerForm: FC<PerformerProps> = ({
       name: data.name,
       disambiguation: data.disambiguation,
       gender: GenderEnum[data.gender as keyof typeof GenderEnum] || null,
+      birthplace_qid: data.birthplace_qid,
       birthdate: data.birthdate,
       deathdate: data.deathdate,
       eye_color:
@@ -292,6 +298,7 @@ const PerformerForm: FC<PerformerProps> = ({
   const metadataErrors = [
     { error: errors.name?.message, tab: "personal" },
     { error: errors.gender?.message, tab: "personal" },
+    { error: errors.birthplace_qid?.message, tab: "personal" },
     { error: errors.birthdate?.message, tab: "personal" },
     { error: errors.deathdate?.message, tab: "personal" },
     { error: errors.career_start_year?.message, tab: "personal" },
@@ -431,6 +438,27 @@ const PerformerForm: FC<PerformerProps> = ({
               <Form.Control.Feedback type="invalid">
                 {errors?.birthdate?.message}
               </Form.Control.Feedback>
+            </Form.Group>
+
+            <Form.Group controlId="birthplace_qid" className="col-3">
+              <Form.Label>Birthplace</Form.Label>
+              <Controller
+                control={control}
+                name="birthplace_qid"
+                render={({ field, fieldState }) => (
+                  <BirthplaceSelect
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    invalid={fieldState.invalid}
+                  />
+                )}
+              />
+              {errors.birthplace_qid && (
+                <Form.Control.Feedback type="invalid" className="d-block">
+                  {errors.birthplace_qid.message}
+                </Form.Control.Feedback>
+              )}
             </Form.Group>
 
             <Form.Group controlId="deathdate" className="col-3">

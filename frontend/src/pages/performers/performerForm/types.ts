@@ -10,6 +10,7 @@ export type InitialPerformer = {
   name?: string | null;
   disambiguation?: string | null;
   gender?: GenderEnum | null;
+  birthplace_qid?: string | null;
   birthdate?: string | null;
   deathdate?: string | null;
   height?: number | null;

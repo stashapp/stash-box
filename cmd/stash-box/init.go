@@ -91,4 +91,6 @@ func initEnvs() {
 	_ = viper.BindEnv("host")
 	_ = viper.BindEnv("port")
 	_ = viper.BindEnv("database")
+	_ = viper.BindEnv("wikidata_user_agent")
+	_ = viper.BindEnv("wikidata_access_token")
 }

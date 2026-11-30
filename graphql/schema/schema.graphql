@@ -15,6 +15,8 @@ type Query {
   """
   findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
   queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
+  """Search for places already in the birthplace cache."""
+  searchBirthplaces(term: String!): [Birthplace!]! @hasRole(role: READ)
 
   #### Studios ####
 

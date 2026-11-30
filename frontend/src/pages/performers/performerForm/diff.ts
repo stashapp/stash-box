@@ -68,6 +68,7 @@ const selectPerformerDetails = (
       name: diffValue(original?.name, data.name),
       disambiguation: diffValue(original?.disambiguation, data.disambiguation),
       gender: diffValue(original?.gender, genderEnum(data.gender)),
+      birthplace_qid: diffValue(original?.birthplace_qid, data.birthplace_qid),
       birthdate: diffValue(original?.birth_date, data.birthdate),
       deathdate: diffValue(original?.death_date, data.deathdate),
       career_start_year: diffValue(
@@ -96,6 +97,7 @@ const selectPerformerDetails = (
       name: diffValue(data.name, original?.name),
       disambiguation: diffValue(data.disambiguation, original?.disambiguation),
       gender: diffValue(genderEnum(data.gender), original?.gender),
+      birthplace_qid: diffValue(data.birthplace_qid, original?.birthplace_qid),
       birthdate: diffValue(data.birthdate, original?.birth_date),
       deathdate: diffValue(data.deathdate, original?.death_date),
       career_start_year: diffValue(

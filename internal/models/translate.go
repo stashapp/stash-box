@@ -73,6 +73,15 @@ func (d *editDiff) enum(oldVal stringEnum, newVal stringEnum) (oldOut *string, n
 	return
 }
 
+var birthplaceQIDPattern = regexp.MustCompile(`^Q[1-9][0-9]{0,19}$`)
+
+func ValidateBirthplaceQID(qid *string) error {
+	if qid != nil && !birthplaceQIDPattern.MatchString(*qid) {
+		return fmt.Errorf("birthplace must be a Wikidata QID")
+	}
+	return nil
+}
+
 var ErrInvalidDate = fmt.Errorf("invalid fuzzy date")
 var dateValidator = regexp.MustCompile(`^\d{4}(-\d{2}){0,2}$`)
 

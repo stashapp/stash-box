@@ -53,6 +53,11 @@ query EditUpdate($id: ID!) {
         ...SceneFragment
       }
     }
+    old_details {
+      ... on PerformerEdit {
+        birthplace_qid
+      }
+    }
     details {
       ... on TagEdit {
         name
@@ -67,6 +72,7 @@ query EditUpdate($id: ID!) {
         name
         disambiguation
         gender
+        birthplace_qid
         birthdate
         deathdate
         ethnicity

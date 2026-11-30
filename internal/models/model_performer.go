@@ -13,6 +13,7 @@ type Performer struct {
 	Name            string          `json:"name"`
 	Disambiguation  *string         `json:"disambiguation,omitempty"`
 	Gender          *GenderEnum     `json:"gender,omitempty"`
+	BirthplaceQid   *string         `json:"birthplace_qid,omitempty"`
 	BirthDate       *string         `json:"birth_date,omitempty"`
 	DeathDate       *string         `json:"death_date,omitempty"`
 	Ethnicity       *EthnicityEnum  `json:"ethnicity,omitempty"`
@@ -88,6 +89,7 @@ func (p *Performer) CopyFromPerformerEdit(input PerformerEdit, old PerformerEdit
 	assign.IntPtr(&p.BandSize, input.BandSize, old.BandSize)
 	assign.IntPtr(&p.HipSize, input.HipSize, old.HipSize)
 	assign.IntPtr(&p.WaistSize, input.WaistSize, old.WaistSize)
+	assign.StringPtr(&p.BirthplaceQid, input.BirthplaceQid, old.BirthplaceQid)
 	assign.StringPtr(&p.BirthDate, input.Birthdate, old.Birthdate)
 	assign.StringPtr(&p.DeathDate, input.Deathdate, old.Deathdate)
 }
@@ -136,6 +138,9 @@ func (p *Performer) ValidateModifyEdit(edit PerformerEditData) error {
 		return err
 	}
 	if err := validator.IntPtr("waist size", edit.Old.WaistSize, p.WaistSize); err != nil {
+		return err
+	}
+	if err := validator.StringPtr("birthplace_qid", edit.Old.BirthplaceQid, p.BirthplaceQid); err != nil {
 		return err
 	}
 	if err := validator.StringPtr("birthdate", edit.Old.Birthdate, p.BirthDate); err != nil {

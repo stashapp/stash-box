@@ -116,6 +116,7 @@ export interface PerformerDetails {
   name?: string | null;
   gender?: GenderEnum | null;
   disambiguation?: string | null;
+  birthplace_qid?: string | null;
   birthdate?: string | null;
   deathdate?: string | null;
   career_start_year?: number | null;
@@ -199,6 +200,12 @@ export const renderPerformerDetails = (
       name="Birthdate"
       newValue={performerDetails.birthdate}
       oldValue={oldPerformerDetails?.birthdate}
+      showDiff={showDiff}
+    />
+    <ChangeRow
+      name="Birthplace"
+      newValue={performerDetails.birthplace_qid}
+      oldValue={oldPerformerDetails?.birthplace_qid}
       showDiff={showDiff}
     />
     <ChangeRow

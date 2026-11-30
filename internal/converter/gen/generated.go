@@ -102,6 +102,10 @@ func (c *CreateParamsConverterImpl) ConvertPerformerToCreateParams(source models
 		xstring5 := *source.DeathDate
 		queriesCreatePerformerParams.Deathdate = &xstring5
 	}
+	if source.BirthplaceQid != nil {
+		xstring6 := *source.BirthplaceQid
+		queriesCreatePerformerParams.BirthplaceQid = &xstring6
+	}
 	return queriesCreatePerformerParams
 }
 func (c *CreateParamsConverterImpl) ConvertSceneToCreateParams(source models.Scene) queries.CreateSceneParams {
@@ -582,21 +586,25 @@ func (c *ModelConverterImpl) ConvertPerformer(source queries.Performer) models.P
 		modelsGenderEnum := c.modelsGenderEnumToModelsGenderEnum2(*source.Gender)
 		modelsPerformer.Gender = &modelsGenderEnum
 	}
+	if source.BirthplaceQid != nil {
+		xstring2 := *source.BirthplaceQid
+		modelsPerformer.BirthplaceQid = &xstring2
+	}
 	if source.Birthdate != nil {
-		xstring2 := *source.Birthdate
-		modelsPerformer.BirthDate = &xstring2
+		xstring3 := *source.Birthdate
+		modelsPerformer.BirthDate = &xstring3
 	}
 	if source.Deathdate != nil {
-		xstring3 := *source.Deathdate
-		modelsPerformer.DeathDate = &xstring3
+		xstring4 := *source.Deathdate
+		modelsPerformer.DeathDate = &xstring4
 	}
 	if source.Ethnicity != nil {
 		modelsEthnicityEnum := c.modelsEthnicityEnumToModelsEthnicityEnum2(*source.Ethnicity)
 		modelsPerformer.Ethnicity = &modelsEthnicityEnum
 	}
 	if source.Country != nil {
-		xstring4 := *source.Country
-		modelsPerformer.Country = &xstring4
+		xstring5 := *source.Country
+		modelsPerformer.Country = &xstring5
 	}
 	if source.EyeColor != nil {
 		modelsEyeColorEnum := c.modelsEyeColorEnumToModelsEyeColorEnum2(*source.EyeColor)
@@ -611,8 +619,8 @@ func (c *ModelConverterImpl) ConvertPerformer(source queries.Performer) models.P
 		modelsPerformer.Height = &xint
 	}
 	if source.CupSize != nil {
-		xstring5 := *source.CupSize
-		modelsPerformer.CupSize = &xstring5
+		xstring6 := *source.CupSize
+		modelsPerformer.CupSize = &xstring6
 	}
 	if source.BandSize != nil {
 		xint2 := *source.BandSize
@@ -1076,6 +1084,10 @@ func (c *UpdateParamsConverterImpl) ConvertPerformerToUpdateParams(source models
 	if source.DeathDate != nil {
 		xstring5 := *source.DeathDate
 		queriesUpdatePerformerParams.Deathdate = &xstring5
+	}
+	if source.BirthplaceQid != nil {
+		xstring6 := *source.BirthplaceQid
+		queriesUpdatePerformerParams.BirthplaceQid = &xstring6
 	}
 	return queriesUpdatePerformerParams
 }

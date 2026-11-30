@@ -48,10 +48,12 @@ type FrontendConfig struct {
 }
 
 type config struct {
-	Host         string `mapstructure:"host"`
-	Port         int    `mapstructure:"port"`
-	Database     string `mapstructure:"database"`
-	ProfilerPort int    `mapstructure:"profiler_port"`
+	WikidataUserAgent   string `mapstructure:"wikidata_user_agent"`
+	WikidataAccessToken string `mapstructure:"wikidata_access_token"`
+	Host                string `mapstructure:"host"`
+	Port                int    `mapstructure:"port"`
+	Database            string `mapstructure:"database"`
+	ProfilerPort        int    `mapstructure:"profiler_port"`
 
 	HTTPUpgrade  bool `mapstructure:"http_upgrade"`
 	IsProduction bool `mapstructure:"is_production"`

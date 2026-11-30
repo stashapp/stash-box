@@ -50,6 +50,13 @@ const SCALAR_FIELDS: ScalarField[] = [
     display: (v) => GenderTypes[v as keyof typeof GenderTypes] ?? asString(v),
   },
   {
+    field: "birthplace_qid",
+    initialKey: "birthplace_qid",
+    label: "Birthplace",
+    get: (p) => p.birthplace_qid,
+    display: asString,
+  },
+  {
     field: "birthdate",
     initialKey: "birthdate",
     label: "Birthdate",

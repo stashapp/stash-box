@@ -74,6 +74,7 @@ fragment EditFragment on Edit {
       removed_urls {
         ...URLFragment
       }
+      birthplace_qid
       birthdate
       deathdate
       ethnicity
@@ -195,6 +196,7 @@ fragment EditFragment on Edit {
       name
       disambiguation
       gender
+      birthplace_qid
       birthdate
       deathdate
       ethnicity

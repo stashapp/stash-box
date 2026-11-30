@@ -8,6 +8,7 @@ fragment PerformerFragment on Performer {
   merged_into_id
   aliases
   gender
+  birthplace_qid
   birth_date
   death_date
   age

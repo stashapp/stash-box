@@ -22,6 +22,12 @@ export const PerformerSchema = yup.object({
     .nullable()
     .oneOf([null, ...Object.keys(GenderEnum)], "Gender is required"),
   disambiguation: yup.string().trim().transform(nullCheck).nullable(),
+  birthplace_qid: yup
+    .string()
+    .trim()
+    .transform(nullCheck)
+    .matches(/^Q[1-9][0-9]{0,19}$/, "Enter a Wikidata QID")
+    .nullable(),
   birthdate: partialDateSchema(maxBirthdate()),
   deathdate: partialDateSchema(maxDeathdate()),
   career_start_year: yup
