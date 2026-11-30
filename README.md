@@ -212,3 +212,37 @@ You can access the GraphQL playground at `host:port/playground`, and the GraphQL
 * Join the [Discord server](https://discord.gg/2TsNFKt), where the community can offer support.
 * Start a [discussion on GitHub](https://github.com/stashapp/stash-box/discussions)
 
+
+### API usage and rate limits
+
+When either feature is enabled, API-key requests to GraphQL and `GET /api/usage` require a stable client name
+of 1–512 bytes. Send it in `Api-User-Agent` or `User-Agent`. The former takes
+precedence. Clients that send the same identifier are counted together.
+
+Both features are opt-in. Omit a list or leave it empty to disable that feature.
+The example below enables both. Periods accept Go durations such as `15m` and `2h`.
+Rate limits also accept `s`, `m`, and `h` for one second, minute, and hour.
+
+```yaml
+api_usage_windows: ["1h", "24h"]
+api_rate_limits: ["60/m", "10000/h"]
+```
+
+Every limit applies over a sliding window shared by all clients on the account.
+An exhausted quota returns HTTP 429 with a `Retry-After` delay in seconds.
+Each admitted request counts once, including requests that later return a
+GraphQL error. Browser session requests are exempt.
+
+When usage windows are configured, use `GET /api/usage` with your API key or signed-in session to read your own
+account totals and per-client counts. An API-key lookup includes itself.
+Each window includes request counts (`total`, `clients`) and cumulative handler
+wall time in nanoseconds (`processing_time_ns`, `client_processing_time_ns`).
+Time includes downstream waits, and concurrent requests each contribute their
+own duration. A request counts at admission and contributes its full elapsed
+time on completion to windows that still include its admission time.
+Counters and quotas live in each server process and reset on restart.
+
+Administrators can open **Admin → API usage** to select a window, filter by
+username, account ID, or user agent, and group request counts and processing
+time by user, user agent, or both. Usernames reflect the most recent tracked
+request from each account.

@@ -107,8 +107,6 @@ func authenticateHandler(fac service.Factory) func(http.Handler) http.Handler {
 				return
 			}
 
-			// TODO - increment api key counters
-
 			ctx = context.WithValue(ctx, auth.ContextUser, u)
 			ctx = context.WithValue(ctx, auth.ContextRoles, roles)
 
@@ -197,7 +195,21 @@ func Start(fac service.Factory, ui embed.FS) {
 		return err
 	})
 
-	r.Handle("/graphql", dataloader.Middleware(fac)(gqlSrv))
+	usage, err := newUsageTracker(config.C.APIUsageWindows, config.C.APIRateLimits)
+	if err != nil {
+		logger.Fatal(err)
+		return
+	}
+	r.Get("/api/admin/usage", usage.adminReport)
+	apiRoutes := chi.Router(r)
+	if usage != nil {
+		go usage.cleanup()
+		apiRoutes = r.With(usage.middleware)
+		if len(usage.windows) > 0 {
+			apiRoutes.Get("/api/usage", usage.report)
+		}
+	}
+	apiRoutes.Handle("/graphql", dataloader.Middleware(fac)(gqlSrv))
 
 	if !config.GetIsProduction() {
 		r.Handle("/playground", gqlPlayground.Handler("GraphQL playground", "/graphql"))
