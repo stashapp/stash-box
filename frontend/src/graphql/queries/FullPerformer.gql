@@ -2,6 +2,8 @@
 query FullPerformer($id: ID!) {
   findPerformer(id: $id) {
     ...PerformerFragment
+    birthplace_label
+    birthplace_country
     studios {
       scene_count
       studio {

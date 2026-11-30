@@ -24,11 +24,7 @@ import {
   ROUTE_PERFORMER_EDIT,
   ROUTE_PERFORMER_MERGE,
 } from "src/constants/route";
-import {
-  GenderEnum,
-  type PerformerFragment as Performer,
-  usePerformer,
-} from "src/graphql";
+import { type FullPerformerQuery, GenderEnum, usePerformer } from "src/graphql";
 import { useCurrentUser } from "src/hooks";
 import {
   createHref,
@@ -40,6 +36,8 @@ import {
 
 const CLASSNAME = "PerformerInfo";
 const CLASSNAME_ACTIONS = "PerformerInfo-actions";
+
+type Performer = NonNullable<FullPerformerQuery["findPerformer"]>;
 
 interface Props {
   performer: Performer;
@@ -152,6 +150,21 @@ export const PerformerInfo: FC<Props> = ({ performer }) => {
                       )}
                     </td>
                   </tr>
+                  {performer.birthplace_qid && (
+                    <tr>
+                      <td>Birthplace</td>
+                      <td>
+                        <a
+                          href={`https://www.wikidata.org/wiki/${performer.birthplace_qid}`}
+                        >
+                          {performer.birthplace_label ??
+                            performer.birthplace_qid}
+                        </a>
+                        {performer.birthplace_country &&
+                          `, ${performer.birthplace_country}`}
+                      </td>
+                    </tr>
+                  )}
                   {performer.death_date && (
                     <tr>
                       <td>Deathdate</td>

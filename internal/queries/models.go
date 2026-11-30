@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -108,6 +109,28 @@ func (ns NullNotificationType) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.NotificationType), nil
+}
+
+type BirthplaceAncestor struct {
+	AncestorQid string                    `db:"ancestor_qid" json:"ancestor_qid"`
+	PlaceQid    string                    `db:"place_qid" json:"place_qid"`
+	ValidPeriod pgtype.Range[pgtype.Date] `db:"valid_period" json:"valid_period"`
+	IsCountry   bool                      `db:"is_country" json:"is_country"`
+}
+
+type BirthplaceParent struct {
+	PlaceQid    string                    `db:"place_qid" json:"place_qid"`
+	ParentQid   string                    `db:"parent_qid" json:"parent_qid"`
+	ValidPeriod pgtype.Range[pgtype.Date] `db:"valid_period" json:"valid_period"`
+	IsCountry   bool                      `db:"is_country" json:"is_country"`
+}
+
+type BirthplacePlace struct {
+	Qid         string             `db:"qid" json:"qid"`
+	Label       *string            `db:"label" json:"label"`
+	Revision    pgtype.Int8        `db:"revision" json:"revision"`
+	FetchedAt   pgtype.Timestamptz `db:"fetched_at" json:"fetched_at"`
+	NextFetchAt pgtype.Timestamptz `db:"next_fetch_at" json:"next_fetch_at"`
 }
 
 type Draft struct {
@@ -254,6 +277,7 @@ type Performer struct {
 	Deleted         bool                   `db:"deleted" json:"deleted"`
 	Birthdate       *string                `db:"birthdate" json:"birthdate"`
 	Deathdate       *string                `db:"deathdate" json:"deathdate"`
+	BirthplaceQid   *string                `db:"birthplace_qid" json:"birthplace_qid"`
 }
 
 type PerformerAlias struct {
@@ -543,4 +567,10 @@ type UserToken struct {
 	Type      string    `db:"type" json:"type"`
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 	ExpiresAt time.Time `db:"expires_at" json:"expires_at"`
+}
+
+type WikidataRequestState struct {
+	Singleton           bool               `db:"singleton" json:"singleton"`
+	NextRequestAt       pgtype.Timestamptz `db:"next_request_at" json:"next_request_at"`
+	ConsecutiveFailures int                `db:"consecutive_failures" json:"consecutive_failures"`
 }

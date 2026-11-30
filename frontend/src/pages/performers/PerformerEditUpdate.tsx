@@ -63,6 +63,15 @@ export const PerformerEditUpdate: FC<{ edit: EditUpdate }> = ({ edit }) => {
     });
   };
 
+  const oldBirthplace = isPerformerEdit(edit.old_details)
+    ? edit.old_details.birthplace_qid
+    : undefined;
+  const initial = {
+    ...edit.details,
+    birthplace_qid:
+      edit.details.birthplace_qid ?? (oldBirthplace ? null : undefined),
+  };
+
   const performerName = edit.target?.name ?? edit.details.name;
 
   return (
@@ -77,7 +86,7 @@ export const PerformerEditUpdate: FC<{ edit: EditUpdate }> = ({ edit }) => {
       <hr />
       <PerformerForm
         performer={edit.target}
-        initial={edit.details}
+        initial={initial}
         options={edit.options}
         callback={doUpdate}
         saving={saving}

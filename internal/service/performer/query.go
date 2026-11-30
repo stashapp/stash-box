@@ -206,6 +206,13 @@ func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input mode
 	if input.Disambiguation != nil {
 		query = queryhelper.ApplyStringCriterion(query, "disambiguation", input.Disambiguation)
 	}
+	if input.BirthplaceQid != nil {
+		query = query.Where(`(performers.birthplace_qid = ? OR performers.birthplace_qid IN (
+   SELECT a.place_qid FROM birthplace_ancestors a
+   WHERE a.ancestor_qid = ?
+     AND (a.valid_period = daterange(NULL, NULL) OR a.valid_period @> birthplace_birth_period(performers.birthdate))
+  ))`, *input.BirthplaceQid, *input.BirthplaceQid)
+	}
 	if input.Country != nil {
 		query = queryhelper.ApplyStringCriterion(query, "country", input.Country)
 	}

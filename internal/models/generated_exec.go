@@ -69,6 +69,11 @@ type DirectiveRoot struct {
 }
 
 type ComplexityRoot struct {
+	Birthplace struct {
+		Label func(childComplexity int) int
+		Qid   func(childComplexity int) int
+	}
+
 	BodyModification struct {
 		Description func(childComplexity int) int
 		Location    func(childComplexity int) int
@@ -388,44 +393,47 @@ type ComplexityRoot struct {
 	}
 
 	Performer struct {
-		Age             func(childComplexity int) int
-		Aliases         func(childComplexity int) int
-		BandSize        func(childComplexity int) int
-		BirthDate       func(childComplexity int) int
-		Birthdate       func(childComplexity int) int
-		BreastType      func(childComplexity int) int
-		CareerEndYear   func(childComplexity int) int
-		CareerStartYear func(childComplexity int) int
-		Country         func(childComplexity int) int
-		Created         func(childComplexity int) int
-		CupSize         func(childComplexity int) int
-		DeathDate       func(childComplexity int) int
-		Deleted         func(childComplexity int) int
-		Disambiguation  func(childComplexity int) int
-		Edits           func(childComplexity int) int
-		Ethnicity       func(childComplexity int) int
-		EyeColor        func(childComplexity int) int
-		Gender          func(childComplexity int) int
-		HairColor       func(childComplexity int) int
-		Height          func(childComplexity int) int
-		HipSize         func(childComplexity int) int
-		ID              func(childComplexity int) int
-		Images          func(childComplexity int) int
-		IsFavorite      func(childComplexity int) int
-		Measurements    func(childComplexity int) int
-		MergedIds       func(childComplexity int) int
-		MergedIntoID    func(childComplexity int) int
-		Name            func(childComplexity int) int
-		Piercings       func(childComplexity int) int
-		QueryScenes     func(childComplexity int, input SceneQueryInput) int
-		SceneCount      func(childComplexity int) int
-		Scenes          func(childComplexity int, input *PerformerScenesInput) int
-		Studios         func(childComplexity int, studioID *uuid.UUID) int
-		Tattoos         func(childComplexity int) int
-		Thumbnail       func(childComplexity int) int
-		Updated         func(childComplexity int) int
-		Urls            func(childComplexity int) int
-		WaistSize       func(childComplexity int) int
+		Age               func(childComplexity int) int
+		Aliases           func(childComplexity int) int
+		BandSize          func(childComplexity int) int
+		BirthDate         func(childComplexity int) int
+		Birthdate         func(childComplexity int) int
+		BirthplaceCountry func(childComplexity int) int
+		BirthplaceLabel   func(childComplexity int) int
+		BirthplaceQid     func(childComplexity int) int
+		BreastType        func(childComplexity int) int
+		CareerEndYear     func(childComplexity int) int
+		CareerStartYear   func(childComplexity int) int
+		Country           func(childComplexity int) int
+		Created           func(childComplexity int) int
+		CupSize           func(childComplexity int) int
+		DeathDate         func(childComplexity int) int
+		Deleted           func(childComplexity int) int
+		Disambiguation    func(childComplexity int) int
+		Edits             func(childComplexity int) int
+		Ethnicity         func(childComplexity int) int
+		EyeColor          func(childComplexity int) int
+		Gender            func(childComplexity int) int
+		HairColor         func(childComplexity int) int
+		Height            func(childComplexity int) int
+		HipSize           func(childComplexity int) int
+		ID                func(childComplexity int) int
+		Images            func(childComplexity int) int
+		IsFavorite        func(childComplexity int) int
+		Measurements      func(childComplexity int) int
+		MergedIds         func(childComplexity int) int
+		MergedIntoID      func(childComplexity int) int
+		Name              func(childComplexity int) int
+		Piercings         func(childComplexity int) int
+		QueryScenes       func(childComplexity int, input SceneQueryInput) int
+		SceneCount        func(childComplexity int) int
+		Scenes            func(childComplexity int, input *PerformerScenesInput) int
+		Studios           func(childComplexity int, studioID *uuid.UUID) int
+		Tattoos           func(childComplexity int) int
+		Thumbnail         func(childComplexity int) int
+		Updated           func(childComplexity int) int
+		Urls              func(childComplexity int) int
+		WaistSize         func(childComplexity int) int
 	}
 
 	PerformerAppearance struct {
@@ -465,6 +473,7 @@ type ComplexityRoot struct {
 		Aliases          func(childComplexity int) int
 		BandSize         func(childComplexity int) int
 		Birthdate        func(childComplexity int) int
+		BirthplaceQid    func(childComplexity int) int
 		BreastType       func(childComplexity int) int
 		CareerEndYear    func(childComplexity int) int
 		CareerStartYear  func(childComplexity int) int
@@ -545,6 +554,7 @@ type ComplexityRoot struct {
 		QueryTags                     func(childComplexity int, input TagQueryInput) int
 		QueryUnorganizedImages        func(childComplexity int, input UnorganizedImagesQueryInput) int
 		QueryUsers                    func(childComplexity int, input UserQueryInput) int
+		SearchBirthplaces             func(childComplexity int, term string) int
 		SearchPerformer               func(childComplexity int, term string, limit *int) int
 		SearchPerformers              func(childComplexity int, term string, limit *int, page *int, perPage *int, filter *PerformerSearchFilter) int
 		SearchScene                   func(childComplexity int, term string, limit *int) int
@@ -1003,6 +1013,9 @@ type PerformerResolver interface {
 	Urls(ctx context.Context, obj *Performer) ([]URL, error)
 	Birthdate(ctx context.Context, obj *Performer) (*FuzzyDate, error)
 
+	BirthplaceLabel(ctx context.Context, obj *Performer) (*string, error)
+	BirthplaceCountry(ctx context.Context, obj *Performer) (*string, error)
+
 	Age(ctx context.Context, obj *Performer) (*int, error)
 
 	Measurements(ctx context.Context, obj *Performer) (*Measurements, error)
@@ -1048,6 +1061,7 @@ type QueryResolver interface {
 	FindPerformer(ctx context.Context, id uuid.UUID) (*Performer, error)
 	FindPerformers(ctx context.Context, ids []uuid.UUID) ([]*Performer, error)
 	QueryPerformers(ctx context.Context, input PerformerQueryInput) (*PerformerQuery, error)
+	SearchBirthplaces(ctx context.Context, term string) ([]Birthplace, error)
 	FindStudio(ctx context.Context, id *uuid.UUID, name *string) (*Studio, error)
 	FindStudios(ctx context.Context, ids []uuid.UUID) ([]*Studio, error)
 	QueryStudios(ctx context.Context, input StudioQueryInput) (*QueryStudiosResultType, error)
@@ -1238,6 +1252,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 	ec := newExecutionContext(nil, e, nil)
 	_ = ec
 	switch typeName + "." + field {
+
+	case "Birthplace.label":
+		if e.ComplexityRoot.Birthplace.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Birthplace.Label(childComplexity), true
+	case "Birthplace.qid":
+		if e.ComplexityRoot.Birthplace.Qid == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Birthplace.Qid(childComplexity), true
 
 	case "BodyModification.description":
 		if e.ComplexityRoot.BodyModification.Description == nil {
@@ -2898,6 +2925,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Performer.Birthdate(childComplexity), true
+	case "Performer.birthplace_country":
+		if e.ComplexityRoot.Performer.BirthplaceCountry == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Performer.BirthplaceCountry(childComplexity), true
+	case "Performer.birthplace_label":
+		if e.ComplexityRoot.Performer.BirthplaceLabel == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Performer.BirthplaceLabel(childComplexity), true
+	case "Performer.birthplace_qid":
+		if e.ComplexityRoot.Performer.BirthplaceQid == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Performer.BirthplaceQid(childComplexity), true
 	case "Performer.breast_type":
 		if e.ComplexityRoot.Performer.BreastType == nil {
 			break
@@ -3294,6 +3339,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PerformerEdit.Birthdate(childComplexity), true
+	case "PerformerEdit.birthplace_qid":
+		if e.ComplexityRoot.PerformerEdit.BirthplaceQid == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PerformerEdit.BirthplaceQid(childComplexity), true
 	case "PerformerEdit.breast_type":
 		if e.ComplexityRoot.PerformerEdit.BreastType == nil {
 			break
@@ -3862,6 +3913,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.QueryUsers(childComplexity, args["input"].(UserQueryInput)), true
+	case "Query.searchBirthplaces":
+		if e.ComplexityRoot.Query.SearchBirthplaces == nil {
+			break
+		}
+
+		args, err := ec.field_Query_searchBirthplaces_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.SearchBirthplaces(childComplexity, args["term"].(string)), true
 	case "Query.searchPerformer":
 		if e.ComplexityRoot.Query.SearchPerformer == nil {
 			break
@@ -6159,6 +6221,11 @@ input BodyModificationInput {
   description: String
 }
 
+type Birthplace {
+  qid: String!
+  label: String
+}
+
 type Performer {
   id: ID!
   name: String!
@@ -6168,6 +6235,10 @@ type Performer {
   urls: [URL!]!
   birthdate: FuzzyDate @deprecated(reason: "Please use ` + "`" + `birth_date` + "`" + `")
   birth_date: String
+  birthplace_qid: String
+  birthplace_label: String
+  """Country inferred from the birthplace and available birth date."""
+  birthplace_country: String
   death_date: String
   age: Int # resolver
   ethnicity: EthnicityEnum
@@ -6227,6 +6298,7 @@ input PerformerCreateInput {
   gender: GenderEnum
   urls: [URLInput!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -6254,6 +6326,7 @@ input PerformerUpdateInput {
   gender: GenderEnum
   urls: [URLInput!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -6283,6 +6356,7 @@ input PerformerEditDetailsInput {
   gender: GenderEnum
   urls: [URLInput!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -6326,6 +6400,7 @@ type PerformerEdit {
   added_urls: [URL!]
   removed_urls: [URL!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -6437,6 +6512,8 @@ input PerformerQueryInput {
 
   birthdate: DateCriterionInput
   deathdate: DateCriterionInput
+  """Match a birthplace or an ancestor valid at the time of birth."""
+  birthplace_qid: String
   birth_year: IntCriterionInput
   age: IntCriterionInput
 
@@ -7371,6 +7448,8 @@ type Query {
   """
   findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
   queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
+  """Search for places already in the birthplace cache."""
+  searchBirthplaces(term: String!): [Birthplace!]! @hasRole(role: READ)
 
   #### Studios ####
 
@@ -7651,6 +7730,16 @@ var parsedSchema = gqlparser.MustLoadSchema(sources...)
 // childFields_* functions provide shared child field context lookups.
 // Each function is generated once per unique object type, deduplicating the
 // switch statements that were previously inlined in every fieldContext_* function.
+
+func (ec *executionContext) childFields_Birthplace(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "qid":
+		return ec.fieldContext_Birthplace_qid(ctx, field)
+	case "label":
+		return ec.fieldContext_Birthplace_label(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Birthplace", field.Name)
+}
 
 func (ec *executionContext) childFields_BodyModification(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
@@ -8054,6 +8143,12 @@ func (ec *executionContext) childFields_Performer(ctx context.Context, field gra
 		return ec.fieldContext_Performer_birthdate(ctx, field)
 	case "birth_date":
 		return ec.fieldContext_Performer_birth_date(ctx, field)
+	case "birthplace_qid":
+		return ec.fieldContext_Performer_birthplace_qid(ctx, field)
+	case "birthplace_label":
+		return ec.fieldContext_Performer_birthplace_label(ctx, field)
+	case "birthplace_country":
+		return ec.fieldContext_Performer_birthplace_country(ctx, field)
 	case "death_date":
 		return ec.fieldContext_Performer_death_date(ctx, field)
 	case "age":
@@ -10304,6 +10399,20 @@ func (ec *executionContext) field_Query_queryUsers_args(ctx context.Context, raw
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_searchBirthplaces_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "term",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["term"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_searchPerformer_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -10591,6 +10700,52 @@ func (ec *executionContext) field___Type_inputFields_args(ctx context.Context, r
 // endregion ***************************** args.gotpl *****************************
 
 // region    **************************** field.gotpl *****************************
+
+func (ec *executionContext) _Birthplace_qid(ctx context.Context, field graphql.CollectedField, obj *Birthplace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Birthplace_qid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Qid, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Birthplace_qid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Birthplace", field, false, false, "String")
+}
+
+func (ec *executionContext) _Birthplace_label(ctx context.Context, field graphql.CollectedField, obj *Birthplace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Birthplace_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Birthplace_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Birthplace", field, false, false, "String")
+}
 
 func (ec *executionContext) _BodyModification_location(ctx context.Context, field graphql.CollectedField, obj *BodyModification) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
@@ -18465,6 +18620,75 @@ func (ec *executionContext) fieldContext_Performer_birth_date(_ context.Context,
 	return graphql.NewScalarFieldContext("Performer", field, false, false, "String")
 }
 
+func (ec *executionContext) _Performer_birthplace_qid(ctx context.Context, field graphql.CollectedField, obj *Performer) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Performer_birthplace_qid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BirthplaceQid, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Performer_birthplace_qid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Performer", field, false, false, "String")
+}
+
+func (ec *executionContext) _Performer_birthplace_label(ctx context.Context, field graphql.CollectedField, obj *Performer) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Performer_birthplace_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Performer().BirthplaceLabel(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Performer_birthplace_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Performer", field, true, true, "String")
+}
+
+func (ec *executionContext) _Performer_birthplace_country(ctx context.Context, field graphql.CollectedField, obj *Performer) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Performer_birthplace_country(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Performer().BirthplaceCountry(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Performer_birthplace_country(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Performer", field, true, true, "String")
+}
+
 func (ec *executionContext) _Performer_death_date(ctx context.Context, field graphql.CollectedField, obj *Performer) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -19998,6 +20222,29 @@ func (ec *executionContext) fieldContext_PerformerEdit_birthdate(_ context.Conte
 	return graphql.NewScalarFieldContext("PerformerEdit", field, false, false, "String")
 }
 
+func (ec *executionContext) _PerformerEdit_birthplace_qid(ctx context.Context, field graphql.CollectedField, obj *PerformerEdit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PerformerEdit_birthplace_qid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BirthplaceQid, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_PerformerEdit_birthplace_qid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PerformerEdit", field, false, false, "String")
+}
+
 func (ec *executionContext) _PerformerEdit_deathdate(ctx context.Context, field graphql.CollectedField, obj *PerformerEdit) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -21038,6 +21285,68 @@ func (ec *executionContext) fieldContext_Query_queryPerformers(ctx context.Conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_queryPerformers_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_searchBirthplaces(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_searchBirthplaces(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().SearchBirthplaces(ctx, fc.Args["term"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal []Birthplace
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []Birthplace
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []Birthplace) graphql.Marshaler {
+			return ec.marshalNBirthplace2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐBirthplaceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_searchBirthplaces(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Birthplace(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_searchBirthplaces_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -32424,7 +32733,7 @@ func (ec *executionContext) unmarshalInputPerformerCreateInput(ctx context.Conte
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "disambiguation", "aliases", "gender", "urls", "birthdate", "deathdate", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "image_ids", "draft_id"}
+	fieldsInOrder := [...]string{"name", "disambiguation", "aliases", "gender", "urls", "birthdate", "birthplace_qid", "deathdate", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "image_ids", "draft_id"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -32473,6 +32782,13 @@ func (ec *executionContext) unmarshalInputPerformerCreateInput(ctx context.Conte
 				return it, err
 			}
 			it.Birthdate = data
+		case "birthplace_qid":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("birthplace_qid"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.BirthplaceQid = data
 		case "deathdate":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deathdate"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -32837,7 +33153,7 @@ func (ec *executionContext) unmarshalInputPerformerEditDetailsInput(ctx context.
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "disambiguation", "aliases", "gender", "urls", "birthdate", "deathdate", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "image_ids", "draft_id"}
+	fieldsInOrder := [...]string{"name", "disambiguation", "aliases", "gender", "urls", "birthdate", "birthplace_qid", "deathdate", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "image_ids", "draft_id"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -32886,6 +33202,13 @@ func (ec *executionContext) unmarshalInputPerformerEditDetailsInput(ctx context.
 				return it, err
 			}
 			it.Birthdate = data
+		case "birthplace_qid":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("birthplace_qid"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.BirthplaceQid = data
 		case "deathdate":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deathdate"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -33158,7 +33481,7 @@ func (ec *executionContext) unmarshalInputPerformerQueryInput(ctx context.Contex
 		asMap["sort"] = "CREATED_AT"
 	}
 
-	fieldsInOrder := [...]string{"names", "name", "alias", "disambiguation", "gender", "url", "birthdate", "deathdate", "birth_year", "age", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "is_favorite", "performed_with", "studio_id", "page", "per_page", "direction", "sort"}
+	fieldsInOrder := [...]string{"names", "name", "alias", "disambiguation", "gender", "url", "birthdate", "deathdate", "birthplace_qid", "birth_year", "age", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "is_favorite", "performed_with", "studio_id", "page", "per_page", "direction", "sort"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -33221,6 +33544,13 @@ func (ec *executionContext) unmarshalInputPerformerQueryInput(ctx context.Contex
 				return it, err
 			}
 			it.Deathdate = data
+		case "birthplace_qid":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("birthplace_qid"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.BirthplaceQid = data
 		case "birth_year":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("birth_year"))
 			data, err := ec.unmarshalOIntCriterionInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐIntCriterionInput(ctx, v)
@@ -33508,7 +33838,7 @@ func (ec *executionContext) unmarshalInputPerformerUpdateInput(ctx context.Conte
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"id", "name", "disambiguation", "aliases", "gender", "urls", "birthdate", "deathdate", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "image_ids"}
+	fieldsInOrder := [...]string{"id", "name", "disambiguation", "aliases", "gender", "urls", "birthdate", "birthplace_qid", "deathdate", "ethnicity", "country", "eye_color", "hair_color", "height", "cup_size", "band_size", "waist_size", "hip_size", "breast_type", "career_start_year", "career_end_year", "tattoos", "piercings", "image_ids"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -33564,6 +33894,13 @@ func (ec *executionContext) unmarshalInputPerformerUpdateInput(ctx context.Conte
 				return it, err
 			}
 			it.Birthdate = data
+		case "birthplace_qid":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("birthplace_qid"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.BirthplaceQid = data
 		case "deathdate":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("deathdate"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -37109,6 +37446,44 @@ func (ec *executionContext) _SceneDraftTag(ctx context.Context, sel ast.Selectio
 
 // region    **************************** object.gotpl ****************************
 
+var birthplaceImplementors = []string{"Birthplace"}
+
+func (ec *executionContext) _Birthplace(ctx context.Context, sel ast.SelectionSet, obj *Birthplace) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, birthplaceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Birthplace")
+		case "qid":
+			out.Values[i] = ec._Birthplace_qid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._Birthplace_label(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var bodyModificationImplementors = []string{"BodyModification"}
 
 func (ec *executionContext) _BodyModification(ctx context.Context, sel ast.SelectionSet, obj *BodyModification) graphql.Marshaler {
@@ -39430,6 +39805,23 @@ func (ec *executionContext) _Performer(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "birthplace_qid":
+			out.Values[i] = ec._Performer_birthplace_qid(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "birthplace_label":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Performer_birthplace_label(ctx, field, obj)
+				})
+		case "birthplace_country":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Performer_birthplace_country(ctx, field, obj)
+				})
 		case "death_date":
 			out.Values[i] = ec._Performer_death_date(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -39830,6 +40222,11 @@ func (ec *executionContext) _PerformerEdit(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "birthplace_qid":
+			out.Values[i] = ec._PerformerEdit_birthplace_qid(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "deathdate":
 			out.Values[i] = ec._PerformerEdit_deathdate(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -40134,6 +40531,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_queryPerformers(ctx, field)
+				})
+		case "searchBirthplaces":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_searchBirthplaces(ctx, field)
 				})
 		case "findStudio":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -42798,6 +43201,26 @@ func (ec *executionContext) unmarshalNAmendItemRemoval2githubᚗcomᚋstashapp�
 func (ec *executionContext) unmarshalNApproveEditInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐApproveEditInput(ctx context.Context, v any) (ApproveEditInput, error) {
 	res, err := ec.unmarshalInputApproveEditInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNBirthplace2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐBirthplace(ctx context.Context, sel ast.SelectionSet, v Birthplace) graphql.Marshaler {
+	return ec._Birthplace(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNBirthplace2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐBirthplaceᚄ(ctx context.Context, sel ast.SelectionSet, v []Birthplace) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNBirthplace2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐBirthplace(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalNBodyModification2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐBodyModification(ctx context.Context, sel ast.SelectionSet, v BodyModification) graphql.Marshaler {

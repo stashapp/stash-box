@@ -18,9 +18,16 @@ func (r *queryResolver) FindPerformers(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 func (r *queryResolver) QueryPerformers(ctx context.Context, input models.PerformerQueryInput) (*models.PerformerQuery, error) {
+	if err := models.ValidateBirthplaceQID(input.BirthplaceQid); err != nil {
+		return nil, err
+	}
 	return &models.PerformerQuery{
 		Filter: input,
 	}, nil
+}
+
+func (r *queryResolver) SearchBirthplaces(ctx context.Context, term string) ([]models.Birthplace, error) {
+	return r.services.Performer().SearchBirthplaces(ctx, term)
 }
 
 type queryPerformerResolver struct{ *Resolver }

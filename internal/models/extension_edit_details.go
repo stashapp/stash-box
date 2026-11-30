@@ -43,6 +43,9 @@ func (e TagEditDetailsInput) TagEditFromCreate(inputArgs utils.ArgumentsQuery) T
 }
 
 func (e PerformerEditDetailsInput) PerformerEditFromDiff(orig Performer, inputArgs utils.ArgumentsQuery) (*PerformerEditData, error) {
+	if err := ValidateBirthplaceQID(e.BirthplaceQid); err != nil {
+		return nil, err
+	}
 	if err := ValidateFuzzyString(e.Birthdate); err != nil {
 		return nil, err
 	}
@@ -63,6 +66,9 @@ func (e PerformerEditDetailsInput) PerformerEditFromDiff(orig Performer, inputAr
 	}
 	if e.Gender != nil || inputArgs.Field("gender").IsNull() {
 		oldData.Gender, newData.Gender = ed.enum(orig.Gender, e.Gender)
+	}
+	if e.BirthplaceQid != nil || inputArgs.Field("birthplace_qid").IsNull() {
+		oldData.BirthplaceQid, newData.BirthplaceQid = ed.string(orig.BirthplaceQid, e.BirthplaceQid)
 	}
 	if e.Birthdate != nil || inputArgs.Field("birthdate").IsNull() {
 		oldData.Birthdate, newData.Birthdate = ed.string(orig.BirthDate, e.Birthdate)

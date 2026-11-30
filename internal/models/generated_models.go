@@ -69,6 +69,11 @@ type ApproveEditInput struct {
 	ID uuid.UUID `json:"id"`
 }
 
+type Birthplace struct {
+	Qid   string  `json:"qid"`
+	Label *string `json:"label,omitempty"`
+}
+
 type BodyModification struct {
 	Location    string  `json:"location"`
 	Description *string `json:"description,omitempty"`
@@ -537,6 +542,7 @@ type PerformerCreateInput struct {
 	Gender          *GenderEnum             `json:"gender,omitempty"`
 	Urls            []URL                   `json:"urls,omitempty"`
 	Birthdate       *string                 `json:"birthdate,omitempty"`
+	BirthplaceQid   *string                 `json:"birthplace_qid,omitempty"`
 	Deathdate       *string                 `json:"deathdate,omitempty"`
 	Ethnicity       *EthnicityEnum          `json:"ethnicity,omitempty"`
 	Country         *string                 `json:"country,omitempty"`
@@ -590,6 +596,7 @@ type PerformerEditDetailsInput struct {
 	Gender          *GenderEnum             `json:"gender,omitempty"`
 	Urls            []URL                   `json:"urls,omitempty"`
 	Birthdate       *string                 `json:"birthdate,omitempty"`
+	BirthplaceQid   *string                 `json:"birthplace_qid,omitempty"`
 	Deathdate       *string                 `json:"deathdate,omitempty"`
 	Ethnicity       *EthnicityEnum          `json:"ethnicity,omitempty"`
 	Country         *string                 `json:"country,omitempty"`
@@ -641,9 +648,11 @@ type PerformerQueryInput struct {
 	Disambiguation *StringCriterionInput `json:"disambiguation,omitempty"`
 	Gender         *GenderFilterEnum     `json:"gender,omitempty"`
 	// Filter to search urls - assumes like query unless quoted
-	URL             *string                         `json:"url,omitempty"`
-	Birthdate       *DateCriterionInput             `json:"birthdate,omitempty"`
-	Deathdate       *DateCriterionInput             `json:"deathdate,omitempty"`
+	URL       *string             `json:"url,omitempty"`
+	Birthdate *DateCriterionInput `json:"birthdate,omitempty"`
+	Deathdate *DateCriterionInput `json:"deathdate,omitempty"`
+	// Match a birthplace or an ancestor valid at the time of birth.
+	BirthplaceQid   *string                         `json:"birthplace_qid,omitempty"`
 	BirthYear       *IntCriterionInput              `json:"birth_year,omitempty"`
 	Age             *IntCriterionInput              `json:"age,omitempty"`
 	Ethnicity       *EthnicityFilterEnum            `json:"ethnicity,omitempty"`
@@ -699,6 +708,7 @@ type PerformerUpdateInput struct {
 	Gender          *GenderEnum             `json:"gender,omitempty"`
 	Urls            []URL                   `json:"urls,omitempty"`
 	Birthdate       *string                 `json:"birthdate,omitempty"`
+	BirthplaceQid   *string                 `json:"birthplace_qid,omitempty"`
 	Deathdate       *string                 `json:"deathdate,omitempty"`
 	Ethnicity       *EthnicityEnum          `json:"ethnicity,omitempty"`
 	Country         *string                 `json:"country,omitempty"`

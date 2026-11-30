@@ -84,6 +84,11 @@ input BodyModificationInput {
   description: String
 }
 
+type Birthplace {
+  qid: String!
+  label: String
+}
+
 type Performer {
   id: ID!
   name: String!
@@ -93,6 +98,10 @@ type Performer {
   urls: [URL!]!
   birthdate: FuzzyDate @deprecated(reason: "Please use `birth_date`")
   birth_date: String
+  birthplace_qid: String
+  birthplace_label: String
+  """Country inferred from the birthplace and available birth date."""
+  birthplace_country: String
   death_date: String
   age: Int # resolver
   ethnicity: EthnicityEnum
@@ -152,6 +161,7 @@ input PerformerCreateInput {
   gender: GenderEnum
   urls: [URLInput!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -179,6 +189,7 @@ input PerformerUpdateInput {
   gender: GenderEnum
   urls: [URLInput!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -208,6 +219,7 @@ input PerformerEditDetailsInput {
   gender: GenderEnum
   urls: [URLInput!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -251,6 +263,7 @@ type PerformerEdit {
   added_urls: [URL!]
   removed_urls: [URL!]
   birthdate: String
+  birthplace_qid: String
   deathdate: String
   ethnicity: EthnicityEnum
   country: String
@@ -362,6 +375,8 @@ input PerformerQueryInput {
 
   birthdate: DateCriterionInput
   deathdate: DateCriterionInput
+  """Match a birthplace or an ancestor valid at the time of birth."""
+  birthplace_qid: String
   birth_year: IntCriterionInput
   age: IntCriterionInput
 

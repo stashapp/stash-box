@@ -1,0 +1,6 @@
+query SearchBirthplaces($term: String!) {
+  searchBirthplaces(term: $term) {
+    qid
+    label
+  }
+}

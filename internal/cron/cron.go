@@ -150,6 +150,17 @@ func Init(fac service.Factory) {
 	c := cron.New()
 	cronJobs := Cron{fac}
 
+	if config.C.WikidataUserAgent != "" {
+		_, err := c.AddFunc("@every 2s", func() {
+			if err := fac.Performer().RefreshBirthplaces(context.Background()); err != nil {
+				logger.Errorf("Error refreshing performer birthplaces: %s", err)
+			}
+		})
+		if err != nil {
+			panic(err.Error())
+		}
+	}
+
 	_, err := c.AddFunc("@every 5m", cronJobs.cleanDrafts)
 	if err != nil {
 		panic(err.Error())
@@ -204,7 +215,7 @@ func Init(fac service.Factory) {
 			panic(err.Error())
 		}
 
-		c.Start()
 		logger.Debugf("Edit cronjob initialized to run every %s", interval)
 	}
+	c.Start()
 }

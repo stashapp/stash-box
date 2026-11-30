@@ -13,6 +13,7 @@ import (
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
+	"github.com/stashapp/stash-box/pkg/utils"
 )
 
 // Performer handles performer-related operations
@@ -232,6 +233,9 @@ func (s *Performer) GetURLs(ctx context.Context, performerID uuid.UUID) ([]model
 // Mutations
 
 func (s *Performer) Create(ctx context.Context, input models.PerformerCreateInput) (*models.Performer, error) {
+	if err := models.ValidateBirthplaceQID(input.BirthplaceQid); err != nil {
+		return nil, err
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, err
@@ -272,6 +276,9 @@ func (s *Performer) Create(ctx context.Context, input models.PerformerCreateInpu
 }
 
 func (s *Performer) Update(ctx context.Context, input models.PerformerUpdateInput) (*models.Performer, error) {
+	if err := models.ValidateBirthplaceQID(input.BirthplaceQid); err != nil {
+		return nil, err
+	}
 	var performer *models.Performer
 	err := s.withTxn(func(tx *queries.Queries) error {
 		// get the existing performer and modify it
@@ -282,6 +289,9 @@ func (s *Performer) Update(ctx context.Context, input models.PerformerUpdateInpu
 
 		// Populate performer from the input
 		converter.UpdatePerformerFromUpdateInput(updatedPerformer, input)
+		if utils.Arguments(ctx).Field("input").Field("birthplace_qid").IsNull() {
+			updatedPerformer.BirthplaceQid = nil
+		}
 
 		dbPerformer, err := tx.UpdatePerformer(ctx, converter.PerformerToUpdateParams(*updatedPerformer))
 		if err != nil {
