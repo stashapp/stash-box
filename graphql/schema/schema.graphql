@@ -127,6 +127,7 @@ type Query {
   getUnreadNotificationCount: UnreadNotificationCount! @hasRole(role: READ)
 
   ### Moderator Audits ###
+  queryApiUsage(input: ApiUsageQueryInput!): ApiUsageReport! @hasRole(role: ADMIN)
   queryModAudits(input: ModAuditQueryInput!): QueryModAuditsResultType! @hasRole(role: ADMIN)
 
   """

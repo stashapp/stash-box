@@ -1,0 +1,33 @@
+enum ApiUsageGroup {
+  USER
+  USER_AGENT
+  USER_AND_USER_AGENT
+}
+
+input ApiUsageQueryInput {
+  window: String
+  user: String
+  user_agent: String
+  group: ApiUsageGroup! = USER_AND_USER_AGENT
+  page: Int! = 1
+  per_page: Int! = 25
+}
+
+type ApiUsageRow {
+  user_id: String!
+  username: String!
+  user_agent: String!
+  requests: Int!
+  processing_time_seconds: Float!
+}
+
+type ApiUsageReport {
+  enabled: Boolean!
+  windows: [String!]!
+  window: String
+  page: Int!
+  count: Int!
+  requests: Int!
+  processing_time_seconds: Float!
+  rows: [ApiUsageRow!]!
+}
