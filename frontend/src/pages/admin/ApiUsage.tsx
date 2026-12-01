@@ -1,109 +1,44 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Form, Table } from "react-bootstrap";
 import { ErrorMessage } from "src/components/fragments";
-import { getCredentialsSetting, getPlatformURL } from "src/utils/createClient";
+import { List } from "src/components/list";
+import { useApiUsage } from "src/graphql";
+import { ApiUsageGroup, type ApiUsageQueryInput } from "src/graphql/types";
+import { useDebouncedCallback } from "src/hooks";
 
-interface UsageRow {
-  user_id: string;
-  username: string;
-  user_agent: string;
-  requests: number;
-  processing_time_ns: number;
-}
+const PER_PAGE = 25;
+const counts = new Intl.NumberFormat();
+const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
-interface UsageReport {
-  windows: string[];
-  window: string;
-  rows: UsageRow[];
-}
-
-const countFormat = new Intl.NumberFormat();
-const timeFormat = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 3,
-});
+const groups = [
+  { value: ApiUsageGroup.USER_AND_USER_AGENT, label: "User and user agent" },
+  { value: ApiUsageGroup.USER, label: "User" },
+  { value: ApiUsageGroup.USER_AGENT, label: "User agent" },
+];
 
 export default function ApiUsage() {
-  const [report, setReport] = useState<UsageReport>();
-  const [window, setWindow] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [userFilter, setUserFilter] = useState("");
-  const [agentFilter, setAgentFilter] = useState("");
-  const [group, setGroup] = useState("both");
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh explicitly reloads the current window.
-  useEffect(() => {
-    const controller = new AbortController();
-    const url = new URL("api/admin/usage", getPlatformURL());
-    if (window) url.searchParams.set("window", window);
-    setLoading(true);
-    setError("");
-    async function load() {
-      try {
-        const response = await fetch(url, {
-          credentials: getCredentialsSetting(),
-          signal: controller.signal,
-          headers: import.meta.env.VITE_APIKEY
-            ? { ApiKey: import.meta.env.VITE_APIKEY }
-            : undefined,
-        });
-        if (response.status === 404) {
-          throw new Error(
-            "API usage tracking is disabled. Configure api_usage_windows to enable it.",
-          );
-        }
-        if (!response.ok)
-          throw new Error(
-            `Could not load API usage (HTTP ${response.status}).`,
-          );
-        const data: UsageReport = await response.json();
-        if (!controller.signal.aborted) setReport(data);
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          setError(
-            err instanceof Error ? err.message : "Could not load API usage.",
-          );
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [window, refresh]);
-
-  const userQuery = userFilter.trim().toLowerCase();
-  const agentQuery = agentFilter.trim().toLowerCase();
-  const grouped = new Map<string, UsageRow>();
-  let totalRequests = 0;
-  let totalTime = 0;
-  for (const row of report?.rows ?? []) {
-    if (
-      !row.username.toLowerCase().includes(userQuery) &&
-      !row.user_id.toLowerCase().includes(userQuery)
-    )
-      continue;
-    if (!row.user_agent.toLowerCase().includes(agentQuery)) continue;
-    const key = JSON.stringify([
-      group === "agent" ? "" : row.user_id,
-      group === "user" ? "" : row.user_agent,
-    ]);
-    const entry = grouped.get(key);
-    if (entry) {
-      entry.requests += row.requests;
-      entry.processing_time_ns += row.processing_time_ns;
-    } else {
-      grouped.set(key, { ...row });
-    }
-    totalRequests += row.requests;
-    totalTime += row.processing_time_ns;
-  }
-  const rows = Array.from(grouped).sort(
-    ([keyA, a], [keyB, b]) =>
-      b.requests - a.requests || keyA.localeCompare(keyB),
+  const [input, setInput] = useState<ApiUsageQueryInput>({
+    group: ApiUsageGroup.USER_AND_USER_AGENT,
+    page: 1,
+    per_page: PER_PAGE,
+  });
+  const { data, previousData, loading, error, refetch } = useApiUsage({
+    input,
+  });
+  const report = data?.queryApiUsage;
+  const displayed = report ?? previousData?.queryApiUsage;
+  const updateFilters = (filters: Partial<ApiUsageQueryInput>) =>
+    setInput((current) => ({ ...current, ...filters, page: 1 }));
+  const filterUser = useDebouncedCallback(
+    (user: string) => updateFilters({ user }),
+    250,
   );
-  const seconds = (ns: number) => timeFormat.format(ns / 1e9);
+  const filterAgent = useDebouncedCallback(
+    (user_agent: string) => updateFilters({ user_agent }),
+    250,
+  );
+  const showUser = input.group !== ApiUsageGroup.USER_AGENT;
+  const showAgent = input.group !== ApiUsageGroup.USER;
 
   return (
     <section aria-labelledby="api-usage-title">
@@ -114,98 +49,123 @@ export default function ApiUsage() {
         <Button
           variant="secondary"
           disabled={loading}
-          onClick={() => setRefresh(refresh + 1)}
+          onClick={() => {
+            void refetch().catch(() => undefined);
+          }}
         >
           Refresh
         </Button>
       </div>
-      {error && <ErrorMessage error={error} />}
-      {report && (
+
+      {error && <ErrorMessage error={error.message} />}
+      {report?.enabled === false && (
+        <p>
+          API usage tracking is disabled. Configure{" "}
+          <code>api_usage_windows</code> to enable it.
+        </p>
+      )}
+      {displayed?.enabled && (
         <div className="row g-3 mb-3">
           <Form.Group controlId="usage-window" className="col-sm-6 col-lg-3">
             <Form.Label>Window</Form.Label>
             <Form.Select
-              value={window || report.window}
-              onChange={(event) => setWindow(event.target.value)}
+              value={input.window ?? displayed.window ?? ""}
+              onChange={(event) =>
+                updateFilters({ window: event.target.value })
+              }
             >
-              {report.windows.map((label) => (
-                <option key={label}>{label}</option>
+              {displayed.windows.map((window) => (
+                <option key={window}>{window}</option>
               ))}
             </Form.Select>
           </Form.Group>
           <Form.Group controlId="usage-group" className="col-sm-6 col-lg-3">
             <Form.Label>Group by</Form.Label>
             <Form.Select
-              value={group}
-              onChange={(event) => setGroup(event.target.value)}
+              value={input.group}
+              onChange={(event) => {
+                const group = groups.find(
+                  ({ value }) => value === event.target.value,
+                );
+                if (group) updateFilters({ group: group.value });
+              }}
             >
-              <option value="both">User and user agent</option>
-              <option value="user">User</option>
-              <option value="agent">User agent</option>
+              {groups.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </Form.Select>
           </Form.Group>
           <Form.Group controlId="usage-user" className="col-sm-6 col-lg-3">
             <Form.Label>Filter by user</Form.Label>
             <Form.Control
-              value={userFilter}
-              onChange={(event) => setUserFilter(event.target.value)}
+              onChange={(event) => filterUser(event.target.value)}
             />
           </Form.Group>
           <Form.Group controlId="usage-agent" className="col-sm-6 col-lg-3">
             <Form.Label>Filter by user agent</Form.Label>
             <Form.Control
-              value={agentFilter}
-              onChange={(event) => setAgentFilter(event.target.value)}
+              onChange={(event) => filterAgent(event.target.value)}
             />
           </Form.Group>
         </div>
       )}
-      {loading && <p role="status">Loading API usage…</p>}
-      {report &&
-        !loading &&
-        !error &&
-        (rows.length === 0 ? (
-          <p>No API requests match this window and filters.</p>
-        ) : (
-          <>
-            <p>
-              {countFormat.format(totalRequests)} requests ·{" "}
-              {seconds(totalTime)} s total processing time
-            </p>
-            <Table responsive striped>
-              <thead>
-                <tr>
-                  {group !== "agent" && <th scope="col">User</th>}
-                  {group !== "user" && <th scope="col">User agent</th>}
-                  <th scope="col" className="text-end">
-                    Requests
-                  </th>
-                  <th scope="col" className="text-end">
-                    Processing time (s)
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(([key, row]) => (
-                  <tr key={key}>
-                    {group !== "agent" && (
-                      <td title={row.user_id}>{row.username || row.user_id}</td>
-                    )}
-                    {group !== "user" && (
-                      <td className="text-break">{row.user_agent}</td>
-                    )}
-                    <td className="text-end">
-                      {countFormat.format(row.requests)}
-                    </td>
-                    <td className="text-end">
-                      {seconds(row.processing_time_ns)}
-                    </td>
+
+      {!error && (loading || report?.enabled) && (
+        <List
+          page={report?.page ?? input.page ?? 1}
+          setPage={(page) => setInput((current) => ({ ...current, page }))}
+          perPage={PER_PAGE}
+          loading={loading}
+          listCount={report?.count}
+          entityName="API usage"
+        >
+          {report && (
+            <>
+              <p>
+                {counts.format(report.requests)} requests ·{" "}
+                {seconds.format(report.processing_time_seconds)} s total
+                processing time
+              </p>
+              <Table responsive striped>
+                <thead>
+                  <tr>
+                    {showUser && <th scope="col">User</th>}
+                    {showAgent && <th scope="col">User agent</th>}
+                    <th scope="col" className="text-end">
+                      Requests
+                    </th>
+                    <th scope="col" className="text-end">
+                      Processing time (s)
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </Table>
-          </>
-        ))}
+                </thead>
+                <tbody>
+                  {report.rows.map((row) => (
+                    <tr key={JSON.stringify([row.user_id, row.user_agent])}>
+                      {showUser && (
+                        <td title={row.user_id}>
+                          {row.username || row.user_id}
+                        </td>
+                      )}
+                      {showAgent && (
+                        <td className="text-break">{row.user_agent}</td>
+                      )}
+                      <td className="text-end">
+                        {counts.format(row.requests)}
+                      </td>
+                      <td className="text-end">
+                        {seconds.format(row.processing_time_seconds)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </>
+          )}
+        </List>
+      )}
     </section>
   );
 }

@@ -3,15 +3,19 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"github.com/gofrs/uuid"
-	"github.com/stashapp/stash-box/internal/auth"
-	"github.com/stashapp/stash-box/internal/models"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/99designs/gqlgen/graphql/handler"
+	"github.com/99designs/gqlgen/graphql/handler/transport"
+	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/auth"
+	"github.com/stashapp/stash-box/internal/models"
 )
 
 func TestUsageOptIn(t *testing.T) {
@@ -45,15 +49,10 @@ func TestUsageAcrossClients(t *testing.T) {
 		r.Header.Set("Api-User-Agent", client)
 		return r.WithContext(context.WithValue(r.Context(), auth.ContextUser, &auth.AuthUser{ID: id}))
 	}
-	handler := tracker.middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		w := httptest.NewRecorder()
-		tracker.report(w, r)
-		var counts map[string]windowUsage
-		if err := json.Unmarshal(w.Body.Bytes(), &counts); err != nil {
-			t.Fatal(err)
-		}
-		if u := counts["1h"]; u.Total == 1 && u.ProcessingTimeNS != 0 {
-			t.Fatalf("in-flight duration = %v", u.ProcessingTimeNS)
+	handler := tracker.middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls := tracker.shards[0].users[id]
+		if call := calls[len(calls)-1]; call.elapsed != 0 {
+			t.Fatalf("in-flight duration = %v", call.elapsed)
 		}
 	}))
 	for _, client := range []string{"one", ""} {
@@ -73,21 +72,13 @@ func TestUsageAcrossClients(t *testing.T) {
 	if _, retry := tracker.admit(&auth.AuthUser{ID: id}, "two"); retry != 0 {
 		t.Fatal(retry)
 	}
-	w = httptest.NewRecorder()
-	tracker.report(w, request(""))
-	var counts map[string]windowUsage
-	if err := json.Unmarshal(w.Body.Bytes(), &counts); err != nil {
-		t.Fatal(err)
+	calls := tracker.shards[0].users[id]
+	if len(calls) != 3 || calls[0].client.Value() != "one" || calls[1].client.Value() != "fallback" {
+		t.Fatalf("unexpected recorded calls: %+v", calls)
 	}
-	if counts["1h"].Total != 2 || counts["24h"].Total != 3 || counts["24h"].Clients["one"] != 1 || counts["1h"].Clients["fallback"] != 1 {
-		t.Fatal(counts)
+	if calls[0].elapsed <= 0 || calls[1].elapsed <= 0 {
+		t.Fatalf("expected completed request durations: %+v", calls)
 	}
-	day, hour := counts["24h"], counts["1h"]
-	one, fallback := day.ClientProcessingTimeNS["one"], day.ClientProcessingTimeNS["fallback"]
-	if one <= 0 || fallback <= 0 || day.ProcessingTimeNS != one+fallback || hour.ProcessingTimeNS != fallback {
-		t.Fatalf("unexpected processing time totals: %+v", counts)
-	}
-
 }
 
 func TestConcurrentUsageQuota(t *testing.T) {
@@ -128,36 +119,64 @@ func TestAdminUsageReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := &auth.AuthUser{ID: uuid.Nil, Name: "alice"}
-	sequence, _ := tracker.admit(user, "Client")
-	tracker.finish(user.ID, sequence, time.Now().Add(-time.Second))
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/admin/usage?window=24h", nil)
-	ctx := context.WithValue(req.Context(), auth.ContextUser, user)
-	w := httptest.NewRecorder()
-	tracker.adminReport(w, req.WithContext(ctx))
-	if w.Code != http.StatusForbidden {
-		t.Fatal(w.Code)
+	alice := &auth.AuthUser{Name: "alice"}
+	bob := &auth.AuthUser{ID: uuid.Must(uuid.NewV4()), Name: "bob"}
+	sequence, _ := tracker.admit(alice, "Old")
+	tracker.finish(alice.ID, sequence, time.Now().Add(-time.Second))
+	tracker.shards[0].users[alice.ID][0].at -= 2 * time.Hour
+	for _, user := range []*auth.AuthUser{alice, bob} {
+		sequence, _ := tracker.admit(user, "Shared")
+		tracker.finish(user.ID, sequence, time.Now().Add(-time.Second))
 	}
-	ctx = context.WithValue(ctx, auth.ContextRoles, []models.RoleEnum{models.RoleEnumAdmin})
-	w = httptest.NewRecorder()
-	tracker.adminReport(w, req.WithContext(ctx))
-	var report struct {
-		Window string
-		Rows   []adminUsageRow
+	tracker.admit(bob, "Other")
+
+	resolver := &Resolver{usage: tracker}
+	server := handler.New(models.NewExecutableSchema(models.Config{
+		Resolvers:  resolver,
+		Directives: models.DirectiveRoot{HasRole: HasRoleDirective},
+	}))
+	server.AddTransport(transport.POST{})
+	query := func(input string, roles ...models.RoleEnum) (*models.APIUsageReport, bool) {
+		t.Helper()
+		body := `{"query":"{ queryApiUsage(input: {` + input + `}) { enabled windows window page count requests processing_time_seconds rows { user_id username user_agent requests } } }"}`
+		ctx := context.WithValue(t.Context(), auth.ContextUser, alice)
+		ctx = context.WithValue(ctx, auth.ContextRoles, roles)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/graphql", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, req)
+		var result struct {
+			Data   struct{ QueryAPIUsage *models.APIUsageReport }
+			Errors []json.RawMessage
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatalf("decode report: %v (%s)", err, w.Body.String())
+		}
+		return result.Data.QueryAPIUsage, len(result.Errors) > 0
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &report); err != nil {
-		t.Fatal(err)
+	if report, failed := query(""); !failed || report != nil {
+		t.Fatalf("non-admin received %+v", report)
 	}
-	if w.Code != http.StatusOK || report.Window != "24h" || len(report.Rows) != 1 {
-		t.Fatalf("status %d, report %+v", w.Code, report)
+	admin := models.RoleEnumAdmin
+	first, failed := query("group: USER_AGENT, per_page: 1", admin)
+	if failed || first == nil || first.Window == nil || *first.Window != "1h" || first.Count != 2 || first.Requests != 3 || first.ProcessingTimeSeconds < 2 || len(first.Rows) != 1 || first.Rows[0].UserAgent != "Shared" || first.Rows[0].Requests != 2 {
+		t.Fatalf("first page: %+v", first)
 	}
-	row := report.Rows[0]
-	if row.Username != "alice" || row.UserAgent != "Client" || row.Requests != 1 || row.ProcessingTimeNS < time.Second {
-		t.Fatalf("unexpected row %+v", row)
+	second, failed := query("group: USER_AGENT, page: 2, per_page: 1", admin)
+	if failed || second == nil || second.Page != 2 || second.Requests != 3 || len(second.Rows) != 1 || second.Rows[0].UserAgent != "Other" {
+		t.Fatalf("second page: %+v", second)
 	}
-	w = httptest.NewRecorder()
-	(*usageTracker)(nil).adminReport(w, req.WithContext(ctx))
-	if w.Code != http.StatusNotFound {
-		t.Fatal(w.Code)
+	filtered, failed := query(`group: USER, user_agent: \"shared\", user: \"BOB\"`, admin)
+	if failed || filtered == nil || filtered.Requests != 1 || len(filtered.Rows) != 1 || filtered.Rows[0].Username != "bob" {
+		t.Fatalf("filtered report: %+v", filtered)
+	}
+	day, failed := query(`window: \"24h\"`, admin)
+	if failed || day == nil || day.Requests != 4 {
+		t.Fatalf("24h report: %+v", day)
+	}
+	resolver.usage = nil
+	disabled, failed := query("", admin)
+	if failed || disabled == nil || disabled.Enabled || len(disabled.Windows) != 0 {
+		t.Fatalf("disabled report: %+v", disabled)
 	}
 }

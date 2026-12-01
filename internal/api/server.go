@@ -165,8 +165,16 @@ func Start(fac service.Factory, ui embed.FS) {
 		return errors.New(message)
 	}
 
+	usage, err := newUsageTracker(config.C.APIUsageWindows, config.C.APIRateLimits)
+	if err != nil {
+		logger.Fatal(err)
+		return
+	}
+	resolver := NewResolver(fac)
+	resolver.usage = usage
+
 	gqlConfig := models.Config{
-		Resolvers: NewResolver(fac),
+		Resolvers: resolver,
 		Directives: models.DirectiveRoot{
 			IsUserOwner: IsUserOwnerDirective,
 			HasRole:     HasRoleDirective,
@@ -195,19 +203,10 @@ func Start(fac service.Factory, ui embed.FS) {
 		return err
 	})
 
-	usage, err := newUsageTracker(config.C.APIUsageWindows, config.C.APIRateLimits)
-	if err != nil {
-		logger.Fatal(err)
-		return
-	}
-	r.Get("/api/admin/usage", usage.adminReport)
 	apiRoutes := chi.Router(r)
 	if usage != nil {
 		go usage.cleanup()
 		apiRoutes = r.With(usage.middleware)
-		if len(usage.windows) > 0 {
-			apiRoutes.Get("/api/usage", usage.report)
-		}
 	}
 	apiRoutes.Handle("/graphql", dataloader.Middleware(fac)(gqlSrv))
 

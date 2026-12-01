@@ -69,6 +69,25 @@ type DirectiveRoot struct {
 }
 
 type ComplexityRoot struct {
+	ApiUsageReport struct {
+		Count                 func(childComplexity int) int
+		Enabled               func(childComplexity int) int
+		Page                  func(childComplexity int) int
+		ProcessingTimeSeconds func(childComplexity int) int
+		Requests              func(childComplexity int) int
+		Rows                  func(childComplexity int) int
+		Window                func(childComplexity int) int
+		Windows               func(childComplexity int) int
+	}
+
+	ApiUsageRow struct {
+		ProcessingTimeSeconds func(childComplexity int) int
+		Requests              func(childComplexity int) int
+		UserAgent             func(childComplexity int) int
+		UserID                func(childComplexity int) int
+		Username              func(childComplexity int) int
+	}
+
 	BodyModification struct {
 		Description func(childComplexity int) int
 		Location    func(childComplexity int) int
@@ -531,6 +550,7 @@ type ComplexityRoot struct {
 		GetUnreadNotificationCount    func(childComplexity int) int
 		ImageTypeGroups               func(childComplexity int, target *ImageTypeScopeEnum, includeDisabled *bool) int
 		Me                            func(childComplexity int) int
+		QueryAPIUsage                 func(childComplexity int, input APIUsageQueryInput) int
 		QueryEdits                    func(childComplexity int, input EditQueryInput) int
 		QueryExistingPerformer        func(childComplexity int, input QueryExistingPerformerInput) int
 		QueryExistingScene            func(childComplexity int, input QueryExistingSceneInput) int
@@ -1087,6 +1107,7 @@ type QueryResolver interface {
 	GetConfig(ctx context.Context) (*StashBoxConfig, error)
 	QueryNotifications(ctx context.Context, input QueryNotificationsInput) (*QueryNotificationsResult, error)
 	GetUnreadNotificationCount(ctx context.Context) (*UnreadNotificationCount, error)
+	QueryAPIUsage(ctx context.Context, input APIUsageQueryInput) (*APIUsageReport, error)
 	QueryModAudits(ctx context.Context, input ModAuditQueryInput) (*ModAuditQuery, error)
 	QueryUnorganizedImages(ctx context.Context, input UnorganizedImagesQueryInput) (*UnorganizedImagesQuery, error)
 }
@@ -1238,6 +1259,86 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 	ec := newExecutionContext(nil, e, nil)
 	_ = ec
 	switch typeName + "." + field {
+
+	case "ApiUsageReport.count":
+		if e.ComplexityRoot.ApiUsageReport.Count == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.Count(childComplexity), true
+	case "ApiUsageReport.enabled":
+		if e.ComplexityRoot.ApiUsageReport.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.Enabled(childComplexity), true
+	case "ApiUsageReport.page":
+		if e.ComplexityRoot.ApiUsageReport.Page == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.Page(childComplexity), true
+	case "ApiUsageReport.processing_time_seconds":
+		if e.ComplexityRoot.ApiUsageReport.ProcessingTimeSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.ProcessingTimeSeconds(childComplexity), true
+	case "ApiUsageReport.requests":
+		if e.ComplexityRoot.ApiUsageReport.Requests == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.Requests(childComplexity), true
+	case "ApiUsageReport.rows":
+		if e.ComplexityRoot.ApiUsageReport.Rows == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.Rows(childComplexity), true
+	case "ApiUsageReport.window":
+		if e.ComplexityRoot.ApiUsageReport.Window == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.Window(childComplexity), true
+	case "ApiUsageReport.windows":
+		if e.ComplexityRoot.ApiUsageReport.Windows == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageReport.Windows(childComplexity), true
+
+	case "ApiUsageRow.processing_time_seconds":
+		if e.ComplexityRoot.ApiUsageRow.ProcessingTimeSeconds == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageRow.ProcessingTimeSeconds(childComplexity), true
+	case "ApiUsageRow.requests":
+		if e.ComplexityRoot.ApiUsageRow.Requests == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageRow.Requests(childComplexity), true
+	case "ApiUsageRow.user_agent":
+		if e.ComplexityRoot.ApiUsageRow.UserAgent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageRow.UserAgent(childComplexity), true
+	case "ApiUsageRow.user_id":
+		if e.ComplexityRoot.ApiUsageRow.UserID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageRow.UserID(childComplexity), true
+	case "ApiUsageRow.username":
+		if e.ComplexityRoot.ApiUsageRow.Username == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ApiUsageRow.Username(childComplexity), true
 
 	case "BodyModification.description":
 		if e.ComplexityRoot.BodyModification.Description == nil {
@@ -3723,6 +3824,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Me(childComplexity), true
+	case "Query.queryApiUsage":
+		if e.ComplexityRoot.Query.QueryAPIUsage == nil {
+			break
+		}
+
+		args, err := ec.field_Query_queryApiUsage_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.QueryAPIUsage(childComplexity, args["input"].(APIUsageQueryInput)), true
 	case "Query.queryEdits":
 		if e.ComplexityRoot.Query.QueryEdits == nil {
 			break
@@ -5195,6 +5307,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("ActivateNewUserInput", ec.unmarshalInputActivateNewUserInput),
 			graphql.NewInputUnmarshaler("AmendEditInput", ec.unmarshalInputAmendEditInput),
 			graphql.NewInputUnmarshaler("AmendItemRemoval", ec.unmarshalInputAmendItemRemoval),
+			graphql.NewInputUnmarshaler("ApiUsageQueryInput", ec.unmarshalInputApiUsageQueryInput),
 			graphql.NewInputUnmarshaler("ApproveEditInput", ec.unmarshalInputApproveEditInput),
 			graphql.NewInputUnmarshaler("BodyModificationCriterionInput", ec.unmarshalInputBodyModificationCriterionInput),
 			graphql.NewInputUnmarshaler("BodyModificationInput", ec.unmarshalInputBodyModificationInput),
@@ -5366,6 +5479,40 @@ func newExecutionContext(
 }
 
 var sources = []*ast.Source{
+	{Name: "../../graphql/schema/types/api-usage.graphql", Input: `enum ApiUsageGroup {
+  USER
+  USER_AGENT
+  USER_AND_USER_AGENT
+}
+
+input ApiUsageQueryInput {
+  window: String
+  user: String
+  user_agent: String
+  group: ApiUsageGroup! = USER_AND_USER_AGENT
+  page: Int! = 1
+  per_page: Int! = 25
+}
+
+type ApiUsageRow {
+  user_id: String!
+  username: String!
+  user_agent: String!
+  requests: Int!
+  processing_time_seconds: Float!
+}
+
+type ApiUsageReport {
+  enabled: Boolean!
+  windows: [String!]!
+  window: String
+  page: Int!
+  count: Int!
+  requests: Int!
+  processing_time_seconds: Float!
+  rows: [ApiUsageRow!]!
+}
+`, BuiltIn: false},
 	{Name: "../../graphql/schema/types/config.graphql", Input: `type StashBoxConfig {
   host_url: String!
   require_invite: Boolean!
@@ -7483,6 +7630,7 @@ type Query {
   getUnreadNotificationCount: UnreadNotificationCount! @hasRole(role: READ)
 
   ### Moderator Audits ###
+  queryApiUsage(input: ApiUsageQueryInput!): ApiUsageReport! @hasRole(role: ADMIN)
   queryModAudits(input: ModAuditQueryInput!): QueryModAuditsResultType! @hasRole(role: ADMIN)
 
   """
@@ -7651,6 +7799,44 @@ var parsedSchema = gqlparser.MustLoadSchema(sources...)
 // childFields_* functions provide shared child field context lookups.
 // Each function is generated once per unique object type, deduplicating the
 // switch statements that were previously inlined in every fieldContext_* function.
+
+func (ec *executionContext) childFields_ApiUsageReport(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "enabled":
+		return ec.fieldContext_ApiUsageReport_enabled(ctx, field)
+	case "windows":
+		return ec.fieldContext_ApiUsageReport_windows(ctx, field)
+	case "window":
+		return ec.fieldContext_ApiUsageReport_window(ctx, field)
+	case "page":
+		return ec.fieldContext_ApiUsageReport_page(ctx, field)
+	case "count":
+		return ec.fieldContext_ApiUsageReport_count(ctx, field)
+	case "requests":
+		return ec.fieldContext_ApiUsageReport_requests(ctx, field)
+	case "processing_time_seconds":
+		return ec.fieldContext_ApiUsageReport_processing_time_seconds(ctx, field)
+	case "rows":
+		return ec.fieldContext_ApiUsageReport_rows(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ApiUsageReport", field.Name)
+}
+
+func (ec *executionContext) childFields_ApiUsageRow(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "user_id":
+		return ec.fieldContext_ApiUsageRow_user_id(ctx, field)
+	case "username":
+		return ec.fieldContext_ApiUsageRow_username(ctx, field)
+	case "user_agent":
+		return ec.fieldContext_ApiUsageRow_user_agent(ctx, field)
+	case "requests":
+		return ec.fieldContext_ApiUsageRow_requests(ctx, field)
+	case "processing_time_seconds":
+		return ec.fieldContext_ApiUsageRow_processing_time_seconds(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ApiUsageRow", field.Name)
+}
 
 func (ec *executionContext) childFields_BodyModification(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
@@ -10150,6 +10336,20 @@ func (ec *executionContext) field_Query_imageTypeGroups_args(ctx context.Context
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_queryApiUsage_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (APIUsageQueryInput, error) {
+			return ec.unmarshalNApiUsageQueryInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageQueryInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_queryEdits_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -10591,6 +10791,314 @@ func (ec *executionContext) field___Type_inputFields_args(ctx context.Context, r
 // endregion ***************************** args.gotpl *****************************
 
 // region    **************************** field.gotpl *****************************
+
+func (ec *executionContext) _ApiUsageReport_enabled(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageReport", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ApiUsageReport_windows(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_windows(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Windows, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_windows(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageReport", field, false, false, "String")
+}
+
+func (ec *executionContext) _ApiUsageReport_window(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_window(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Window, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_window(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageReport", field, false, false, "String")
+}
+
+func (ec *executionContext) _ApiUsageReport_page(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_page(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Page, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_page(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageReport", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ApiUsageReport_count(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_count(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Count, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageReport", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ApiUsageReport_requests(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_requests(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Requests, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_requests(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageReport", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ApiUsageReport_processing_time_seconds(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_processing_time_seconds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProcessingTimeSeconds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_processing_time_seconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageReport", field, false, false, "Float")
+}
+
+func (ec *executionContext) _ApiUsageReport_rows(ctx context.Context, field graphql.CollectedField, obj *APIUsageReport) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageReport_rows(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Rows, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []APIUsageRow) graphql.Marshaler {
+			return ec.marshalNApiUsageRow2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageRowᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageReport_rows(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ApiUsageReport",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ApiUsageRow(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ApiUsageRow_user_id(ctx context.Context, field graphql.CollectedField, obj *APIUsageRow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageRow_user_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageRow_user_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageRow", field, false, false, "String")
+}
+
+func (ec *executionContext) _ApiUsageRow_username(ctx context.Context, field graphql.CollectedField, obj *APIUsageRow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageRow_username(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Username, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageRow_username(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageRow", field, false, false, "String")
+}
+
+func (ec *executionContext) _ApiUsageRow_user_agent(ctx context.Context, field graphql.CollectedField, obj *APIUsageRow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageRow_user_agent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserAgent, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageRow_user_agent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageRow", field, false, false, "String")
+}
+
+func (ec *executionContext) _ApiUsageRow_requests(ctx context.Context, field graphql.CollectedField, obj *APIUsageRow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageRow_requests(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Requests, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageRow_requests(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageRow", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ApiUsageRow_processing_time_seconds(ctx context.Context, field graphql.CollectedField, obj *APIUsageRow) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ApiUsageRow_processing_time_seconds(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProcessingTimeSeconds, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ApiUsageRow_processing_time_seconds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ApiUsageRow", field, false, false, "Float")
+}
 
 func (ec *executionContext) _BodyModification_location(ctx context.Context, field graphql.CollectedField, obj *BodyModification) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
@@ -23330,6 +23838,68 @@ func (ec *executionContext) fieldContext_Query_getUnreadNotificationCount(_ cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_queryApiUsage(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_queryApiUsage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().QueryAPIUsage(ctx, fc.Args["input"].(APIUsageQueryInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "ADMIN")
+				if err != nil {
+					var zeroVal *APIUsageReport
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *APIUsageReport
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *APIUsageReport) graphql.Marshaler {
+			return ec.marshalNApiUsageReport2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageReport(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_queryApiUsage(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ApiUsageReport(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_queryApiUsage_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_queryModAudits(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -30139,6 +30709,93 @@ func (ec *executionContext) unmarshalInputAmendItemRemoval(ctx context.Context, 
 func UnmarshalAmendItemRemoval(ctx context.Context, raw any) (AmendItemRemoval, error) {
 	var out AmendItemRemoval
 	err := graphql.UnmarshalNamedInputFromContext(ctx, "AmendItemRemoval", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputApiUsageQueryInput(ctx context.Context, obj any) (APIUsageQueryInput, error) {
+	var it APIUsageQueryInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["group"]; !present {
+		asMap["group"] = "USER_AND_USER_AGENT"
+	}
+	if _, present := asMap["page"]; !present {
+		asMap["page"] = 1
+	}
+	if _, present := asMap["per_page"]; !present {
+		asMap["per_page"] = 25
+	}
+
+	fieldsInOrder := [...]string{"window", "user", "user_agent", "group", "page", "per_page"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "window":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("window"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Window = data
+		case "user":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("user"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.User = data
+		case "user_agent":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("user_agent"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UserAgent = data
+		case "group":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("group"))
+			data, err := ec.unmarshalNApiUsageGroup2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageGroup(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Group = data
+		case "page":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("page"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Page = data
+		case "per_page":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("per_page"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.PerPage = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalApiUsageQueryInput unmarshals raw into the ApiUsageQueryInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalApiUsageQueryInput(ctx context.Context, raw any) (APIUsageQueryInput, error) {
+	var out APIUsageQueryInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "ApiUsageQueryInput", raw, &out)
 	return out, err
 }
 
@@ -37109,6 +37766,127 @@ func (ec *executionContext) _SceneDraftTag(ctx context.Context, sel ast.Selectio
 
 // region    **************************** object.gotpl ****************************
 
+var apiUsageReportImplementors = []string{"ApiUsageReport"}
+
+func (ec *executionContext) _ApiUsageReport(ctx context.Context, sel ast.SelectionSet, obj *APIUsageReport) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, apiUsageReportImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ApiUsageReport")
+		case "enabled":
+			out.Values[i] = ec._ApiUsageReport_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "windows":
+			out.Values[i] = ec._ApiUsageReport_windows(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "window":
+			out.Values[i] = ec._ApiUsageReport_window(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "page":
+			out.Values[i] = ec._ApiUsageReport_page(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "count":
+			out.Values[i] = ec._ApiUsageReport_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requests":
+			out.Values[i] = ec._ApiUsageReport_requests(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "processing_time_seconds":
+			out.Values[i] = ec._ApiUsageReport_processing_time_seconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rows":
+			out.Values[i] = ec._ApiUsageReport_rows(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var apiUsageRowImplementors = []string{"ApiUsageRow"}
+
+func (ec *executionContext) _ApiUsageRow(ctx context.Context, sel ast.SelectionSet, obj *APIUsageRow) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, apiUsageRowImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ApiUsageRow")
+		case "user_id":
+			out.Values[i] = ec._ApiUsageRow_user_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "username":
+			out.Values[i] = ec._ApiUsageRow_username(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "user_agent":
+			out.Values[i] = ec._ApiUsageRow_user_agent(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requests":
+			out.Values[i] = ec._ApiUsageRow_requests(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "processing_time_seconds":
+			out.Values[i] = ec._ApiUsageRow_processing_time_seconds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var bodyModificationImplementors = []string{"BodyModification"}
 
 func (ec *executionContext) _BodyModification(ctx context.Context, sel ast.SelectionSet, obj *BodyModification) graphql.Marshaler {
@@ -40369,6 +41147,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_getUnreadNotificationCount(ctx, field)
 				})
+		case "queryApiUsage":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_queryApiUsage(ctx, field)
+				})
 		case "queryModAudits":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -42795,6 +43579,49 @@ func (ec *executionContext) unmarshalNAmendItemRemoval2githubᚗcomᚋstashapp�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNApiUsageGroup2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageGroup(ctx context.Context, v any) (APIUsageGroup, error) {
+	var res APIUsageGroup
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNApiUsageGroup2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageGroup(ctx context.Context, sel ast.SelectionSet, v APIUsageGroup) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNApiUsageQueryInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageQueryInput(ctx context.Context, v any) (APIUsageQueryInput, error) {
+	res, err := ec.unmarshalInputApiUsageQueryInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNApiUsageReport2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageReport(ctx context.Context, sel ast.SelectionSet, v *APIUsageReport) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ApiUsageReport!")
+		return graphql.Null
+	}
+	return ec._ApiUsageReport(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNApiUsageRow2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageRow(ctx context.Context, sel ast.SelectionSet, v APIUsageRow) graphql.Marshaler {
+	return ec._ApiUsageRow(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNApiUsageRow2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageRowᚄ(ctx context.Context, sel ast.SelectionSet, v []APIUsageRow) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNApiUsageRow2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐAPIUsageRow(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) unmarshalNApproveEditInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐApproveEditInput(ctx context.Context, v any) (ApproveEditInput, error) {
 	res, err := ec.unmarshalInputApproveEditInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -43368,6 +44195,20 @@ func (ec *executionContext) marshalNFingerprintSubmissionResult2ᚕgithubᚗcom�
 	}
 
 	return ret
+}
+
+func (ec *executionContext) unmarshalNFloat2float64(ctx context.Context, v any) (float64, error) {
+	res, err := graphql.UnmarshalFloatContext(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNFloat2float64(ctx context.Context, sel ast.SelectionSet, v float64) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalFloatContext(v)
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "Float!")
+	}
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) unmarshalNGenderEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐGenderEnum(ctx context.Context, v any) (GenderEnum, error) {

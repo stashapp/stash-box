@@ -65,6 +65,34 @@ type AmendItemRemoval struct {
 	Indices []int `json:"indices"`
 }
 
+type APIUsageQueryInput struct {
+	Window    *string       `json:"window,omitempty"`
+	User      *string       `json:"user,omitempty"`
+	UserAgent *string       `json:"user_agent,omitempty"`
+	Group     APIUsageGroup `json:"group"`
+	Page      int           `json:"page"`
+	PerPage   int           `json:"per_page"`
+}
+
+type APIUsageReport struct {
+	Enabled               bool          `json:"enabled"`
+	Windows               []string      `json:"windows"`
+	Window                *string       `json:"window,omitempty"`
+	Page                  int           `json:"page"`
+	Count                 int           `json:"count"`
+	Requests              int           `json:"requests"`
+	ProcessingTimeSeconds float64       `json:"processing_time_seconds"`
+	Rows                  []APIUsageRow `json:"rows"`
+}
+
+type APIUsageRow struct {
+	UserID                string  `json:"user_id"`
+	Username              string  `json:"username"`
+	UserAgent             string  `json:"user_agent"`
+	Requests              int     `json:"requests"`
+	ProcessingTimeSeconds float64 `json:"processing_time_seconds"`
+}
+
 type ApproveEditInput struct {
 	ID uuid.UUID `json:"id"`
 }
@@ -1201,6 +1229,63 @@ type Version struct {
 	BuildTime string `json:"build_time"`
 	BuildType string `json:"build_type"`
 	Version   string `json:"version"`
+}
+
+type APIUsageGroup string
+
+const (
+	APIUsageGroupUser             APIUsageGroup = "USER"
+	APIUsageGroupUserAgent        APIUsageGroup = "USER_AGENT"
+	APIUsageGroupUserAndUserAgent APIUsageGroup = "USER_AND_USER_AGENT"
+)
+
+var AllAPIUsageGroup = []APIUsageGroup{
+	APIUsageGroupUser,
+	APIUsageGroupUserAgent,
+	APIUsageGroupUserAndUserAgent,
+}
+
+func (e APIUsageGroup) IsValid() bool {
+	switch e {
+	case APIUsageGroupUser, APIUsageGroupUserAgent, APIUsageGroupUserAndUserAgent:
+		return true
+	}
+	return false
+}
+
+func (e APIUsageGroup) String() string {
+	return string(e)
+}
+
+func (e *APIUsageGroup) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = APIUsageGroup(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ApiUsageGroup", str)
+	}
+	return nil
+}
+
+func (e APIUsageGroup) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *APIUsageGroup) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e APIUsageGroup) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type BreastTypeEnum string
