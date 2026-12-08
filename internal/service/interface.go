@@ -8,7 +8,7 @@ import (
 )
 
 // createWithTxnFunc creates a WithTxn function using the provided pgx pool
-func createWithTxnFunc(pool *pgxpool.Pool) queries.WithTxnFunc {
+func createWithTxnFunc(pool *pgxpool.Pool, wake func()) queries.WithTxnFunc {
 	return func(fn func(*queries.Queries) error) (err error) {
 		ctx := context.Background()
 
@@ -30,6 +30,9 @@ func createWithTxnFunc(pool *pgxpool.Pool) queries.WithTxnFunc {
 			} else {
 				// If everything was successful, commit
 				err = tx.Commit(ctx)
+				if err == nil && wake != nil {
+					wake()
+				}
 			}
 		}()
 

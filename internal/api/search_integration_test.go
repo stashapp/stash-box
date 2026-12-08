@@ -3,10 +3,16 @@
 package api_test
 
 import (
+	"os"
 	"testing"
+	"time"
+
+	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/stashapp/stash-box/internal/models"
-	"github.com/stretchr/testify/assert"
 )
 
 type searchTestRunner struct {
@@ -221,4 +227,67 @@ func TestSearchPerformerFacets(t *testing.T) {
 func TestQueryPerformerNoFacets(t *testing.T) {
 	pt := createSearchTestRunner(t)
 	pt.testQueryPerformerNoFacets()
+}
+
+func TestStudioSearchRefreshesNetworkAndScene(t *testing.T) {
+	s := createSceneTestRunner(t)
+	network, err := s.createTestStudio(&models.StudioCreateInput{Name: "Meridianprobe"})
+	require.NoError(t, err)
+	networkID := network.UUID()
+	child, err := s.createTestStudio(&models.StudioCreateInput{Name: "Azimuthprobe", ParentID: &networkID, Aliases: []string{"Zenithprobe"}})
+	require.NoError(t, err)
+	childID := child.UUID()
+	title := "Sundialprobe"
+	scene, err := s.createTestScene(&models.SceneCreateInput{Title: &title, Date: "2021-05-01", StudioID: &childID})
+	require.NoError(t, err)
+	rows, err := s.resolver.Query().SearchStudio(s.ctx, "Meridianprobe", nil)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, networkID, rows[0].ID)
+	assert.Equal(t, childID, rows[1].ID)
+	rows, err = s.resolver.Query().SearchStudio(s.ctx, "Zenithprobe", nil)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, childID, rows[0].ID)
+	old := "Meridianprobe Sundialprobe"
+	s.verifyQueryScenesResult(models.SceneQueryInput{Text: &old}, []uuid.UUID{scene.UUID()})
+	name := "Polarisprobe"
+	_, err = s.resolver.Mutation().StudioUpdate(s.ctx, models.StudioUpdateInput{ID: networkID, Name: &name})
+	require.NoError(t, err)
+	s.verifyQueryScenesResult(models.SceneQueryInput{Text: &old}, nil)
+	updated := "Polarisprobe Sundialprobe"
+	s.verifyQueryScenesResult(models.SceneQueryInput{Text: &updated}, []uuid.UUID{scene.UUID()})
+	rows, err = s.resolver.Query().SearchStudio(s.ctx, name, nil)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, childID, rows[1].ID)
+}
+
+// Writes through a separate connection must reach search even when there is no
+// application transaction hook to wake the indexer.
+func TestSearchNotificationAfterCommit(t *testing.T) {
+	s := createSearchTestRunner(t)
+	studio, err := s.createTestStudio(&models.StudioCreateInput{Name: "Notificationbefore"})
+	require.NoError(t, err)
+	url := os.Getenv("POSTGRES_DB")
+	if url == "" {
+		url = "postgres@localhost/stash-box-test?sslmode=disable"
+	}
+	conn, err := pgx.Connect(s.ctx, "postgres://"+url)
+	require.NoError(t, err)
+	defer conn.Close(s.ctx)
+	tx, err := conn.Begin(s.ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(s.ctx)
+	const newName = "Notificationafter"
+	_, err = tx.Exec(s.ctx, "UPDATE studios SET name=$1 WHERE id=$2", newName, studio.UUID())
+	require.NoError(t, err)
+	result, err := s.resolver.Query().SearchStudio(s.ctx, newName, nil)
+	require.NoError(t, err)
+	require.Empty(t, result)
+	require.NoError(t, tx.Commit(s.ctx))
+	require.Eventually(t, func() bool {
+		rows, err := s.resolver.Query().SearchStudio(s.ctx, newName, nil)
+		return err == nil && len(rows) == 1 && rows[0].ID == studio.UUID()
+	}, 5*time.Second, 10*time.Millisecond)
 }
