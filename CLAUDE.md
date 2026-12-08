@@ -33,7 +33,6 @@ Stash-box is an open-source video indexing and metadata API server for adult con
 
 ### Database Setup
 The application uses PostgreSQL extensions, created automatically by migrations (superuser required):
-- `CREATE EXTENSION IF NOT EXISTS bktree;` — pHash distance search (optional, only if installed on system)
 - `CREATE EXTENSION IF NOT EXISTS pg_search;` — ParadeDB full-text search (optional, only if installed on system)
 - Database schema migrations run automatically on startup
 - **Migrations**: Located in `internal/database/migrations/postgres/` and executed sequentially by filename
@@ -119,4 +118,4 @@ The application uses PostgreSQL extensions, created automatically by migrations 
 - Default admin user (`root`) is created on first run with random password printed to stdout
 - Frontend development can use API key in `.env.development.local` to bypass login
 - Integration tests require PostgreSQL (default: `postgres@localhost/stash-box-test?sslmode=disable`)
-- pHash distance matching requires the `bktree` extension (built from the `pg-spgist_hamming` repo), installed via the production Dockerfile
+- pHash distance matching uses the shared Go index in `internal/mihamming`. PostgreSQL tracks changed fingerprint ranges in `phash_generations`.

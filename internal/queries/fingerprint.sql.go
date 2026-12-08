@@ -126,48 +126,6 @@ func (q *Queries) DeleteSceneFingerprintsByScene(ctx context.Context, sceneID uu
 	return err
 }
 
-const expandPhashNeighbors = `-- name: ExpandPhashNeighbors :many
-SELECT DISTINCT FP.id, FP.hash
-FROM UNNEST($1::BIGINT[]) phash
-JOIN fingerprints FP
-  ON FP.hash <@ (phash, $2::INTEGER)
-  AND FP.algorithm = 'PHASH'
-`
-
-type ExpandPhashNeighborsParams struct {
-	Hashes   []int64 `db:"hashes" json:"hashes"`
-	Distance int     `db:"distance" json:"distance"`
-}
-
-type ExpandPhashNeighborsRow struct {
-	ID   int   `db:"id" json:"id"`
-	Hash int64 `db:"hash" json:"hash"`
-}
-
-// The pg-spgist_hamming custom-scan hook turns this UNNEST + <@ into a single
-// batch BK-tree traversal when ≤64 hashes are supplied; caller must chunk.
-// The scene_id join is intentionally NOT here: the planner overestimates the
-// customscan's row count and picks a hash-join + seq scan of scene_fingerprints.
-func (q *Queries) ExpandPhashNeighbors(ctx context.Context, arg ExpandPhashNeighborsParams) ([]ExpandPhashNeighborsRow, error) {
-	rows, err := q.db.Query(ctx, expandPhashNeighbors, arg.Hashes, arg.Distance)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ExpandPhashNeighborsRow{}
-	for rows.Next() {
-		var i ExpandPhashNeighborsRow
-		if err := rows.Scan(&i.ID, &i.Hash); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const expandSceneCoMembers = `-- name: ExpandSceneCoMembers :many
 SELECT DISTINCT FP.id, FP.hash
 FROM scene_fingerprints SFP

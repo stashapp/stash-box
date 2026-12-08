@@ -8,6 +8,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/stashapp/stash-box/internal/mihamming"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
 )
@@ -16,19 +17,17 @@ const (
 	maxScenesPerCluster = 100
 	maxBfsIterations    = 10
 	maxClusterMembers   = 500
-	// bktreeBatchSize is the per-call cap imposed by the
-	// pg-spgist_hamming custom-scan path (MAX_BATCH_TARGETS = 64).
-	bktreeBatchSize = 64
 )
 
 // Fingerprint is the cluster service.
 type Fingerprint struct {
+	phash   *mihamming.Cache
 	queries *queries.Queries
 }
 
 // New creates a new Fingerprint service.
-func New(q *queries.Queries) *Fingerprint {
-	return &Fingerprint{queries: q}
+func New(q *queries.Queries, phash *mihamming.Cache) *Fingerprint {
+	return &Fingerprint{queries: q, phash: phash}
 }
 
 // ClusterScenes returns the cluster(s) seeded by the given scene's phash
@@ -49,7 +48,13 @@ func (s *Fingerprint) ClusterScenes(ctx context.Context, seedScene uuid.UUID, di
 		seedHashes[i] = r.Hash
 	}
 
-	closure, truncated, err := s.expandClosure(ctx, seedScene, seedIDs, seedHashes, distance)
+	var closure map[int]int64
+	var truncated bool
+	err = s.phash.Read(ctx, func(q *queries.Queries, index mihamming.Snapshot) error {
+		var err error
+		closure, truncated, err = expandClosure(ctx, q, index, seedScene, seedIDs, seedHashes, distance)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -149,14 +154,10 @@ func distinctSceneCount(c models.FingerprintCluster) int {
 // fingerprint in the closure and `truncated=true` when any of the three
 // caps (scene, member, or iteration) fired — each one means results may
 // be missing reachable fingerprints.
-//
-// Each iteration runs the bktree probe in batches of ≤bktreeBatchSize
-// (the pg-spgist_hamming custom-scan cap) and resolves the resulting
-// fingerprint ids to scene ids in a second round-trip — the planner
-// overestimates the custom-scan's row count, so doing the join inline
-// triggers a seq scan over scene_fingerprints.
-func (s *Fingerprint) expandClosure(
+func expandClosure(
 	ctx context.Context,
+	q *queries.Queries,
+	index mihamming.Snapshot,
 	seedScene uuid.UUID,
 	seedIDs []int,
 	seedHashes []int64,
@@ -173,25 +174,17 @@ func (s *Fingerprint) expandClosure(
 	frontier := append([]int64(nil), seedHashes...)
 	iter := 0
 	for ; iter < maxBfsIterations && len(frontier) > 0 && !memberCapHit; iter++ {
-		// 1. Hash-adjacency probe (batched, ≤64 per call).
 		candidates := make([]neighbor, 0)
 		seen := make(map[int]struct{})
-		for start := 0; start < len(frontier); start += bktreeBatchSize {
-			end := min(start+bktreeBatchSize, len(frontier))
-			rows, err := s.queries.ExpandPhashNeighbors(ctx, queries.ExpandPhashNeighborsParams{
-				Hashes:   frontier[start:end],
-				Distance: distance,
-			})
-			if err != nil {
-				return nil, false, err
+		err := index.Search(ctx, frontier, distance, func(_ int64, r mihamming.Entry) {
+			if _, ok := seen[r.ID]; ok {
+				return
 			}
-			for _, r := range rows {
-				if _, ok := seen[r.ID]; ok {
-					continue
-				}
-				seen[r.ID] = struct{}{}
-				candidates = append(candidates, neighbor{id: r.ID, hash: r.Hash})
-			}
+			seen[r.ID] = struct{}{}
+			candidates = append(candidates, neighbor{id: r.ID, hash: r.Hash})
+		})
+		if err != nil {
+			return nil, false, err
 		}
 
 		// 2. Resolve candidates' scene ids in one round-trip.
@@ -199,7 +192,7 @@ func (s *Fingerprint) expandClosure(
 		for i, c := range candidates {
 			candIDs[i] = c.id
 		}
-		sceneRows, err := s.queries.GetSceneFingerprintScenes(ctx, candIDs)
+		sceneRows, err := q.GetSceneFingerprintScenes(ctx, candIDs)
 		if err != nil {
 			return nil, false, err
 		}
@@ -254,7 +247,7 @@ func (s *Fingerprint) expandClosure(
 			for sceneID := range scenes {
 				sceneIDs = append(sceneIDs, sceneID)
 			}
-			coMembers, err := s.queries.ExpandSceneCoMembers(ctx, sceneIDs)
+			coMembers, err := q.ExpandSceneCoMembers(ctx, sceneIDs)
 			if err != nil {
 				return nil, false, err
 			}
@@ -313,7 +306,7 @@ func (s *Fingerprint) loadOshashLinks(ctx context.Context, phashMemberIDs []int)
 	return out, nil
 }
 
-// neighbor is a (fingerprint id, hash) pair returned by a bktree probe.
+// neighbor identifies a matching fingerprint.
 type neighbor struct {
 	id   int
 	hash int64
