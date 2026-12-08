@@ -10,7 +10,15 @@ import {
 } from "src/graphql";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import CropStep from "../CropStep";
+import ImageEditorModal from "../ImageEditorModal";
+import { loadPreview } from "./loadPreview";
+
+const createImage = vi.hoisted(() => vi.fn());
+vi.mock("src/graphql", async (load) => ({
+  ...(await load<typeof import("src/graphql")>()),
+  useAddImage: () => [createImage, { loading: false }],
+  useRecropImage: () => [vi.fn(), { loading: false }],
+}));
 
 type Groups = ImageTypeGroupsQuery["imageTypeGroups"];
 
@@ -87,44 +95,42 @@ const GROUPS: Groups = [
 
 const file = () => new File(["pixels"], "photo.jpg", { type: "image/jpeg" });
 
-let bitmap = { width: 300, height: 300 };
-vi.stubGlobal("createImageBitmap", () =>
-  Promise.resolve({ ...bitmap, close: () => {} }),
-);
+let displaySize = { width: 300, height: 300 };
 beforeEach(() => {
-  bitmap = { width: 300, height: 300 };
+  displaySize = { width: 300, height: 300 };
 });
 
-const uploadButton = () =>
-  screen.getByRole("button", { name: /^(Crop and upload|Upload)$/ });
+const uploadButton = () => screen.getByRole("button", { name: "Add photo" });
 const upload = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(uploadButton());
 const reset = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole("button", { name: "Reset" }));
 
-const setup = (onUpload = vi.fn()) => {
+const setup = (groups = GROUPS) => {
+  createImage
+    .mockReset()
+    .mockResolvedValue({ data: { imageCreate: { id: "saved" } } });
   const utils = render(
-    <CropStep
-      file={file()}
-      groups={GROUPS}
-      uploading={false}
-      onRemove={vi.fn()}
-      onUpload={onUpload}
+    <ImageEditorModal
+      source={{ kind: "upload", file: file() }}
+      allowCrop={groups.length > 0}
+      groups={groups}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
     />,
   );
-  const crops = () =>
-    screen.queryByRole("button", { name: "Crop and upload" }) !== null;
+  const crops = () => screen.queryByRole("button", { name: "Reset" }) !== null;
   const dateValid = () => !(uploadButton() as HTMLButtonElement).disabled;
   return {
     ...utils,
-    onUpload,
+    submitted: () => createImage.mock.lastCall?.[0].variables.imageData,
     crops,
     dateValid,
     user: userEvent.setup(),
   };
 };
 
-const ready = () => screen.findByLabelText("Face");
+const ready = () => loadPreview(displaySize.width, displaySize.height);
 
 const chooseLabel = async (
   user: ReturnType<typeof userEvent.setup>,
@@ -135,14 +141,14 @@ const chooseLabel = async (
 
 const frame = () => document.querySelector(".CropFrame-frame");
 
-describe("CropStep", () => {
-  it("draws no frame until a crop is chosen", async () => {
+describe("Image upload", () => {
+  it("starts at the full image and fits the frame when a template is chosen", async () => {
     const { user, crops } = setup();
     await ready();
 
     expect(crops()).toBe(false);
-    expect(frame()).toBeNull();
-    expect(screen.queryByRole("button", { name: "Resize se" })).toBeNull();
+    expect(frame()).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Resize se" })).toBeEnabled();
 
     await chooseLabel(user, "Face");
 
@@ -153,38 +159,39 @@ describe("CropStep", () => {
     ).toBeInTheDocument();
   });
 
-  it("draws no frame for a crop with no template", async () => {
+  it("allows free framing for a label without a template", async () => {
     const { user } = setup();
     await ready();
 
     await chooseLabel(user, "Torso");
 
-    expect(frame()).toBeNull();
+    expect(frame()).not.toBeNull();
   });
 
   it("sends the frame and the type together", async () => {
-    const { onUpload, user } = setup();
+    const { submitted, user } = setup();
     await ready();
 
     await chooseLabel(user, "Face");
     await upload(user);
 
-    expect(onUpload).toHaveBeenCalledWith(
-      largestCenteredRect(2 / 3, 1),
-      [ImageTypeEnum.CROP_FACE],
-      null,
-    );
+    expect(submitted()).toEqual({
+      file: expect.any(File),
+      crop: largestCenteredRect(2 / 3, 1),
+      types: [ImageTypeEnum.CROP_FACE],
+      date: null,
+    });
   });
 
   // Rendered separately so each measurement is free of the other's frame
   it("shapes the frame to the chosen template", async () => {
     const cropWith = async (name: string) => {
-      const { onUpload, user, unmount } = setup();
+      const { submitted, user, unmount } = setup();
       await ready();
       await chooseLabel(user, name);
       await upload(user);
       unmount();
-      return onUpload.mock.calls[0][0];
+      return submitted()?.crop;
     };
 
     expect(await cropWith("Face")).toEqual(largestCenteredRect(2 / 3, 1));
@@ -219,7 +226,7 @@ describe("CropStep", () => {
   });
 
   it("resets back to the untouched file", async () => {
-    const { onUpload, crops, user } = setup();
+    const { submitted, crops, user } = setup();
     await ready();
 
     await chooseLabel(user, "Face");
@@ -228,10 +235,15 @@ describe("CropStep", () => {
     await reset(user);
 
     expect(crops()).toBe(false);
-    await waitFor(() => expect(frame()).toBeNull());
+    await waitFor(() => expect(frame()).not.toBeNull());
 
     await upload(user);
-    expect(onUpload).toHaveBeenCalledWith(undefined, [], null);
+    expect(submitted()).toEqual({
+      file: expect.any(File),
+      crop: undefined,
+      types: [],
+      date: null,
+    });
   });
 
   it("resets a manually adjusted frame when the label switches to a different template", async () => {
@@ -255,7 +267,7 @@ describe("CropStep", () => {
   });
 
   it("keeps the other labels through a reset", async () => {
-    const { onUpload, user } = setup();
+    const { submitted, user } = setup();
     await ready();
 
     await chooseLabel(user, "Front");
@@ -263,15 +275,16 @@ describe("CropStep", () => {
     await reset(user);
     await upload(user);
 
-    expect(onUpload).toHaveBeenCalledWith(
-      undefined,
-      [ImageTypeEnum.VIEW_FRONT],
-      null,
-    );
+    expect(submitted()).toEqual({
+      file: expect.any(File),
+      crop: undefined,
+      types: [ImageTypeEnum.VIEW_FRONT],
+      date: null,
+    });
   });
 });
 
-describe("CropStep date validity", () => {
+describe("Image upload date validity", () => {
   it("reports the date invalid once it is out of range", async () => {
     const { user, dateValid } = setup();
     await ready();
@@ -284,7 +297,7 @@ describe("CropStep date validity", () => {
   });
 
   it("refuses to upload while the date is out of range", async () => {
-    const { onUpload, user } = setup();
+    const { submitted, user } = setup();
     await ready();
 
     const dateField = await screen.findByLabelText("Image date");
@@ -293,17 +306,17 @@ describe("CropStep date validity", () => {
 
     await upload(user);
 
-    expect(onUpload).not.toHaveBeenCalled();
+    expect(submitted()).toBeUndefined();
   });
 });
 
-describe("CropStep on a picture already the right shape", () => {
+describe("Image upload on a picture already the right shape", () => {
   beforeEach(() => {
-    bitmap = { width: 200, height: 300 };
+    displaySize = { width: 200, height: 300 };
   });
 
   it("labels without cropping when the frame cuts nothing", async () => {
-    const { onUpload, crops, user } = setup();
+    const { submitted, crops, user } = setup();
     await ready();
 
     await chooseLabel(user, "Face");
@@ -311,16 +324,17 @@ describe("CropStep on a picture already the right shape", () => {
     expect(crops()).toBe(false);
     await upload(user);
 
-    expect(onUpload).toHaveBeenCalledWith(
-      undefined,
-      [ImageTypeEnum.CROP_FACE],
-      null,
-    );
+    expect(submitted()).toEqual({
+      file: expect.any(File),
+      crop: undefined,
+      types: [ImageTypeEnum.CROP_FACE],
+      date: null,
+    });
   });
 });
 
-describe("CropStep layout stability", () => {
-  it("keeps the one toolbar row, offering rotation only once a crop is chosen", async () => {
+describe("Image upload layout stability", () => {
+  it("keeps the one toolbar row, with rotation available before and after choosing a template", async () => {
     const { user } = setup();
     await ready();
 
@@ -330,7 +344,7 @@ describe("CropStep layout stability", () => {
       screen.queryByRole("button", { name: "Reset rotation" });
 
     expect(toolbarRows()).toBe(1);
-    expect(rotateButton()).toBeNull();
+    expect(rotateButton()).toBeDisabled();
 
     await chooseLabel(user, "Face");
 
@@ -339,29 +353,24 @@ describe("CropStep layout stability", () => {
   });
 });
 
-describe("CropStep with nothing to crop to", () => {
+describe("Image upload with nothing to crop to", () => {
   it("previews the file as it is and uploads it uncropped and unlabelled", async () => {
-    const onUpload = vi.fn();
-    render(
-      <CropStep
-        file={file()}
-        groups={[]}
-        uploading={false}
-        onRemove={vi.fn()}
-        onUpload={onUpload}
-      />,
-    );
+    const { submitted } = setup([]);
 
     await waitFor(() =>
-      expect(document.querySelector(".CropStep-preview img")).not.toBeNull(),
+      expect(document.querySelector(".ImageEditor-preview img")).not.toBeNull(),
     );
     expect(document.querySelector(".CropFrame")).toBeNull();
     expect(screen.queryByRole("button", { name: "Zoom in" })).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(document.querySelector(".CropStep-roomy")).toBeNull();
 
     await upload(userEvent.setup());
 
-    expect(onUpload).toHaveBeenCalledWith(undefined, [], null);
+    expect(submitted()).toEqual({
+      file: expect.any(File),
+      crop: undefined,
+      types: [],
+      date: null,
+    });
   });
 });

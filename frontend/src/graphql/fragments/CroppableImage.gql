@@ -1,0 +1,11 @@
+#import "../fragments/ImageFragment.gql"
+
+fragment CroppableImage on Image {
+  ...ImageFragment
+  originalImage {
+    id
+    url
+    width
+    height
+  }
+}

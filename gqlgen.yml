@@ -27,6 +27,10 @@ models:
         resolver: true
       edits:
         resolver: true
+  ImageRecropInput:
+    fields:
+      date:
+        omittable: true
   ImageType:
     # Resolved from the embedded templates rather than carried on the model
     fields:

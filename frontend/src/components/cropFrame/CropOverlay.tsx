@@ -1,5 +1,5 @@
 import cx from "classnames";
-import type { FC } from "react";
+import { type FC, memo } from "react";
 import { Tooltip } from "src/components/fragments";
 import {
   type CropGuide,
@@ -120,4 +120,4 @@ const CropOverlay: FC<CropOverlayProps> = ({ guides, fit, pinHint }) => {
   );
 };
 
-export default CropOverlay;
+export default memo(CropOverlay);

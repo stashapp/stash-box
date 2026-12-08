@@ -182,16 +182,11 @@ describe("ImageCategorization", () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
-  it("reports the pending draft until it is reset", async () => {
+  it("reports the pending draft until the changes are undone", async () => {
     const user = userEvent.setup();
-    const ref = createRef<CategorizationEditor>();
     const onPendingChange = vi.fn();
     render(
-      <ImageCategorization
-        ref={ref}
-        imageId="1"
-        onPendingChange={onPendingChange}
-      />,
+      <ImageCategorization imageId="1" onPendingChange={onPendingChange} />,
     );
 
     expect(onPendingChange).toHaveBeenLastCalledWith(null);
@@ -203,7 +198,7 @@ describe("ImageCategorization", () => {
       date: "2020-01-01",
     });
 
-    act(() => ref.current?.reset());
+    await user.click(screen.getByText("Restore labels"));
 
     await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(null));
     expect(state.update).not.toHaveBeenCalled();

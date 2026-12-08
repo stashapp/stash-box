@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import {
   type CropGuide,
   CropGuideAxisEnum,
@@ -65,7 +65,7 @@ const vocabularyMock = {
     },
   },
 };
-const recrop = { canAddAsNew: true, onRecropped: () => {} };
+const getEditAction = () => () => {};
 
 // Labels the named images with the crop type whose template is FACE
 const claiming = <T extends { id: string }>(
@@ -81,7 +81,7 @@ const setup = (images: LightboxImage[], withRecrop = false) =>
   renderForm(
     <ImageLightbox
       images={images}
-      recrop={withRecrop ? recrop : undefined}
+      getEditAction={withRecrop ? getEditAction : undefined}
       onClose={() => {}}
     />,
     { mocks: [vocabularyMock] },
@@ -146,7 +146,29 @@ describe("ImageLightbox guides", () => {
 });
 
 describe("ImageLightbox off-aspect emphasis on Re-crop", () => {
-  const recropButton = () => screen.findByRole("button", { name: "Re-crop" });
+  const recropButton = () =>
+    screen.findByRole("button", { name: "Crop image" });
+
+  it("uses displayed dimensions for legacy EXIF photos and resets on navigation", async () => {
+    const { user } = setup(
+      claiming([img("a", 300, 200), img("b", 300, 200)], "a", "b"),
+      true,
+    );
+    await showGuides(user);
+    expect(await recropButton()).toHaveAttribute("title");
+    const photo = document.querySelector(
+      ".ImageLightbox-main img",
+    ) as HTMLImageElement;
+    Object.defineProperties(photo, {
+      naturalWidth: { value: 200 },
+      naturalHeight: { value: 300 },
+    });
+    fireEvent.load(photo);
+    expect(await recropButton()).not.toHaveAttribute("title");
+    expect(document.querySelector(".CropOverlay-inset")).toBeNull();
+    await user.keyboard("{ArrowRight}");
+    expect(await recropButton()).toHaveAttribute("title");
+  });
 
   // An SVG stores -1 for both dimensions
   it.each([
@@ -162,7 +184,8 @@ describe("ImageLightbox off-aspect emphasis on Re-crop", () => {
     setup(claiming([img("a", width, height)], "a"), true);
 
     if (title) {
-      expect(await recropButton()).toHaveAttribute("title", title);
+      const button = await recropButton();
+      await waitFor(() => expect(button).toHaveAttribute("title", title));
     } else {
       expect(await recropButton()).not.toHaveAttribute("title");
     }
@@ -182,7 +205,7 @@ describe("ImageLightbox guides on an image that does not fit", () => {
     expect(Number.parseFloat(overlay().style.left)).toBeCloseTo(16.667, 2);
     expect(overlay().style.top).toBe("0%");
     expect(overlay().className).toContain("CropOverlay-inset");
-    expect(screen.getByRole("button", { name: "Re-crop" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Crop image" })).toHaveAttribute(
       "title",
     );
   });
@@ -194,9 +217,9 @@ describe("ImageLightbox guides on an image that does not fit", () => {
     expect(overlay().style.width).toBe("100%");
     expect(overlay().style.height).toBe("100%");
     expect(overlay().className).not.toContain("CropOverlay-inset");
-    expect(screen.getByRole("button", { name: "Re-crop" })).not.toHaveAttribute(
-      "title",
-    );
+    expect(
+      screen.getByRole("button", { name: "Crop image" }),
+    ).not.toHaveAttribute("title");
   });
 });
 

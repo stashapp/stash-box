@@ -420,14 +420,14 @@ type ImageDestroyInput struct {
 	ID uuid.UUID `json:"id"`
 }
 
-// Re-crops an existing image, always as a new row
+// Crops from the retained original and returns the stored image. Identical output reuses the existing image.
 type ImageRecropInput struct {
 	ImageID uuid.UUID       `json:"image_id"`
 	Crop    *ImageCropInput `json:"crop"`
 	// Replaces the source's labels on the new row; omit to carry them across unchanged
 	Types []ImageTypeEnum `json:"types,omitempty"`
-	// Replaces the source's date on the new row; omit to carry it across unchanged.
-	Date *string `json:"date,omitempty"`
+	// Omit to inherit the source date, or send null to clear it on the new image.
+	Date graphql.Omittable[*string] `json:"date,omitempty"`
 }
 
 type ImageRevertCategorizationInput struct {

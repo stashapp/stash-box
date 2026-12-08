@@ -13,6 +13,7 @@ import (
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/storage"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Starts at the origin to keep pixel (0,0), the one createTestImage varies
@@ -64,6 +65,16 @@ func TestImageRecropCarriesForwardLabelsAndDate(t *testing.T) {
 	types, err := s.resolver.Image().Types(s.ctx, &models.Image{ID: recropped.ID})
 	assert.NoError(t, err)
 	assert.Equal(t, []models.ImageTypeEnum{models.ImageTypeEnumCropFace}, types)
+
+	cleared, err := s.resolver.Mutation().ImageRecrop(s.ctx, models.ImageRecropInput{
+		ImageID: source.ID,
+		Crop:    leftHalf,
+		Date:    graphql.OmittableOf[*string](nil),
+	})
+	if assert.NoError(t, err) {
+		assert.Nil(t, cleared.Date)
+	}
+
 }
 
 func TestImageRecropLabelsAndCropsAtomicallyAtEditLevel(t *testing.T) {
@@ -76,7 +87,7 @@ func TestImageRecropLabelsAndCropsAtomicallyAtEditLevel(t *testing.T) {
 		ImageID: fresh.ID,
 		Crop:    testCrop,
 		Types:   []models.ImageTypeEnum{models.ImageTypeEnumCropFace},
-		Date:    &date,
+		Date:    graphql.OmittableOf(&date),
 	})
 	assert.NoError(t, err, "EDIT should be able to label and crop a never-before-categorized image in one action")
 	assert.Equal(t, date, *recropped.Date)
@@ -218,7 +229,7 @@ func TestImageCreateChainsStayFlatThroughDedupe(t *testing.T) {
 	}
 	rootID := cropped.OriginalImageID.UUID
 
-	reader, _, err := storage.Image().ReadFile(*cropped)
+	reader, _, err := storage.Image().ReadFile(s.ctx, *cropped)
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -305,4 +316,24 @@ func TestImageRecropDedupeLeavesTheExistingRowAlone(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, source.ID, identity.ID)
 	assert.Empty(t, auditsFor(t, source.ID, "CATEGORIZE"))
+}
+
+func TestRecropRevertsOnlyItsOwnCategorization(t *testing.T) {
+	s := asAdmin(t)
+	source, err := s.createTestImage(300, 430, models.ImageTypeEnumCropFace)
+	require.NoError(t, err)
+	derived, err := s.resolver.Mutation().ImageRecrop(s.ctx, models.ImageRecropInput{
+		ImageID: source.ID, Crop: testCrop, Types: []models.ImageTypeEnum{models.ImageTypeEnumCropBust},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, auditsFor(t, derived.ID, "CATEGORIZE"))
+	_, err = s.resolver.Mutation().ImageRevertCategorization(s.ctx, models.ImageRevertCategorizationInput{ID: derived.ID})
+	require.NoError(t, err)
+	s.newRequest()
+	types, err := s.resolver.Image().Types(s.ctx, derived)
+	require.NoError(t, err)
+	assert.Empty(t, types)
+	types, err = s.resolver.Image().Types(s.ctx, source)
+	require.NoError(t, err)
+	assert.Equal(t, []models.ImageTypeEnum{models.ImageTypeEnumCropFace}, types)
 }

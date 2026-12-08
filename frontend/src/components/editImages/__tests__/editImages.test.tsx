@@ -1,14 +1,15 @@
 import { useLens } from "@hookform/lenses";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import type userEvent from "@testing-library/user-event";
-import { type FC, useState } from "react";
+import type { FC } from "react";
 import { useForm } from "react-hook-form";
 import { largestCenteredRect } from "src/components/cropFrame";
 import {
+  AddImageDocument,
   CropGuideAxisEnum,
   CropGuideRoleEnum,
+  type CroppableImageFragment,
   ImageCategorizationDocument,
-  type ImageFragment,
   ImageTypeEnum,
   ImageTypeGroupEnum,
   ImageTypeGroupsDocument,
@@ -17,9 +18,10 @@ import {
   RoleEnum,
 } from "src/graphql";
 import { renderForm } from "src/test/renderForm";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import EditImages from "../editImages";
+import { loadPreview } from "./loadPreview";
 
 const guides = [
   {
@@ -86,7 +88,7 @@ const vocabularyMock = {
   },
 };
 
-// The lightbox and re-crop editor fetch the vocabulary without a target
+// The lightbox fetches the vocabulary without a target
 const vocabularyMocks = [
   vocabularyMock,
   {
@@ -102,7 +104,7 @@ const image = (
   id: string,
   types: ImageTypeEnum[],
   organized = false,
-): ImageFragment => ({
+): CroppableImageFragment => ({
   __typename: "Image" as const,
   id,
   url: `https://example.com/${id}.jpg`,
@@ -117,20 +119,18 @@ const image = (
 const square = { ...image("a", []), width: 1000, height: 1000 };
 
 const Harness: FC<{
-  images: ImageFragment[];
-  original?: ImageFragment[];
+  images: CroppableImageFragment[];
+  original?: CroppableImageFragment[];
   maxImages?: number;
 }> = ({ images, original, maxImages }) => {
-  const { control } = useForm<{ images: ImageFragment[] }>({
+  const { control } = useForm<{ images: CroppableImageFragment[] }>({
     defaultValues: { images },
   });
   const lens = useLens({ control });
 
   return (
     <EditImages
-      lens={lens.focus("images").cast<ImageFragment[]>()}
-      file={undefined}
-      setFile={() => {}}
+      lens={lens.focus("images").cast<CroppableImageFragment[]>()}
       original={original}
       target={ImageTypeScopeEnum.PERFORMER}
       maxImages={maxImages}
@@ -139,30 +139,12 @@ const Harness: FC<{
   );
 };
 
-const Uploading: FC<{ file: File; target?: ImageTypeScopeEnum }> = ({
-  file: initialFile,
-  target = ImageTypeScopeEnum.PERFORMER,
-}) => {
-  const [file, setFile] = useState<File | undefined>(initialFile);
-  const { control } = useForm<{ images: ImageFragment[] }>({
-    defaultValues: { images: [] },
-  });
-  const lens = useLens({ control });
-
-  return (
-    <EditImages
-      lens={lens.focus("images").cast<ImageFragment[]>()}
-      file={file}
-      setFile={setFile}
-      target={target}
-    />
-  );
-};
-
 const drawn = () => document.querySelectorAll(".CropOverlay-guide");
 
 const open = async (user: ReturnType<typeof userEvent.setup>) => {
-  const [thumbnail] = screen.getAllByRole("button", { name: /image/i });
+  const thumbnail =
+    document.querySelector<HTMLButtonElement>(".ImageInput-image");
+  if (!thumbnail) throw new Error("Missing gallery thumbnail");
   await user.click(thumbnail);
 };
 
@@ -224,6 +206,8 @@ const openEditor = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe("EditImages lightbox guides", () => {
+  beforeEach(() => sessionStorage.clear());
+
   it("draws the frame an existing image already claims", async () => {
     const { user } = renderForm(
       <Harness images={[image("a", [ImageTypeEnum.CROP_FACE])]} />,
@@ -254,6 +238,21 @@ describe("EditImages lightbox guides", () => {
     expect(screen.queryByRole("button", { name: /guides/i })).toBeNull();
   });
 
+  it("previews guides while the viewer's crop label is being edited", async () => {
+    const { user } = renderForm(<Harness images={[image("a", [])]} />, {
+      auth: asEditor,
+      mocks: [...vocabularyMocks, categorization("a")],
+    });
+    await openEditor(user);
+    await user.click(await screen.findByRole("radio", { name: "Face" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Show guides" }),
+    );
+    expect(drawn()).toHaveLength(guides.length);
+    await user.click(screen.getByRole("radio", { name: "None" }));
+    expect(drawn()).toHaveLength(0);
+  });
+
   // A crop the instance has no template for is a label, not a frame
   it("offers nothing to show for a crop with no template", async () => {
     const { user } = renderForm(
@@ -270,24 +269,54 @@ describe("EditImages lightbox guides", () => {
   });
 });
 
-describe("EditImages controls after an atomic label+crop", () => {
+describe("EditImages recropping", () => {
   it("keeps the new row editable, nothing locks without a moderator sign-off", async () => {
-    const { user } = renderForm(<Harness images={[square]} />, {
-      auth: asEditor,
-      mocks: [
-        ...vocabularyMocks,
-        categorization("a"),
-        categorization("b", [ImageTypeEnum.CROP_FACE], "2021-05"),
-        recropMock("2021-05"),
-      ],
-    });
+    const { user } = renderForm(
+      <Harness images={[{ ...square, types: [ImageTypeEnum.CROP_FACE] }]} />,
+      {
+        auth: asEditor,
+        mocks: [
+          ...vocabularyMocks,
+          categorization("a", [ImageTypeEnum.CROP_FACE], "2021-05"),
+          categorization("b", [ImageTypeEnum.CROP_FACE], "2021-05"),
+          recropMock("2021-05"),
+        ],
+      },
+    );
 
     await openEditor(user);
-    await user.click(await screen.findByLabelText("Face"));
-    await user.type(screen.getByLabelText("Image date"), "2021-05");
-
-    await user.click(await screen.findByRole("button", { name: "Re-crop" }));
-    await user.click(await screen.findByRole("button", { name: "Save crop" }));
+    await user.clear(await screen.findByLabelText("Image date"));
+    await user.click(
+      await within(
+        screen.getByRole("dialog", { name: "Image viewer" }),
+      ).findByRole("button", {
+        name: "Crop image",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Keep editing" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull(),
+    );
+    expect(screen.getByLabelText("Image date")).toHaveValue("");
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Image viewer" })).getByRole(
+        "button",
+        {
+          name: "Crop image",
+        },
+      ),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Discard changes" }),
+    );
+    await loadPreview(1000, 1000);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Save crop",
+      }),
+    );
 
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -297,50 +326,163 @@ describe("EditImages controls after an atomic label+crop", () => {
     expect(await screen.findByRole("radio", { name: "Face" })).toBeChecked();
     expect(screen.getByLabelText("Image date")).toHaveValue("2021-05");
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Re-crop" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog", { name: "Image viewer" })).getByRole(
+        "button",
+        {
+          name: "Crop image",
+        },
+      ),
+    ).toBeInTheDocument();
   });
 
   it("keeps the source image and appends the crop when adding as new", async () => {
-    const { user } = renderForm(<Harness images={[square]} />, {
-      auth: asEditor,
-      mocks: [
-        ...vocabularyMocks,
-        categorization("a"),
-        categorization("b", [ImageTypeEnum.CROP_FACE], "2021-05"),
-        recropMock("2021-05"),
-      ],
-    });
+    const { user } = renderForm(
+      <Harness images={[{ ...square, types: [ImageTypeEnum.CROP_FACE] }]} />,
+      {
+        auth: asEditor,
+        mocks: [
+          ...vocabularyMocks,
+          categorization("a", [ImageTypeEnum.CROP_FACE], "2021-05"),
+          categorization("b", [ImageTypeEnum.CROP_FACE], "2021-05"),
+          recropMock("2021-05"),
+        ],
+      },
+    );
 
     await openEditor(user);
-    await user.click(await screen.findByLabelText("Face"));
-    await user.type(screen.getByLabelText("Image date"), "2021-05");
+    await screen.findByDisplayValue("2021-05");
 
-    await user.click(await screen.findByRole("button", { name: "Re-crop" }));
+    await user.keyboard("{Escape}");
     await user.click(
-      await screen.findByRole("checkbox", { name: "Add as a new image" }),
+      await screen.findByRole("button", { name: "Make a cropped copy" }),
     );
-    await user.click(
-      await screen.findByRole("button", { name: "Save as new image" }),
-    );
+    await loadPreview(1000, 1000);
+    await user.click(await screen.findByRole("button", { name: "Add copy" }));
 
     await waitFor(() =>
-      expect(document.querySelector(".RecropEditor")).not.toBeInTheDocument(),
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
 
     expect(document.querySelectorAll(".ImageInput")).toHaveLength(2);
 
-    expect(
-      await screen.findByRole("radio", { name: "Face" }),
-    ).not.toBeChecked();
-    expect(screen.getByLabelText("Image date")).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 
-    const confirm = vi.spyOn(window, "confirm");
-    await user.click(
-      document.querySelector(".ImageLightbox-close") as HTMLElement,
+  it.each([
+    "thumbnail",
+    "viewer",
+  ])("opens an unlabelled gallery image from the %s", async (entry) => {
+    const { user } = renderForm(<Harness images={[square]} />, {
+      mocks: vocabularyMocks,
+    });
+    if (entry === "viewer") {
+      await open(user);
+      const view = within(screen.getByRole("dialog", { name: "Image viewer" }));
+      await user.click(await view.findByRole("button", { name: "Crop image" }));
+    } else {
+      await user.click(
+        await screen.findByRole("button", { name: "Recrop image" }),
+      );
+      expect(screen.queryByRole("dialog", { name: "Image viewer" })).toBeNull();
+    }
+    await loadPreview(1000, 1000);
+    expect(
+      await screen.findByRole("dialog", { name: "Crop photo" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Freeform" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Save crop" })).toBeDisabled();
+    await user.click(await screen.findByLabelText("Face"));
+    expect(screen.getByRole("button", { name: "Save crop" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.querySelectorAll(".ImageInput")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([
+    true,
+    false,
+  ])("uses the existing gallery entry when a recrop is reused (add as new: %s)", async (addAsNew) => {
+    const { user } = renderForm(
+      <Harness
+        images={[
+          { ...square, types: [ImageTypeEnum.CROP_FACE] },
+          image("b", []),
+        ]}
+      />,
+      { mocks: [...vocabularyMocks, recropMock(null)] },
     );
-    expect(confirm).not.toHaveBeenCalled();
-    confirm.mockRestore();
+    if (addAsNew) {
+      await user.click(
+        screen.getByRole("button", { name: "Make a cropped copy" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Photo 1" }));
+    } else {
+      await open(user);
+      await user.click(
+        within(screen.getByRole("dialog", { name: "Image viewer" })).getByRole(
+          "button",
+          { name: "Crop image" },
+        ),
+      );
+    }
+    await loadPreview(1000, 1000);
+    await user.click(
+      await screen.findByRole("button", {
+        name: addAsNew ? "Add copy" : "Save crop",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    if (addAsNew)
+      expect(
+        screen.getByText("This photo is already in the gallery."),
+      ).toHaveAttribute("role", "status");
+    expect(document.querySelectorAll(".ImageInput")).toHaveLength(
+      addAsNew ? 2 : 1,
+    );
+  });
+
+  it("warns when identical bytes keep a different categorization", async () => {
+    const mock = recropMock("2021");
+    const { user } = renderForm(
+      <Harness
+        images={[{ ...square, types: [ImageTypeEnum.CROP_FACE], date: "2021" }]}
+      />,
+      {
+        mocks: [
+          ...vocabularyMocks,
+          {
+            ...mock,
+            result: {
+              data: { imageRecrop: image("a", [ImageTypeEnum.CROP_BUST]) },
+            },
+          },
+        ],
+      },
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Recrop image" }),
+    );
+    await loadPreview(1000, 1000);
+    await user.click(await screen.findByRole("button", { name: "Save crop" }));
+    expect(
+      await screen.findByText(/Its labels and date were kept/),
+    ).toHaveAttribute("role", "status");
+    expect(document.querySelectorAll(".ImageInput")).toHaveLength(1);
+  });
+
+  it("can edit a photo when the gallery is full", async () => {
+    const { user } = renderForm(<Harness images={[square]} maxImages={1} />, {
+      mocks: vocabularyMocks,
+    });
+    expect(screen.queryByLabelText("Upload photo")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Make a cropped copy" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Recrop image" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Crop photo" }),
+    ).toBeInTheDocument();
   });
 
   describe("of an organized image", () => {
@@ -357,17 +499,28 @@ describe("EditImages controls after an atomic label+crop", () => {
       );
 
       await open(user);
-      await user.click(await screen.findByRole("button", { name: "Re-crop" }));
+      await user.click(
+        await within(
+          screen.getByRole("dialog", { name: "Image viewer" }),
+        ).findByRole("button", {
+          name: "Create cropped copy",
+        }),
+      );
+      await loadPreview(1000, 1000);
 
       expect(
-        screen.queryByRole("checkbox", { name: "Add as a new image" }),
+        screen.queryByRole("button", {
+          name: "Save crop",
+        }),
       ).not.toBeInTheDocument();
       await user.click(
-        await screen.findByRole("button", { name: "Save as new image" }),
+        await screen.findByRole("button", {
+          name: "Add copy",
+        }),
       );
 
       await waitFor(() =>
-        expect(document.querySelector(".RecropEditor")).not.toBeInTheDocument(),
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
       );
       expect(document.querySelectorAll(".ImageInput")).toHaveLength(2);
     });
@@ -381,7 +534,9 @@ describe("EditImages controls after an atomic label+crop", () => {
       await open(user);
       await screen.findByRole("button", { name: /guides/i });
 
-      expect(screen.queryByRole("button", { name: "Re-crop" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Create cropped copy" }),
+      ).toBeNull();
     });
   });
 });
@@ -390,33 +545,63 @@ describe("EditImages action row", () => {
   const pending = () =>
     new File(["pixels"], "photo.jpg", { type: "image/jpeg" });
 
-  it("keeps Remove and Upload under the picture, and Reset Images outside it", async () => {
-    renderForm(<Uploading file={pending()} />, { mocks: [...vocabularyMocks] });
+  it("opens the editor in its own modal and keeps gallery actions outside it", async () => {
+    const { user } = renderForm(<Harness images={[]} />, {
+      mocks: [...vocabularyMocks],
+    });
+    await user.upload(screen.getByLabelText("Upload photo"), pending());
 
     await screen.findByLabelText("Face");
 
-    const row = screen.getByRole("button", { name: "Remove" }).parentElement;
-    expect(row?.closest(".CropStep-image")).not.toBeNull();
+    const row = screen.getByRole("button", { name: "Cancel" }).parentElement;
+    expect(row?.closest(".modal-footer")).not.toBeNull();
     expect(row).toContainElement(
-      screen.getByRole("button", { name: "Upload" }),
+      screen.getByRole("button", { name: "Add photo" }),
     );
     expect(
       screen
-        .getByRole("button", { name: "Reset Images" })
-        .closest(".CropStep-image"),
+        .getByRole("button", { name: "Reset Images", hidden: true })
+        .closest(".modal-footer"),
     ).toBeNull();
   });
 
-  it("drops the file when Remove is clicked", async () => {
-    const { user } = renderForm(<Uploading file={pending()} />, {
+  it("keeps a failed upload pending until a successful retry adds the image", async () => {
+    const file = pending();
+    const request = {
+      query: AddImageDocument,
+      variables: { imageData: { file, types: [], date: null } },
+    };
+    const { user } = renderForm(<Harness images={[]} />, {
+      mocks: [
+        ...vocabularyMocks,
+        { request, error: new Error("Upload failed") },
+        { request, result: { data: { imageCreate: image("b", []) } } },
+      ],
+    });
+    await user.upload(screen.getByLabelText("Upload photo"), file);
+    await screen.findByLabelText("Face");
+    await user.click(await screen.findByRole("button", { name: "Add photo" }));
+    await screen.findByText(/Upload failed/);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(document.querySelectorAll(".ImageInput")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Add photo" }));
+    await waitFor(() =>
+      expect(document.querySelectorAll(".ImageInput")).toHaveLength(1),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("drops the file when the modal is cancelled", async () => {
+    const { user } = renderForm(<Harness images={[]} />, {
       mocks: [...vocabularyMocks],
     });
 
+    await user.upload(screen.getByLabelText("Upload photo"), pending());
     await screen.findByLabelText("Face");
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
-    expect(screen.getByText("Add image")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByText("Upload photo")).toBeInTheDocument();
   });
 });
 
@@ -426,7 +611,7 @@ describe("EditImages size warnings", () => {
     [width, height]: [number, number],
     original?: [number, number],
     types: ImageTypeEnum[] = [],
-  ): ImageFragment => ({
+  ): CroppableImageFragment => ({
     __typename: "Image" as const,
     id,
     url: `https://example.com/${id}.jpg`,

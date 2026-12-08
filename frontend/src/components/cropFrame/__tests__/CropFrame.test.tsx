@@ -50,17 +50,17 @@ const setup = (extra: Partial<ComponentProps<typeof CropFrame>> = {}) => {
   );
 
   // jsdom measures everything as zero; a 400x600 stage puts the centre at (200, 300)
+  const stage = utils.container.querySelector(
+    ".CropFrame-stage",
+  ) as HTMLElement;
+  stage.getBoundingClientRect = () =>
+    ({ width: 400, height: 600, left: 0, top: 0 }) as DOMRect;
   const drag = (
     name: string,
     from: [number, number],
     to: [number, number],
     init: { shiftKey?: boolean } = {},
   ) => {
-    const stage = utils.container.querySelector(
-      ".CropFrame-stage",
-    ) as HTMLElement;
-    stage.getBoundingClientRect = () =>
-      ({ width: 400, height: 600, left: 0, top: 0 }) as DOMRect;
     const handle = within(utils.container).getByRole("button", { name });
     fireEvent.pointerDown(handle, {
       pointerId: 1,
@@ -73,6 +73,7 @@ const setup = (extra: Partial<ComponentProps<typeof CropFrame>> = {}) => {
       clientY: to[1],
       ...init,
     });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
     return onChange.mock.calls.at(-1)?.[0] as CropRect;
   };
 
@@ -111,6 +112,19 @@ describe("CropFrame rotate handles", () => {
 });
 
 describe("CropFrame corner resize", () => {
+  it("coalesces moves and flushes the latest position on release", () => {
+    const { onChange } = setup({ aspectRatio: undefined });
+    const handle = screen.getByRole("button", { name: "Resize se" });
+    const point = { pointerId: 1, clientY: 600 };
+    fireEvent.pointerDown(handle, { ...point, clientX: 400 });
+    fireEvent.pointerMove(handle, { ...point, clientX: 320 });
+    fireEvent.pointerMove(handle, { ...point, clientX: 200 });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(handle, { ...point, clientX: 200 });
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(onChange).toHaveBeenCalledWith({ ...FULL_FRAME, width: 0.5 });
+  });
+
   const start: CropRect = { x: 0.2, y: 0.2, width: 0.4, height: 0.4, angle: 0 };
   const resized = (pin?: CropPin) =>
     resizeRect({
@@ -276,11 +290,16 @@ describe("CropFrame panning", () => {
 });
 
 describe("CropFrame without a template", () => {
-  it("draws nothing to drag", () => {
-    setup({ aspectRatio: undefined });
-
-    expect(document.querySelector(".CropFrame-frame")).toBeNull();
-    expect(document.querySelector(".CropFrame-shade")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Resize|Rotate/ })).toBeNull();
+  it("resizes one axis independently with the keyboard", () => {
+    const { onChange } = setup({ aspectRatio: undefined });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Resize se" }), {
+      key: "ArrowLeft",
+    });
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        width: FULL_FRAME.width - 0.005,
+        height: FULL_FRAME.height,
+      }),
+    );
   });
 });

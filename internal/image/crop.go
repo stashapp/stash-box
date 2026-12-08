@@ -21,6 +21,21 @@ func Crop(data []byte, c models.ImageCropInput) ([]byte, error) {
 	if err := validateCrop(c); err != nil {
 		return nil, err
 	}
+	// A locked aspect ratio can leave a frame a few ulps beyond an edge.
+	c.X = max(0, c.X)
+	c.Y = max(0, c.Y)
+	c.Width = min(c.Width, 1-c.X)
+	c.Height = min(c.Height, 1-c.Y)
+	size, err := RasterSize(data)
+	if err != nil {
+		return nil, err
+	}
+	if c.Angle != 0 {
+		canvas := rotatedSize(size, c.Angle)
+		if err := checkSize(canvas.X, canvas.Y); err != nil {
+			return nil, err
+		}
+	}
 	if IsIdentity(c) {
 		return data, nil
 	}
@@ -36,7 +51,9 @@ func validateCrop(c models.ImageCropInput) error {
 	if c.Width <= 0 || c.Height <= 0 {
 		return fmt.Errorf("crop has no area: %gx%g", c.Width, c.Height)
 	}
-	if c.X < 0 || c.Y < 0 || c.X+c.Width > 1 || c.Y+c.Height > 1 {
+	const tolerance = 1e-9
+	if c.X < -tolerance || c.Y < -tolerance || c.X >= 1 || c.Y >= 1 ||
+		c.X+c.Width > 1+tolerance || c.Y+c.Height > 1+tolerance {
 		return fmt.Errorf("crop (%g, %g) %gx%g falls outside the image", c.X, c.Y, c.Width, c.Height)
 	}
 	if math.Abs(c.Angle) > maxCropAngle {

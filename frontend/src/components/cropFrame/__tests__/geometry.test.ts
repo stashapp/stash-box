@@ -404,3 +404,19 @@ describe("cropPixels", () => {
     }
   });
 });
+
+it("keeps locked frames within strict server bounds after resizing at an edge", () => {
+  for (const handle of ["nw", "ne", "sw", "se"] as const) {
+    const imageAspect = 1132 / 1080;
+    const rect = resizeRect({
+      handle,
+      rect: largestCenteredRect(PORTRAIT, imageAspect),
+      imageAspect,
+      targetAspect: PORTRAIT,
+      dx: handle.endsWith("w") ? -0.05 : 0.05,
+      dy: 0,
+    });
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(1);
+  }
+});

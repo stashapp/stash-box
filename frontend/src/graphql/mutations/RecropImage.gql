@@ -1,6 +1,6 @@
-#import "../fragments/ImageFragment.gql"
+#import "../fragments/CroppableImage.gql"
 mutation RecropImage($imageData: ImageRecropInput!) {
   imageRecrop(input: $imageData) {
-    ...ImageFragment
+    ...CroppableImage
   }
 }

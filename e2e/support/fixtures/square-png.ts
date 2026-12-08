@@ -1,10 +1,4 @@
-// A square PNG written to a stable path, since setInputFiles takes a path; square so a
-// portrait template crops it
-
 import { deflateSync } from "node:zlib";
-import { writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 const SIZE = 900;
 
@@ -29,7 +23,8 @@ const chunk = (type: string, data: Buffer) => {
   return Buffer.concat([length, body, crc]);
 };
 
-const png = () => {
+// Seed the pixels with the performer ID so a repeat run gets its own moderation history.
+export const squarePng = (performerId: string) => {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(SIZE, 0);
   ihdr.writeUInt32BE(SIZE, 4);
@@ -37,31 +32,25 @@ const png = () => {
   ihdr[9] = 0; // grayscale
   // compression, filter, interlace all 0
 
-  // One filter byte per row; a gradient, so a wrong region would show in the bytes
+  const seed = Buffer.from(performerId);
+  // Each row starts with its filter byte, followed by grayscale pixels.
   const raw = Buffer.alloc(SIZE * (SIZE + 1));
   for (let y = 0; y < SIZE; y++) {
     const row = y * (SIZE + 1);
-    raw[row] = 0;
-    for (let x = 0; x < SIZE; x++) raw[row + 1 + x] = (x + y) & 0xff;
+    const offset = y + seed[y % seed.length];
+    for (let x = 0; x < SIZE; x++) raw[row + 1 + x] = (x + offset) & 0xff;
   }
 
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(raw)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-};
-
-let path: string | undefined;
-
-// Absolute path to the fixture, written on first use
-export const squarePngPath = () => {
-  if (!path) {
-    path = join(tmpdir(), `stash-box-e2e-${SIZE}x${SIZE}.png`);
-    if (!existsSync(path)) writeFileSync(path, png());
-  }
-  return path;
+  return {
+    name: "crop.png",
+    mimeType: "image/png",
+    buffer: Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk("IHDR", ihdr),
+      chunk("IDAT", deflateSync(raw)),
+      chunk("IEND", Buffer.alloc(0)),
+    ]),
+  };
 };
 
 // The source's own dimensions, for asserting that a crop changed them

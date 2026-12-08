@@ -4,7 +4,8 @@
     border: 3px dashed $text-color;
     border-radius: 10px;
     display: flex;
-    height: 400px;
+    aspect-ratio: 1;
+    max-width: 100%;
     justify-content: center;
     margin: auto;
     position: relative;
@@ -37,44 +38,46 @@
     }
   }
 
+  &-source-menu {
+    max-height: 50vh;
+    overflow-y: auto;
+
+    img {
+      width: 4rem;
+      height: 4rem;
+      object-fit: contain;
+      margin-right: 0.75rem;
+    }
+  }
+
   &-images {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
   }
-
-  &-input-container {
-    display: flex;
-    min-height: 200px;
-  }
-
 }
 
-.RecropEditor {
+.ImageEditor {
+  align-items: flex-start;
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  width: 100%;
-}
-
-.CropStep {
-  flex: 1;
+  gap: 1.5rem;
   min-width: 0;
 
-  &-columns {
-    align-items: flex-start;
+  &-form {
     display: flex;
-    gap: 1.5rem;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
 
-  // Breaks out of the 1200px page shell to the right, but only with a stage to grow
-  &-roomy &-columns {
-    margin-right: calc(-1 * max(0px, (100vw - 1200px) / 2));
-    width: calc(100% + max(0px, (100vw - 1200px) / 2));
+  &:disabled {
+    opacity: 0.65;
+    pointer-events: none;
   }
 
   &-image {
+    --label-gutter-x: min(7rem, 18%);
+    --label-gutter-y: 1.3rem;
     flex: 1;
     min-width: 0;
   }
@@ -102,22 +105,24 @@
     min-width: 0;
   }
 
-  &-roomy &-image {
-    --label-gutter-x: min(7rem, 18%);
-    --label-gutter-y: 1.3rem;
+  @include media-breakpoint-down(md) {
+    flex-direction: column;
+
+    &-image, &-panels {
+      width: 100%;
+    }
+
+    &-panels {
+      flex-basis: auto;
+    }
   }
 
-  &-uploading &-card,
-  &-uploading &-preview {
-    opacity: 0.5;
-    pointer-events: none;
-  }
-
-  &-loading {
-    align-items: center;
+  &-expanded, &-expanded &-image, &-expanded &-card {
+    align-items: stretch;
     display: flex;
-    justify-content: center;
-    min-height: 200px;
-    text-align: center;
+    flex: 1;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
   }
 }

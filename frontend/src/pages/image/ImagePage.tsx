@@ -26,7 +26,12 @@ import Title from "src/components/title";
 import { EditStatusTypes } from "src/constants/enums";
 import { ROUTE_IMAGE, ROUTE_IMAGE_EDIT } from "src/constants/route";
 import { type ImageQuery, useImage, VoteStatusEnum } from "src/graphql";
-import { useCropGuides, useCurrentUser, useImageTypeNames } from "src/hooks";
+import {
+  useCropGuides,
+  useCurrentUser,
+  useDisplayedImageSize,
+  useImageTypeNames,
+} from "src/hooks";
 import { createHref, errorMessage, formatDateTime } from "src/utils";
 import {
   editHref,
@@ -180,6 +185,7 @@ const ImagePage = ({ editing = false }: { editing?: boolean }) => {
   const editor = useRef<CategorizationEditor>(null);
   const navigate = useNavigate();
   const image = data?.findImage;
+  const { size, onImageLoad } = useDisplayedImageSize(image ?? undefined);
 
   if (loading) return <LoadingIndicator message="Loading image..." />;
   if (error) return <ErrorMessage error={errorMessage(error)} />;
@@ -244,16 +250,17 @@ const ImagePage = ({ editing = false }: { editing?: boolean }) => {
             <Image
               images={image}
               size="full"
+              onImageLoad={onImageLoad}
               alt=""
               overlay={
                 showGuides ? (
-                  <FittedOverlay template={template} image={image} />
+                  <FittedOverlay template={template} image={size ?? image} />
                 ) : undefined
               }
             />
           </div>
           <div className="text-center text-muted mt-2">
-            {image.width} × {image.height}
+            {size?.width} × {size?.height}
             {image.originalImage && (
               <>
                 {" "}

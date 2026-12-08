@@ -3,6 +3,20 @@ INSERT INTO images (id, url, width, height, checksum, date, organized, categoriz
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
 
+-- name: InsertImageFile :one
+INSERT INTO images (id, checksum, width, height) VALUES ($1, $2, $3, $4)
+ON CONFLICT (checksum) DO NOTHING
+RETURNING *;
+
+-- name: SetImageFileMetadata :one
+UPDATE images
+SET url = $2, date = $3, categorized_at = $4, categorized_by = $5, original_image_id = $6
+WHERE id = $1 RETURNING *;
+
+-- name: LockImageWrite :exec
+-- Synchronize ambiguous commit recovery only with the transaction staging this UUID.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(image_id)::uuid::text, 0));
+
 -- name: UpdateImage :one
 UPDATE images SET url = $2, date = $3, categorized_at = $4, categorized_by = $5 WHERE id = $1
 RETURNING *;
@@ -86,14 +100,12 @@ LEFT JOIN (
     SELECT id, (data->>'image')::uuid AS image_id
     FROM drafts
 ) drafts ON images.id = drafts.image_id
--- An image kept as another's retained original is still in use.
-LEFT JOIN images derived ON derived.original_image_id = images.id
 WHERE scene_images.scene_id IS NULL
 AND performer_images.performer_id IS NULL
 AND studio_images.studio_id IS NULL
 AND edit_images.image_id IS NULL
 AND drafts.id IS NULL
-AND derived.id IS NULL
+AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = images.id)
 LIMIT 1000;
 
 -- name: IsImageUnused :one
@@ -110,14 +122,13 @@ LEFT JOIN (
     SELECT id, (data->>'image')::uuid AS image_id
     FROM drafts
 ) drafts ON images.id = drafts.image_id
-LEFT JOIN images derived ON derived.original_image_id = images.id
 WHERE images.id = $1
 AND scene_images.scene_id IS NULL
 AND performer_images.performer_id IS NULL
 AND studio_images.studio_id IS NULL
 AND edit_images.image_id IS NULL
 AND drafts.id IS NULL
-AND derived.id IS NULL;
+AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = images.id);
 
 -- name: FindImageIdsBySceneIds :many
 SELECT scene_images.scene_id, scene_images.image_id

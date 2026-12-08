@@ -12,7 +12,8 @@ const renderControls = (
 ) => {
   const utils = render(
     <CropFrameControls
-      src="blob:stub"
+      expanded={false}
+      onToggleExpand={vi.fn()}
       value={FULL_FRAME}
       onChange={vi.fn()}
       aspectRatio={2 / 3}

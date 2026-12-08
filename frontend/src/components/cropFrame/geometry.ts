@@ -258,7 +258,16 @@ export const resizeRect = ({
     }
   }
 
-  return { ...rect, width, height, x, y };
+  // Aspect conversions can overshoot an edge by a few floating-point units.
+  width = Math.min(1, width);
+  height = Math.min(1, height);
+  return {
+    ...rect,
+    width,
+    height,
+    x: clamp(x, 0, 1 - width),
+    y: clamp(y, 0, 1 - height),
+  };
 };
 
 /** Refit a frame after the image's shape changed, keeping its centre where the subject is */

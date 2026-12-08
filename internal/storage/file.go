@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +13,10 @@ import (
 
 type FileBackend struct{}
 
-func (s *FileBackend) WriteFile(file []byte, image *models.Image) error {
+func (s *FileBackend) WriteFile(ctx context.Context, file []byte, image *models.Image) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := config.ValidateImageLocation(); err != nil {
 		return err
 	}
@@ -36,11 +40,11 @@ func (s *FileBackend) WriteFile(file []byte, image *models.Image) error {
 	return nil
 }
 
-func (s *FileBackend) DestroyFile(image *models.Image) error {
+func (s *FileBackend) DestroyFile(ctx context.Context, image *models.Image) error {
 	return os.Remove(GetImagePath(config.GetImageLocation(), image.ID.String()))
 }
 
-func (s *FileBackend) ReadFile(image models.Image) (io.ReadCloser, int64, error) {
+func (s *FileBackend) ReadFile(ctx context.Context, image models.Image) (io.ReadCloser, int64, error) {
 	fileDir := config.GetImageLocation()
 	path := GetImagePath(fileDir, image.ID.String())
 	file, err := os.Open(path)

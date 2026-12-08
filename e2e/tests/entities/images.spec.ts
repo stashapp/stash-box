@@ -15,7 +15,7 @@ import {
   uniqueTinyJpegPath,
 } from "../../support/fixtures/tiny-jpeg";
 import {
-  squarePngPath,
+  squarePng,
   SQUARE_PNG_SIZE,
 } from "../../support/fixtures/square-png";
 
@@ -37,18 +37,20 @@ test("studio image upload via UI: edit lands with the uploaded image attached", 
   await fileInput.setInputFiles(tinyJpegPath());
 
   // Studio images have no crop templates or labels, so the staged file is a plain preview
-  await expect(editPage.locator(".CropStep-preview img")).toBeVisible();
+  await expect(
+    editPage.getByRole("dialog", { name: "Add photo" }).locator("img"),
+  ).toBeVisible();
   await expect(editPage.locator(".CropFrame")).toHaveCount(0);
   await expect(editPage.getByRole("button", { name: "Zoom in" })).toHaveCount(
     0,
   );
   await expect(editPage.getByRole("radio")).toHaveCount(0);
 
-  await editPage.getByRole("button", { name: "Upload" }).click();
+  await editPage.getByRole("button", { name: "Add photo" }).click();
 
   // The Upload button unmounts once the mutation lands and the staged file
   // clears, so it going away is the signal the upload finished
-  await expect(editPage.getByRole("button", { name: "Upload" })).toHaveCount(
+  await expect(editPage.getByRole("button", { name: "Add photo" })).toHaveCount(
     0,
     {
       timeout: 15_000,
@@ -155,11 +157,7 @@ test("imageDestroy role gate: MODIFY allowed (resolver-level), EDIT denied", asy
     errors?: { message: string }[];
   };
   await modifier.dispose();
-  // MODIFY passes the directive; any error here is from the resolver
-  // failing to find a real image, not from auth.
-  if (modifierBody.errors?.length) {
-    expect(modifierBody.errors[0].message).not.toMatch(/not authorized/i);
-  }
+  expect(modifierBody.errors?.[0]?.message).toMatch(/image not found/i);
 });
 
 // Picks one label option in whichever group it belongs to, on whichever
@@ -223,8 +221,8 @@ test("performer image labels via UI: categorization and date reach the image dir
     .locator('input[type="file"]')
     .first()
     .setInputFiles(uniqueTinyJpegPath("label-dropdowns"));
-  await editPage.getByRole("button", { name: "Upload" }).click();
-  await expect(editPage.getByRole("button", { name: "Upload" })).toHaveCount(
+  await editPage.getByRole("button", { name: "Add photo" }).click();
+  await expect(editPage.getByRole("button", { name: "Add photo" })).toHaveCount(
     0,
     {
       timeout: 15_000,
@@ -291,8 +289,8 @@ test("performer page shows each image's labels", async ({
     .locator('input[type="file"]')
     .first()
     .setInputFiles(uniqueTinyJpegPath("gallery-labels"));
-  await editPage.getByRole("button", { name: "Upload" }).click();
-  await expect(editPage.getByRole("button", { name: "Upload" })).toHaveCount(
+  await editPage.getByRole("button", { name: "Add photo" }).click();
+  await expect(editPage.getByRole("button", { name: "Add photo" })).toHaveCount(
     0,
     {
       timeout: 15_000,
@@ -341,8 +339,8 @@ test("moderator organizes a labelled image from the review feed, locking it", as
     .locator('input[type="file"]')
     .first()
     .setInputFiles(uniqueTinyJpegPath("review-feed"));
-  await editPage.getByRole("button", { name: "Upload" }).click();
-  await expect(editPage.getByRole("button", { name: "Upload" })).toHaveCount(
+  await editPage.getByRole("button", { name: "Add photo" }).click();
+  await expect(editPage.getByRole("button", { name: "Add photo" })).toHaveCount(
     0,
     { timeout: 15_000 },
   );
@@ -393,9 +391,9 @@ test("moderator organizes a labelled image from the review feed, locking it", as
     .locator('input[type="file"]')
     .first()
     .setInputFiles(uniqueTinyJpegPath("review-feed-second"));
-  await moderatePage.getByRole("button", { name: "Upload" }).click();
+  await moderatePage.getByRole("button", { name: "Add photo" }).click();
   await expect(
-    moderatePage.getByRole("button", { name: "Upload" }),
+    moderatePage.getByRole("button", { name: "Add photo" }),
   ).toHaveCount(0, { timeout: 15_000 });
   await moderatePage.locator(".ImageInput-image").first().click();
   await openImageCategorization(moderatePage);
@@ -439,8 +437,8 @@ test("moderator narrows the feed to one user and reverts a bad relabeling", asyn
     .locator('input[type="file"]')
     .first()
     .setInputFiles(uniqueTinyJpegPath("revert-feed"));
-  await editPage.getByRole("button", { name: "Upload" }).click();
-  await expect(editPage.getByRole("button", { name: "Upload" })).toHaveCount(
+  await editPage.getByRole("button", { name: "Add photo" }).click();
+  await expect(editPage.getByRole("button", { name: "Add photo" })).toHaveCount(
     0,
     { timeout: 15_000 },
   );
@@ -490,6 +488,51 @@ test("moderator narrows the feed to one user and reverts a bad relabeling", asyn
   await expect(row).not.toContainText("Candid");
 });
 
+test("uploads the whole photo, edits its crop, and makes an independent copy", async ({ editPage }) => {
+  const admin = await adminApi();
+  const performer = await createPerformer(admin, { name: uniq("FreeCrop") });
+  await admin.dispose();
+
+  await editPage.goto(`/performers/${performer.id}/edit`);
+  await editPage.getByRole("tab", { name: "Images" }).click();
+  await editPage.getByLabel("Upload photo").setInputFiles(squarePng(performer.id));
+  const upload = editPage.getByRole("dialog", { name: "Add photo" });
+  await upload.getByRole("button", { name: "Add photo" }).click();
+  const tiles = editPage.locator(".ImageInput");
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles.first()).toContainText(`${SQUARE_PNG_SIZE} x ${SQUARE_PNG_SIZE}`);
+
+  await tiles.first().getByRole("button", { name: "Recrop image" }).click();
+  const edit = editPage.getByRole("dialog", { name: "Crop photo" });
+  await expect(edit.getByRole("radio", { name: "Freeform" })).toBeChecked();
+  await edit.getByRole("button", { name: "Resize se" }).press("Shift+ArrowLeft");
+  await edit.getByRole("button", { name: "Save crop" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles.first()).toContainText(`${Math.round(SQUARE_PNG_SIZE * 0.95)} x ${SQUARE_PNG_SIZE}`);
+  const editedSrc = await tiles.first().locator(".Image-image").getAttribute("src");
+
+  await editPage.getByRole("button", { name: "Make a cropped copy" }).click();
+  const copy = editPage.getByRole("dialog", { name: "Create cropped copy" });
+  await copy.getByRole("button", { name: "Resize se" }).press("Shift+ArrowUp");
+  await copy.getByRole("button", { name: "Add copy" }).click();
+  await expect(tiles).toHaveCount(2);
+  await expect(tiles.first().locator(".Image-image")).toHaveAttribute("src", editedSrc!);
+  await expect(tiles.nth(1)).toContainText(`${SQUARE_PNG_SIZE} x ${Math.round(SQUARE_PNG_SIZE * 0.95)}`);
+
+  await editPage.getByRole("button", { name: "Make a cropped copy" }).click();
+  await editPage.getByRole("button", { name: "Photo 2" }).click();
+  await expect(copy).toBeVisible();
+  await expect(copy.getByRole("button", { name: "Add copy" })).toBeDisabled();
+  await copy.getByRole("button", { name: "Resize nw" }).dragTo(
+    copy.getByRole("button", { name: "Crop frame, arrow keys to move" }),
+    { targetPosition: { x: 40, y: 30 } },
+  );
+  await expect(copy.getByRole("button", { name: "Add copy" })).toBeEnabled();
+  await copy.getByRole("button", { name: "Cancel" }).click();
+  await expect(tiles).toHaveCount(2);
+});
+
 test.describe("performer image crop via UI", () => {
   // The moderator's test picks up the performer the editor's test cropped an image onto
   test.describe.configure({ mode: "serial" });
@@ -507,23 +550,36 @@ test.describe("performer image crop via UI", () => {
     await editPage.waitForLoadState("networkidle");
     await editPage.getByRole("tab", { name: "Images" }).click();
 
-    await editPage
-      .locator('input[type="file"]')
-      .first()
-      .setInputFiles(squarePngPath());
+    const file = squarePng(performer.id);
+    await editPage.getByLabel("Upload photo").setInputFiles(file);
 
-    await expect(editPage.getByRole("button", { name: "Upload" })).toBeVisible();
+    const editor = editPage.getByRole("dialog", { name: "Add photo" });
+    const date = editor.getByLabel("Image date");
+    await date.fill("2099-01-01");
+    await date.press("Enter");
+    await expect(editor.getByRole("button", { name: "Add photo" })).toBeDisabled();
+    await editor.getByRole("button", { name: "Cancel" }).focus();
+    await editPage.keyboard.press("Tab");
+    await expect(editor.getByRole("button", { name: "Close" })).toBeFocused();
+    await editPage.keyboard.press("Shift+Tab");
+    await expect(editor.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await editPage.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+    await expect(editPage.locator(".ImageInput")).toHaveCount(0);
+    await editPage.getByLabel("Upload photo").setInputFiles(file);
 
     // Choosing the crop applies its template
     await chooseLabel(editPage, "Face");
 
     const handle = editPage.getByRole("button", { name: "Resize se" });
     await expect(handle).toBeVisible({ timeout: 15_000 });
+    await expect(handle).toHaveCSS("touch-action", "none");
     await expect(
-      editPage.getByRole("button", { name: "Crop and upload" }),
+      editPage.getByRole("button", { name: "Add photo" }),
     ).toBeVisible();
 
-    // A real pointer drag, which nothing else drives through a browser
+    // Bring the handle into the scrollable modal's viewport before dragging it.
+    await handle.hover();
     const box = await handle.boundingBox();
     if (!box) throw new Error("the resize handle has no box to drag");
     await editPage.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -531,10 +587,18 @@ test.describe("performer image crop via UI", () => {
     await editPage.mouse.move(box.x - 60, box.y - 60, { steps: 10 });
     await editPage.mouse.up();
 
-    await editPage.getByRole("button", { name: "Crop and upload" }).click();
+    const readout = await editor.locator(".CropFrame-size").innerText();
+    await editor.getByRole("button", { name: "Expand canvas" }).click();
+    await expect(editPage.getByRole("dialog")).toHaveCount(1);
+    await expect(editor.locator(".CropFrame")).toHaveCount(1);
+    await expect(editor.locator(".CropFrame-size")).toHaveText(readout);
+    await editPage.keyboard.press("Escape");
     await expect(
-      editPage.getByRole("button", { name: "Crop and upload" }),
-    ).toHaveCount(0, { timeout: 20_000 });
+      editor.getByRole("button", { name: "Expand canvas" }),
+    ).toBeVisible();
+    await date.press("Enter");
+    await expect(editor).toHaveCount(0, { timeout: 20_000 });
+    await expect(editPage.locator(".ImageInput")).toHaveCount(1);
 
     await editPage.getByRole("tab", { name: "Confirm" }).click();
     await editPage.locator('textarea[name="note"]').fill("crop image via e2e");
@@ -563,13 +627,14 @@ test.describe("performer image crop via UI", () => {
 
     const [stored] = data.findPerformer?.images ?? [];
     expect(stored.types).toEqual(["CROP_FACE"]);
+    expect(readout).toBe(`${stored.width} × ${stored.height} px`);
 
     // The untouched template frame on a square is two thirds wide, so narrower proves the drag registered
     expect(stored.width).toBeLessThan((SQUARE_PNG_SIZE * 2) / 3);
     expect(stored.height / stored.width).toBeCloseTo(1.5, 1);
   });
 
-  test("a moderator holds the crop against its guides, then organizes it so Re-crop only adds", async ({
+  test("a moderator checks the guides, organizes the image, and saves another crop alongside it", async ({
     moderatePage,
   }) => {
     // From either place a moderator signs images off: the review feed's image page...
@@ -602,7 +667,7 @@ test.describe("performer image crop via UI", () => {
       moderatePage.locator(".ImageLightbox-editor").getByLabel("Organized"),
     ).toBeVisible();
 
-    // Signing off vouches for the framing too, so Re-crop can only add alongside
+    // Signing off on the framing keeps the approved image in the gallery.
     const mark = moderatePage
       .locator(".ImageLightbox-editor")
       .getByLabel("Organized");
@@ -612,15 +677,20 @@ test.describe("performer image crop via UI", () => {
     await moderatePage.waitForLoadState("networkidle");
     await moderatePage.getByRole("tab", { name: "Images" }).click();
     await moderatePage.locator(".ImageInput-image").first().click();
-    await moderatePage.getByRole("button", { name: "Re-crop" }).click();
+    await moderatePage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Create cropped copy" })
+      .click();
     await expect(
-      moderatePage.getByText("Organized, so the crop is added as a new image"),
+      moderatePage.getByText("This photo is organized. Your crop will be saved as a copy."),
     ).toBeVisible();
     await expect(
-      moderatePage.getByRole("checkbox", { name: "Add as a new image" }),
+      moderatePage.getByRole("button", { name: "Save crop" }),
     ).toHaveCount(0);
-    await expect(
-      moderatePage.getByRole("button", { name: "Save as new image" }),
-    ).toBeVisible();
+    await moderatePage
+      .getByRole("button", { name: "Add copy" })
+      .click();
+    await expect(moderatePage.getByRole("dialog")).toHaveCount(0);
+    await expect(moderatePage.locator(".ImageInput")).toHaveCount(2);
   });
 });

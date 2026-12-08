@@ -1,34 +1,28 @@
-import { faImages } from "@fortawesome/free-solid-svg-icons";
+import { useApolloClient } from "@apollo/client/react";
 import type { Lens } from "@hookform/lenses";
-import { type ChangeEvent, type FC, useState } from "react";
-import { Button, Col, Form, Row } from "react-bootstrap";
+import { type FC, useState } from "react";
+import { Button, Col, Dropdown, Row } from "react-bootstrap";
 import { useFieldArray } from "react-hook-form";
-import { judgedCropSizeVerdict } from "src/components/cropFrame";
 import { Image as ImageInput } from "src/components/form";
-import { Icon } from "src/components/fragments";
+import type { LightboxProps } from "src/components/image";
+import type { ImageCategorization } from "src/components/image/types";
 import {
-  type ImageFragment as Image,
-  type ImageCropInput,
-  type ImageTypeEnum,
+  type CroppableImageFragment as Image,
+  ImageCategorizationFragmentDoc,
   type ImageTypeScopeEnum,
-  useAddImage,
   useImageTypeGroups,
 } from "src/graphql";
 import { errorMessage } from "src/utils";
-
-import CropStep from "./CropStep";
+import ImageEditorModal from "./ImageEditorModal";
+import ImageFileInput from "./ImageFileInput";
+import type { ImageSource } from "./types";
 
 const CLASSNAME = "EditImages";
 const CLASSNAME_IMAGES = `${CLASSNAME}-images`;
 const CLASSNAME_INPUT = `${CLASSNAME}-input`;
-const CLASSNAME_INPUT_CONTAINER = `${CLASSNAME_INPUT}-container`;
-const CLASSNAME_DROP = `${CLASSNAME}-drop`;
-const CLASSNAME_PLACEHOLDER = `${CLASSNAME}-placeholder`;
 
 interface EditImagesProps {
   lens: Lens<Image[]>;
-  file: File | undefined;
-  setFile: (f: File | undefined) => void;
   maxImages?: number;
   /** Whether to allow svg/png image input */
   allowLossless?: boolean;
@@ -40,13 +34,12 @@ interface EditImagesProps {
 const EditImages: FC<EditImagesProps> = ({
   lens,
   maxImages,
-  file,
-  setFile,
   allowLossless = false,
   original,
   showCategorization = false,
   target,
 }) => {
+  const client = useApolloClient();
   const interop = lens.interop();
   const {
     fields: images,
@@ -60,133 +53,151 @@ const EditImages: FC<EditImagesProps> = ({
     keyName: "key",
   });
 
-  const { data: vocabulary } = useImageTypeGroups(
-    {
-      target,
-      // We need to include disabled labels so they can be seen and removed
-      includeDisabled: true,
-    },
+  const [source, setSource] = useState<ImageSource>();
+  const [notice, setNotice] = useState("");
+  const roomForAnother = maxImages === undefined || images.length < maxImages;
+  const { data, loading, error } = useImageTypeGroups(
+    { target, includeDisabled: true },
     target === undefined,
   );
-  const groups = vocabulary?.imageTypeGroups ?? [];
-
-  const [uploading, setUploading] = useState(false);
-  const [addImage] = useAddImage();
-  const [error, setError] = useState<string>();
-
-  // Crop and label are chosen in one action and land in one imageCreate
-  const handleAddImage = (
-    crop: ImageCropInput | undefined,
-    types: ImageTypeEnum[],
-    imageDate: string | null,
-  ) => {
-    setError("");
-    setUploading(true);
-    addImage({
-      variables: {
-        imageData: { file, crop, types, date: imageDate },
-      },
-    })
-      .then((i) => {
-        const created = i.data?.imageCreate;
-        if (created) {
-          if (!images.some((image) => image.id === created.id)) {
-            append(created);
-          }
-          setFile(undefined);
-        }
-      })
-      .catch((e: unknown) => setError(errorMessage(e)))
-      .finally(() => {
-        setUploading(false);
-      });
+  const groups = data?.imageTypeGroups ?? [];
+  const openEditor = (source: ImageSource) => {
+    setNotice("");
+    setSource(source);
   };
-
-  const removeImage = () => {
-    setFile(undefined);
-    setError("");
-  };
-
-  const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (event.target.validity.valid && event.target.files?.[0]) {
-      setFile(event.target.files[0]);
-      setError("");
+  const closeEditor = () => setSource(undefined);
+  const saveImage = (image: Image, requested: ImageCategorization) => {
+    if (!source) return;
+    const alreadyPresent = images.some((entry) => entry.id === image.id);
+    if (source.kind !== "crop") {
+      if (alreadyPresent) setNotice("This photo is already in the gallery.");
+      else if (roomForAnother) append(image);
+    } else if (source.image.id !== image.id) {
+      const index = images.findIndex((entry) => entry.id === source.image.id);
+      if (index >= 0) {
+        if (alreadyPresent) remove(index);
+        else update(index, image);
+      }
     }
-  };
-
-  const roomForAnother = maxImages === undefined || images.length < maxImages;
-
-  const recrop = {
-    canAddAsNew: roomForAnother,
-    onRecropped: (sourceId: string, image: Image, addAsNew: boolean) => {
-      const position = images.findIndex(
-        (candidate) => candidate.id === sourceId,
+    const labelsDiffer =
+      image.types.length !== requested.types.length ||
+      image.types.some((type) => !requested.types.includes(type));
+    if (
+      target &&
+      (labelsDiffer || (image.date ?? null) !== (requested.date ?? null))
+    ) {
+      setNotice(
+        "An identical photo already exists. Its labels and date were kept.",
       );
-      if (addAsNew) append(image);
-      else if (position >= 0) update(position, image);
-    },
+    }
+    closeEditor();
   };
-
-  // Only true for images that can have labels and crop controls
-  const wantsRoom =
-    file !== undefined &&
-    groups.some((group) => group.types.some((type) => type.crop_template));
-
+  const copySources =
+    roomForAnother && target
+      ? images.filter((image) => {
+          const original = image.originalImage ?? image;
+          return original.width > 0 && original.height > 0;
+        })
+      : [];
+  const openCopy = (image: Image) => {
+    const saved = client.readFragment({
+      id: client.cache.identify({ __typename: "Image", id: image.id }),
+      fragment: ImageCategorizationFragmentDoc,
+    });
+    openEditor({ kind: "copy", image: { ...image, ...saved } });
+  };
+  const getEditAction: LightboxProps["getEditAction"] = (image, saved) => {
+    const original = image.originalImage ?? image;
+    const organized = saved?.organized ?? image.organized;
+    if (
+      !target ||
+      original.width <= 0 ||
+      original.height <= 0 ||
+      (organized && !roomForAnother)
+    )
+      return;
+    return () => {
+      const entry = images.find((item) => item.id === image.id);
+      if (entry)
+        openEditor({
+          kind: organized ? "copy" : "crop",
+          image: { ...entry, ...saved },
+        });
+    };
+  };
   return (
     <Row className={`${CLASSNAME} w-100`}>
-      <Col xs={wantsRoom ? 4 : 7} className={CLASSNAME_IMAGES}>
+      <Col xs={12} md={7} className={CLASSNAME_IMAGES}>
         {images.map((i, index) => (
           <ImageInput
             key={i.id}
             image={i}
-            sizeVerdict={judgedCropSizeVerdict(
-              i,
-              i.originalImage ?? undefined,
-              i.types,
-            )}
             lightboxImages={images}
             onRemove={() => remove(index)}
-            lightboxProps={{ showCategorization, recrop }}
+            lightboxProps={{ showCategorization, getEditAction }}
           />
         ))}
       </Col>
-      <Col xs={wantsRoom ? 8 : 5} className={CLASSNAME_INPUT}>
-        <div className={CLASSNAME_INPUT_CONTAINER}>
-          {file ? (
-            <CropStep
-              file={file}
-              groups={groups}
-              uploading={uploading}
-              onRemove={removeImage}
-              onUpload={handleAddImage}
-            />
-          ) : (
-            roomForAnother && (
-              <div className={CLASSNAME_DROP}>
-                <Form.Control
-                  type="file"
-                  onChange={onFileChange}
-                  accept={[
-                    ".jpg",
-                    ".jpeg",
-                    ".webp",
-                    ".jfif",
-                    ...(allowLossless ? [".svg", ".png"] : []),
-                  ].join(",")}
-                />
-                <div className={CLASSNAME_PLACEHOLDER}>
-                  <Icon icon={faImages} />
-                  <span>Add image</span>
-                </div>
-              </div>
-            )
-          )}
-        </div>
-        {error && <div className="text-danger text-end">Error: {error}</div>}
+      <Col xs={12} md={5} className={CLASSNAME_INPUT}>
+        {roomForAnother && (
+          <ImageFileInput
+            allowLossless={allowLossless}
+            onSelect={(file) => openEditor({ kind: "upload", file })}
+          />
+        )}
+        {copySources.length === 1 && (
+          <Button
+            variant="secondary"
+            className="mt-2"
+            onClick={() => openCopy(copySources[0])}
+          >
+            Make a cropped copy
+          </Button>
+        )}
+        {copySources.length > 1 && (
+          <Dropdown className="mt-2">
+            <Dropdown.Toggle variant="secondary">
+              Make a cropped copy
+            </Dropdown.Toggle>
+            <Dropdown.Menu className="EditImages-source-menu">
+              <Dropdown.Header>Choose a source photo</Dropdown.Header>
+              {copySources.map((image, index) => (
+                <Dropdown.Item
+                  as="button"
+                  type="button"
+                  key={image.id}
+                  onClick={() => openCopy(image)}
+                >
+                  <img src={`${image.url}?size=300`} alt="" loading="lazy" />
+                  Photo {index + 1}
+                </Dropdown.Item>
+              ))}
+            </Dropdown.Menu>
+          </Dropdown>
+        )}
+        {notice && (
+          <p className="mt-2" role="status">
+            {notice}
+          </p>
+        )}
+        {source && (
+          <ImageEditorModal
+            source={source}
+            groups={groups}
+            loading={loading && !data}
+            loadError={error && errorMessage(error)}
+            allowCrop={!!target}
+            onClose={closeEditor}
+            onSaved={saveImage}
+          />
+        )}
         <div className="mt-4 d-flex">
           <Button
             variant="danger"
-            onClick={() => original && replace(original)}
+            onClick={() => {
+              if (original) replace(original);
+              setNotice("");
+            }}
             disabled={original === undefined}
             className="ms-auto mt-auto"
           >

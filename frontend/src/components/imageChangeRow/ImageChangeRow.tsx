@@ -6,11 +6,11 @@ import {
 } from "src/components/cropFrame";
 import { CroppedIndicator, DeletedImage } from "src/components/fragments";
 import ImageComponent from "src/components/image";
-import type { ImageFragment } from "src/graphql";
+import type { CroppableImageFragment } from "src/graphql";
 
-type Image = Pick<ImageFragment, "id" | "url" | "width" | "height"> & {
+type Image = Pick<CroppableImageFragment, "id" | "url" | "width" | "height"> & {
   types?: readonly string[];
-  originalImage?: ImageFragment["originalImage"];
+  originalImage?: CroppableImageFragment["originalImage"];
 };
 
 const CLASSNAME = "ImageChangeRow";

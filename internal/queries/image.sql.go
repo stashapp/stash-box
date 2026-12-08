@@ -436,18 +436,16 @@ LEFT JOIN (
     SELECT id, (data->>'image')::uuid AS image_id
     FROM drafts
 ) drafts ON images.id = drafts.image_id
-LEFT JOIN images derived ON derived.original_image_id = images.id
 WHERE scene_images.scene_id IS NULL
 AND performer_images.performer_id IS NULL
 AND studio_images.studio_id IS NULL
 AND edit_images.image_id IS NULL
 AND drafts.id IS NULL
-AND derived.id IS NULL
+AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = images.id)
 LIMIT 1000
 `
 
 // Missing added_images keys yield no rows.
-// An image kept as another's retained original is still in use.
 func (q *Queries) FindUnusedImages(ctx context.Context) ([]Image, error) {
 	rows, err := q.db.Query(ctx, findUnusedImages)
 	if err != nil {
@@ -505,6 +503,42 @@ func (q *Queries) GetUnorganizedImageCount(ctx context.Context, arg GetUnorganiz
 	return count, err
 }
 
+const insertImageFile = `-- name: InsertImageFile :one
+INSERT INTO images (id, checksum, width, height) VALUES ($1, $2, $3, $4)
+ON CONFLICT (checksum) DO NOTHING
+RETURNING id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
+`
+
+type InsertImageFileParams struct {
+	ID       uuid.UUID `db:"id" json:"id"`
+	Checksum string    `db:"checksum" json:"checksum"`
+	Width    int       `db:"width" json:"width"`
+	Height   int       `db:"height" json:"height"`
+}
+
+func (q *Queries) InsertImageFile(ctx context.Context, arg InsertImageFileParams) (Image, error) {
+	row := q.db.QueryRow(ctx, insertImageFile,
+		arg.ID,
+		arg.Checksum,
+		arg.Width,
+		arg.Height,
+	)
+	var i Image
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Width,
+		&i.Height,
+		&i.Checksum,
+		&i.Date,
+		&i.Organized,
+		&i.CategorizedAt,
+		&i.CategorizedBy,
+		&i.OriginalImageID,
+	)
+	return i, err
+}
+
 const isImageUnused = `-- name: IsImageUnused :one
 SELECT COUNT(*) > 0 AS unused from images
 LEFT JOIN scene_images ON scene_images.image_id = images.id
@@ -519,14 +553,13 @@ LEFT JOIN (
     SELECT id, (data->>'image')::uuid AS image_id
     FROM drafts
 ) drafts ON images.id = drafts.image_id
-LEFT JOIN images derived ON derived.original_image_id = images.id
 WHERE images.id = $1
 AND scene_images.scene_id IS NULL
 AND performer_images.performer_id IS NULL
 AND studio_images.studio_id IS NULL
 AND edit_images.image_id IS NULL
 AND drafts.id IS NULL
-AND derived.id IS NULL
+AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = images.id)
 `
 
 func (q *Queries) IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -534,6 +567,16 @@ func (q *Queries) IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error)
 	var unused bool
 	err := row.Scan(&unused)
 	return unused, err
+}
+
+const lockImageWrite = `-- name: LockImageWrite :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
+`
+
+// Synchronize ambiguous commit recovery only with the transaction staging this UUID.
+func (q *Queries) LockImageWrite(ctx context.Context, imageID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockImageWrite, imageID)
+	return err
 }
 
 const queryUnorganizedImages = `-- name: QueryUnorganizedImages :many
@@ -594,6 +637,46 @@ func (q *Queries) QueryUnorganizedImages(ctx context.Context, arg QueryUnorganiz
 		return nil, err
 	}
 	return items, nil
+}
+
+const setImageFileMetadata = `-- name: SetImageFileMetadata :one
+UPDATE images
+SET url = $2, date = $3, categorized_at = $4, categorized_by = $5, original_image_id = $6
+WHERE id = $1 RETURNING id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
+`
+
+type SetImageFileMetadataParams struct {
+	ID              uuid.UUID     `db:"id" json:"id"`
+	Url             *string       `db:"url" json:"url"`
+	Date            *string       `db:"date" json:"date"`
+	CategorizedAt   *time.Time    `db:"categorized_at" json:"categorized_at"`
+	CategorizedBy   uuid.NullUUID `db:"categorized_by" json:"categorized_by"`
+	OriginalImageID uuid.NullUUID `db:"original_image_id" json:"original_image_id"`
+}
+
+func (q *Queries) SetImageFileMetadata(ctx context.Context, arg SetImageFileMetadataParams) (Image, error) {
+	row := q.db.QueryRow(ctx, setImageFileMetadata,
+		arg.ID,
+		arg.Url,
+		arg.Date,
+		arg.CategorizedAt,
+		arg.CategorizedBy,
+		arg.OriginalImageID,
+	)
+	var i Image
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Width,
+		&i.Height,
+		&i.Checksum,
+		&i.Date,
+		&i.Organized,
+		&i.CategorizedAt,
+		&i.CategorizedBy,
+		&i.OriginalImageID,
+	)
+	return i, err
 }
 
 const setImageOrganized = `-- name: SetImageOrganized :one

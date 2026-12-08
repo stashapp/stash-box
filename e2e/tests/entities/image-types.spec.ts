@@ -153,13 +153,9 @@ test("admin switches a type off and it stops being offered", async ({
       .locator('input[type="file"]')
       .first()
       .setInputFiles(tinyJpegPath());
-    // exact, or this also matches "Crop and upload" / "Uploading..."
-    await editPage.getByRole("button", { name: "Upload", exact: true }).click();
-    await expect(
-      editPage.getByRole("button", { name: /^Upload(ing\.\.\.)?$/ }),
-    ).toHaveCount(0, {
-      timeout: 15_000,
-    });
+    const editor = editPage.getByRole("dialog", { name: "Add photo" });
+    await editor.getByRole("button", { name: "Add photo" }).click();
+    await expect(editor).toHaveCount(0, { timeout: 15_000 });
 
     await editPage.locator(".ImageInput-image").first().click();
     await openImageCategorization(editPage);

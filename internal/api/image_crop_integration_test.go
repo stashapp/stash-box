@@ -4,18 +4,26 @@ package api_test
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql"
-	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
-	"github.com/stashapp/stash-box/internal/models"
-	"github.com/stashapp/stash-box/internal/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stashapp/stash-box/internal/config"
+	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
+	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/internal/queries"
+	imageservice "github.com/stashapp/stash-box/internal/service/image"
+	"github.com/stashapp/stash-box/internal/storage"
 )
 
 var cropImageSuffix int
@@ -58,7 +66,7 @@ func (s *testRunner) uploadCropped(width, height int, crop *models.ImageCropInpu
 func (s *testRunner) storedPixel(img *models.Image, fx, fy float64) color.RGBA {
 	s.t.Helper()
 
-	reader, _, err := storage.Image().ReadFile(*img)
+	reader, _, err := storage.Image().ReadFile(s.ctx, *img)
 	require.NoError(s.t, err)
 	defer reader.Close()
 
@@ -114,6 +122,15 @@ func TestImageCreateLeavesAFullFrameAlone(t *testing.T) {
 	assert.Equal(t, plain.ID, whole.ID)
 	assert.Equal(t, 120, whole.Width)
 	assert.Equal(t, 180, whole.Height)
+}
+
+func TestImageCreateRejectsTruncatedFullFrame(t *testing.T) {
+	s := asAdmin(t)
+	header := gradientPNG(t, 120, 180)[:33]
+	for _, frame := range []*models.ImageCropInput{nil, {Width: 1, Height: 1.0000000000000002}} {
+		_, err := s.uploadCrop(header, frame)
+		require.Error(t, err)
+	}
 }
 
 func TestIdenticalCropsDeduplicate(t *testing.T) {
@@ -232,4 +249,143 @@ func TestImageCreateHonoursEXIFOrientation(t *testing.T) {
 
 	assert.Equal(t, 150, img.Width)
 	assert.Equal(t, 200, img.Height)
+
+	original, err := s.resolver.Image().OriginalImage(s.ctx, img)
+	require.NoError(t, err)
+	require.NotNil(t, original)
+	assert.Equal(t, 300, original.Width)
+	assert.Equal(t, 200, original.Height)
+	reopened, err := s.resolver.Mutation().ImageRecrop(s.ctx, models.ImageRecropInput{
+		ImageID: img.ID, Crop: &models.ImageCropInput{X: .25, Y: .25, Width: .5, Height: .5},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 150, reopened.Width)
+	assert.Equal(t, 100, reopened.Height)
+}
+
+func imageStoreFiles(t *testing.T) int {
+	t.Helper()
+	count := 0
+	require.NoError(t, filepath.WalkDir(config.C.ImageLocation, func(_ string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			count++
+		}
+		return err
+	}))
+	return count
+}
+
+func TestConcurrentCropsShareOneOriginal(t *testing.T) {
+	first, second, added := concurrentCrops(t, testCrop, leftHalf)
+	assert.NotEqual(t, first.ID, second.ID)
+	assert.True(t, first.OriginalImageID.Valid)
+	assert.Equal(t, first.OriginalImageID, second.OriginalImageID)
+	assert.Equal(t, 3, added)
+}
+
+func TestConcurrentCropsWithIdenticalOutput(t *testing.T) {
+	first, second, added := concurrentCrops(t, leftHalf, leftHalf)
+	assert.Equal(t, first.ID, second.ID)
+	assert.True(t, first.OriginalImageID.Valid)
+	assert.Equal(t, first.OriginalImageID, second.OriginalImageID)
+	assert.Equal(t, 2, added)
+}
+
+func concurrentCrops(t *testing.T, a, b *models.ImageCropInput) (*models.Image, *models.Image, int) {
+	t.Helper()
+	s := asAdmin(t)
+	pool := dbtest.Pool()
+	before := imageStoreFiles(t)
+	tx, err := pool.Begin(s.ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(s.ctx)
+
+	// Let both uploads reach their first INSERT before either can commit.
+	_, err = tx.Exec(s.ctx, "LOCK TABLE images IN SHARE MODE")
+	require.NoError(t, err)
+	type result struct {
+		image *models.Image
+		err   error
+	}
+	results := make(chan result, 2)
+	data := gradientPNG(t, 317, 403)
+	for _, frame := range []*models.ImageCropInput{a, b} {
+		runner := asAdmin(t)
+		go func() {
+			image, err := runner.uploadCrop(data, frame)
+			results <- result{image, err}
+		}()
+	}
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := pool.QueryRow(s.ctx, "SELECT count(*) FROM pg_locks WHERE relation = 'images'::regclass AND mode = 'RowExclusiveLock' AND NOT granted").Scan(&waiting)
+		return err == nil && waiting == 2
+	}, 10*time.Second, 10*time.Millisecond)
+	assert.Equal(t, before+4, imageStoreFiles(t), "both uploads should stage their files before inserting rows")
+	require.NoError(t, tx.Commit(s.ctx))
+	first, second := <-results, <-results
+	require.NoError(t, first.err)
+	require.NoError(t, second.err)
+	return first.image, second.image, imageStoreFiles(t) - before
+}
+
+func TestCropCleanupFollowsTransactionOutcome(t *testing.T) {
+	s := asAdmin(t)
+	images := dbtest.Factory().Image()
+	failure := errors.New("transaction response lost after file writes")
+	for i, tc := range []struct {
+		name             string
+		existingOriginal bool
+		committed        bool
+	}{
+		{name: "rollback removes both new files"},
+		{name: "rollback preserves an existing original", existingOriginal: true},
+		{name: "lost commit response preserves both committed files", committed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := gradientPNG(t, 201+i, 301)
+			if tc.existingOriginal {
+				_, err := s.uploadCrop(data, nil)
+				require.NoError(t, err)
+			}
+			first := true
+			store := imageservice.NewImage(queries.New(dbtest.Pool()), func(fn func(*queries.Queries) error) error {
+				if !first {
+					return images.WithTxn(fn)
+				}
+				first = false
+				err := images.WithTxn(func(tx *queries.Queries) error {
+					if err := fn(tx); err != nil {
+						return err
+					}
+					if tc.committed {
+						return nil
+					}
+					return failure
+				})
+				if err != nil {
+					return err
+				}
+				return failure
+			})
+			before := imageStoreFiles(t)
+			unused, err := images.FindUnused(s.ctx)
+			require.NoError(t, err)
+			_, err = store.Create(s.ctx, models.ImageCreateInput{
+				File: &graphql.Upload{File: bytes.NewReader(data), Size: int64(len(data))}, Crop: leftHalf,
+			})
+			require.ErrorIs(t, err, failure)
+			if tc.committed {
+				assert.Equal(t, before+2, imageStoreFiles(t))
+				crop, err := s.uploadCrop(data, leftHalf)
+				require.NoError(t, err)
+				assert.True(t, crop.OriginalImageID.Valid)
+			} else {
+				assert.Equal(t, before, imageStoreFiles(t))
+				after, err := images.FindUnused(s.ctx)
+				require.NoError(t, err)
+				assert.ElementsMatch(t, unused, after)
+			}
+		})
+	}
 }

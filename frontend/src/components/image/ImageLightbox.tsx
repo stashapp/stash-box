@@ -19,11 +19,14 @@ import {
   GuideToggle,
   matchesAspect,
 } from "src/components/cropFrame";
-import RecropEditor from "src/components/editImages/RecropEditor";
 import { CroppedIndicator, Icon } from "src/components/fragments";
-import type { ImageFragment, ImageTypeEnum } from "src/graphql";
+import type {
+  CroppableImageFragment,
+  ImageCategorizationFragment,
+} from "src/graphql";
 import {
   useCropGuides,
+  useDisplayedImageSize,
   useImageCategorizationFragment,
   useImageTypeNames,
 } from "src/hooks";
@@ -37,10 +40,10 @@ import ImageTags from "./ImageTags";
 import type { ImageCategorization as Categorization } from "./types";
 
 export type LightboxImage = Pick<
-  ImageFragment,
+  CroppableImageFragment,
   "id" | "url" | "width" | "height"
 > & {
-  originalImage?: ImageFragment["originalImage"];
+  originalImage?: CroppableImageFragment["originalImage"];
   organized?: boolean;
   types?: readonly string[];
 };
@@ -51,15 +54,10 @@ export interface ImageLightboxProps {
   onClose: () => void;
   showCategorization?: boolean;
   showTags?: boolean;
-  /** Offers Re-crop on images labelled with a crop; absent hides it */
-  recrop?: {
-    canAddAsNew: boolean;
-    onRecropped: (
-      sourceId: string,
-      image: ImageFragment,
-      addAsNew: boolean,
-    ) => void;
-  };
+  getEditAction?: (
+    image: LightboxImage,
+    saved?: ImageCategorizationFragment,
+  ) => (() => void) | undefined;
 }
 
 const ImageLightbox: FC<ImageLightboxProps> = ({
@@ -68,32 +66,23 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
   onClose,
   showCategorization = false,
   showTags = showCategorization,
-  recrop,
+  getEditAction,
 }) => {
   const categorizationEditor = useRef<CategorizationEditor>(null);
   const [index, setIndex] = useState(defaultIndex);
   const [sideTab, setSideTab] = useState<"images" | "categorization">("images");
-  const [recropping, setRecropping] = useState(false);
   const navigate = useNavigate();
   const { showGuides, toggleGuides } = useCropGuides();
   const { templateFor } = useImageTypeNames();
 
   const focused = images[Math.min(index, images.length - 1)];
 
-  // Labels picked but not saved yet; the editor is keyed by image and reports null as it goes
-  const [pending, setPending] = useState<Categorization | null>(null);
+  const { size, onImageLoad } = useDisplayedImageSize(focused);
+  const displayed = size ?? focused;
 
   // Saved labels come from the cache, since the caller's snapshot goes stale on save
   const saved = useImageCategorizationFragment(focused?.id ?? "");
-  const categorization = {
-    types: (pending?.types ??
-      saved?.types ??
-      focused?.types ??
-      []) as ImageTypeEnum[],
-    date: pending?.date ?? saved?.date ?? null,
-  };
-  const organized = saved?.organized ?? focused?.organized ?? false;
-
+  const [pending, setPending] = useState<Categorization | null>(null);
   // Every way focus can move away from the focused image funnels through here, so the guard is written once
   const leave = useCallback((proceed: () => void) => {
     if (categorizationEditor.current)
@@ -102,26 +91,19 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
   }, []);
   const goTo = useCallback(
     (nextIndex: number) => {
-      if (nextIndex !== index) {
-        leave(() => {
-          setIndex(nextIndex);
-          setRecropping(false);
-        });
-      }
+      if (nextIndex !== index) leave(() => setIndex(nextIndex));
     },
     [leave, index],
   );
   const handleClose = () => leave(onClose);
 
-  const template = templateFor(categorization.types);
-  // An organized image keeps its verified framing, so its re-crop can only be added alongside
-  const recropAllowed =
-    recrop !== undefined &&
-    template !== undefined &&
-    (!organized || recrop.canAddAsNew);
+  const template = templateFor(
+    pending?.types ?? saved?.types ?? focused?.types ?? [],
+  );
+  const edit = getEditAction?.(focused, saved);
   const offAspect =
     template !== undefined &&
-    !matchesAspect(focused.width, focused.height, template.aspect_ratio);
+    !matchesAspect(displayed.width, displayed.height, template.aspect_ratio);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -193,99 +175,95 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
   );
 
   return (
-    <Modal show fullscreen onHide={handleClose} dialogClassName="ImageLightbox">
+    <Modal
+      show
+      fullscreen
+      aria-label="Image viewer"
+      onHide={handleClose}
+      dialogClassName="ImageLightbox"
+    >
       <Modal.Body onClick={closeOnBackgroundClick}>
         <div className="ImageLightbox-main">
-          {recropping && recrop ? (
-            <RecropEditor
-              image={{ ...focused, ...categorization }}
-              canAddAsNew={recrop.canAddAsNew}
-              addAsNewOnly={organized}
-              onClose={() => setRecropping(false)}
-              onRecropped={(image, addAsNew) => {
-                recrop.onRecropped(focused.id, image, addAsNew);
-                // The draft labels rode across onto the new row
-                categorizationEditor.current?.reset();
-                setRecropping(false);
+          <Image
+            images={focused}
+            key={focused.url}
+            size="full"
+            onImageLoad={onImageLoad}
+            showTags={showTags && sideTab !== "categorization"}
+            overlay={
+              showGuides ? (
+                <FittedOverlay template={template} image={displayed} />
+              ) : undefined
+            }
+          />
+          <div className="ImageLightbox-caption">
+            {images.length > 1 && (
+              <>
+                {index + 1}/{images.length} &middot;{" "}
+              </>
+            )}
+            <span>
+              {displayed.width}&times;{displayed.height}
+            </span>{" "}
+            &middot;{" "}
+            <Link
+              className="ImageLightbox-details"
+              to={imageHref(focused)}
+              onClick={(event) => {
+                if (
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                event.preventDefault();
+                leave(() => navigate(imageHref(focused)));
               }}
-            />
-          ) : (
-            <>
-              <Image
-                images={focused}
-                key={focused.url}
-                size="full"
-                showTags={showTags && sideTab !== "categorization"}
-                overlay={
-                  showGuides ? (
-                    <FittedOverlay template={template} image={focused} />
-                  ) : undefined
-                }
-              />
-              <div className="ImageLightbox-caption">
-                {images.length > 1 && (
-                  <>
-                    {index + 1}/{images.length} &middot;{" "}
-                  </>
-                )}
-                <span>
-                  {focused.width}&times;{focused.height}
-                </span>{" "}
+            >
+              Details
+            </Link>
+            {focused.originalImage && (
+              <>
+                {" "}
+                &middot; <CroppedIndicator original={focused.originalImage} />
+              </>
+            )}
+            {template && (
+              <>
+                {" "}
                 &middot;{" "}
-                <Link
-                  className="ImageLightbox-details"
-                  to={imageHref(focused)}
-                  onClick={(event) => {
-                    if (
-                      event.ctrlKey ||
-                      event.metaKey ||
-                      event.shiftKey ||
-                      event.altKey
-                    )
-                      return;
-                    event.preventDefault();
-                    leave(() => navigate(imageHref(focused)));
-                  }}
+                <GuideToggle shown={showGuides} onToggle={toggleGuides} />
+              </>
+            )}
+            {edit && (
+              <>
+                {" "}
+                &middot;{" "}
+                <Button
+                  className={cx("ImageLightbox-recrop minimal", {
+                    "ImageLightbox-recrop-off-aspect": offAspect,
+                  })}
+                  variant="link"
+                  title={
+                    offAspect
+                      ? "These proportions do not match the crop this image is labelled with"
+                      : undefined
+                  }
+                  onClick={() =>
+                    leave(() => {
+                      onClose();
+                      edit();
+                    })
+                  }
                 >
-                  Details
-                </Link>
-                {focused.originalImage && (
-                  <>
-                    {" "}
-                    &middot;{" "}
-                    <CroppedIndicator original={focused.originalImage} />
-                  </>
-                )}
-                {template && (
-                  <>
-                    {" "}
-                    &middot;{" "}
-                    <GuideToggle shown={showGuides} onToggle={toggleGuides} />
-                  </>
-                )}
-                {recropAllowed && (
-                  <>
-                    {" "}
-                    &middot;{" "}
-                    <Button
-                      className={cx("ImageLightbox-recrop minimal", {
-                        "ImageLightbox-recrop-off-aspect": offAspect,
-                      })}
-                      variant="link"
-                      title={
-                        offAspect
-                          ? "These proportions do not match the crop this image is labelled with"
-                          : undefined
-                      }
-                      onClick={() => setRecropping(true)}
-                    >
-                      Re-crop
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          )}
+                  {(saved?.organized ?? focused.organized)
+                    ? "Create cropped copy"
+                    : "Crop image"}
+                </Button>
+              </>
+            )}
+          </div>
         </div>
         {showCategorization ? (
           <div className="ImageLightbox-side">

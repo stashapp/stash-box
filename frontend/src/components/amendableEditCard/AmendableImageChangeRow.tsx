@@ -8,12 +8,12 @@ import {
 } from "src/components/cropFrame";
 import { CroppedIndicator, DeletedImage, Icon } from "src/components/fragments";
 import ImageComponent from "src/components/image";
-import type { ImageFragment } from "src/graphql";
+import type { CroppableImageFragment } from "src/graphql";
 import { useAmendment } from "./AmendmentContext";
 
-type Image = Pick<ImageFragment, "id" | "url" | "width" | "height"> & {
+type Image = Pick<CroppableImageFragment, "id" | "url" | "width" | "height"> & {
   types?: readonly string[];
-  originalImage?: ImageFragment["originalImage"];
+  originalImage?: CroppableImageFragment["originalImage"];
 };
 
 const CropDetails: FC<{ image: Image }> = ({ image }) => (

@@ -3,15 +3,9 @@ import {
   type FC,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
-  useState,
 } from "react";
 import { type CropGuide, CropGuideAxisEnum } from "src/graphql";
-import { useMeasuredAspect } from "src/hooks";
 
 import CropOverlay, { primaryAnchors } from "./CropOverlay";
 import {
@@ -24,14 +18,12 @@ import {
   resizeRect,
   rotatedSize,
 } from "./geometry";
-import { stepZoom, zoomCeiling } from "./zoom";
+import { useCropDrag } from "./useCropDrag";
+import { useCropViewport } from "./useCropViewport";
 
 const CLASSNAME = "CropFrame";
+const EMPTY_GUIDES: CropGuide[] = [];
 
-const panRoom = (view: HTMLElement, box: HTMLElement) => ({
-  left: Math.max(0, box.offsetLeft + box.offsetWidth - view.clientWidth),
-  top: Math.max(0, box.offsetTop + box.offsetHeight - view.clientHeight),
-});
 const HANDLES: Handle[] = ["nw", "ne", "sw", "se"];
 const ROTATE_ZONES = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
 const ROTATE_ZONE_NAME: Record<(typeof ROTATE_ZONES)[number], string> = {
@@ -79,7 +71,7 @@ const CropFrame: FC<CropFrameProps> = ({
   naturalWidth,
   naturalHeight,
   aspectRatio,
-  guides = [],
+  guides = EMPTY_GUIDES,
   value,
   onChange,
   fill = false,
@@ -87,186 +79,17 @@ const CropFrame: FC<CropFrameProps> = ({
   onZoomChange,
   onZoomCeilingChange,
 }) => {
-  const stage = useRef<HTMLDivElement>(null);
-  const scroll = useRef<HTMLDivElement | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [panning, setPanning] = useState(false);
-  const [rotating, setRotating] = useState(false);
-
-  // Only measured in fill mode; the default fit derives from the image's aspect ratio
-  const { ref: measureFrameArea, aspect: frameAreaAspect } =
-    useMeasuredAspect();
-  // Re-centre on the frame when the zoom changes, and only then, so it does not fight the pointer
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on zoom alone by design
-  useLayoutEffect(() => {
-    const view = scroll.current;
-    const box = stage.current;
-    if (!view || !box) {
-      return;
-    }
-    const centreX =
-      box.offsetLeft + (value.x + value.width / 2) * box.offsetWidth;
-    const centreY =
-      box.offsetTop + (value.y + value.height / 2) * box.offsetHeight;
-    const room = panRoom(view, box);
-    view.scrollLeft = Math.min(centreX - view.clientWidth / 2, room.left);
-    view.scrollTop = Math.min(centreY - view.clientHeight / 2, room.top);
-  }, [zoom]);
-
-  const reported = useRef<number>();
-  useLayoutEffect(() => {
-    const view = scroll.current;
-    const box = stage.current;
-    if (!view || !box) {
-      return;
-    }
-
-    const ceiling = zoomCeiling(
-      zoom,
-      {
-        width: value.width * box.offsetWidth,
-        height: value.height * box.offsetHeight,
-      },
-      { width: view.clientWidth, height: view.clientHeight },
-    );
-
-    // A hair of tolerance: a whole-pixel measurement against a fractional zoom would loop
-    if (onZoomChange && zoom > ceiling * 1.005) onZoomChange(ceiling);
-
-    if (onZoomCeilingChange && reported.current !== ceiling) {
-      reported.current = ceiling;
-      onZoomCeilingChange(ceiling);
-    }
-  }, [zoom, value.width, value.height, onZoomChange, onZoomCeilingChange]);
-
-  // Click-to-drag panning, once there is more picture than viewport
-  useEffect(() => {
-    const view = scroll.current;
-    if (!view) {
-      return;
-    }
-
-    const down = (event: PointerEvent) => {
-      if (event.button !== 0) {
-        return;
-      }
-      if ((event.target as Element | null)?.closest("button")) {
-        return;
-      }
-      const box = stage.current;
-      if (!box) {
-        return;
-      }
-      // Measured rather than inferred: fill mode can overflow on one axis only
-      const room = panRoom(view, box);
-      if (room.left < 1 && room.top < 1) {
-        return;
-      }
-
-      event.preventDefault();
-      const startX = event.clientX;
-      const startY = event.clientY;
-      const fromLeft = view.scrollLeft;
-      const fromTop = view.scrollTop;
-      view.setPointerCapture(event.pointerId);
-      setPanning(true);
-
-      // From the press, not the last move: scrollLeft saturates, so per-move deltas drift
-      const move = (moveEvent: PointerEvent) => {
-        view.scrollLeft = Math.min(
-          Math.max(0, fromLeft - (moveEvent.clientX - startX)),
-          room.left,
-        );
-        view.scrollTop = Math.min(
-          Math.max(0, fromTop - (moveEvent.clientY - startY)),
-          room.top,
-        );
-      };
-
-      const done = () => {
-        view.releasePointerCapture(event.pointerId);
-        view.removeEventListener("pointermove", move);
-        view.removeEventListener("pointerup", done);
-        view.removeEventListener("pointercancel", done);
-        setPanning(false);
-      };
-
-      view.addEventListener("pointermove", move);
-      view.addEventListener("pointerup", done);
-      view.addEventListener("pointercancel", done);
-    };
-
-    view.addEventListener("pointerdown", down);
-    return () => view.removeEventListener("pointerdown", down);
-  }, []);
-
-  // A native non-passive listener, since React's delegated wheel handler ignores preventDefault
-  useEffect(() => {
-    const view = scroll.current;
-    if (!view || !onZoomChange) {
-      return;
-    }
-    const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) {
-        return;
-      }
-      event.preventDefault();
-      onZoomChange(stepZoom(zoom, event.deltaY < 0 ? 1 : -1));
-    };
-    view.addEventListener("wheel", wheel, { passive: false });
-    return () => view.removeEventListener("wheel", wheel);
-  }, [zoom, onZoomChange]);
+  const { stage, setViewport, frameAreaAspect } = useCropViewport(
+    value,
+    zoom,
+    onZoomChange,
+    onZoomCeilingChange,
+  );
+  const { gesture, drag, handlers } = useCropDrag(stage, onChange);
 
   // The stage is the rotated image's bounding box, as on the server
   const rotated = rotatedSize(naturalWidth, naturalHeight, value.angle);
   const imageAspect = rotated.width / rotated.height;
-
-  const drag = useCallback(
-    (
-      event: ReactPointerEvent<HTMLElement>,
-      apply: (dx: number, dy: number, shift: boolean) => CropRect,
-      onDone?: () => void,
-    ) => {
-      const box = stage.current?.getBoundingClientRect();
-      if (!box || box.width === 0 || box.height === 0) {
-        return;
-      }
-
-      event.preventDefault();
-      event.stopPropagation();
-      const target = event.currentTarget;
-      target.setPointerCapture(event.pointerId);
-      setDragging(true);
-
-      const startX = event.clientX;
-      const startY = event.clientY;
-
-      const move = (moveEvent: PointerEvent) => {
-        // Deltas from the press: per-move deltas are each clamped and drift
-        onChange(
-          apply(
-            (moveEvent.clientX - startX) / box.width,
-            (moveEvent.clientY - startY) / box.height,
-            moveEvent.shiftKey,
-          ),
-        );
-      };
-
-      const done = () => {
-        target.releasePointerCapture(event.pointerId);
-        target.removeEventListener("pointermove", move);
-        target.removeEventListener("pointerup", done);
-        target.removeEventListener("pointercancel", done);
-        setDragging(false);
-        onDone?.();
-      };
-
-      target.addEventListener("pointermove", move);
-      target.addEventListener("pointerup", done);
-      target.addEventListener("pointercancel", done);
-    },
-    [onChange],
-  );
 
   const startMove = (event: ReactPointerEvent<HTMLElement>) => {
     const from = value;
@@ -285,7 +108,6 @@ const CropFrame: FC<CropFrameProps> = ({
       : undefined;
   }, [guides]);
 
-  // The viewport clips labels past the stage's edge; unmeasured counts as roomy
   const startResize = (
     event: ReactPointerEvent<HTMLElement>,
     handle: Handle,
@@ -320,7 +142,6 @@ const CropFrame: FC<CropFrameProps> = ({
     const startClientY = event.clientY;
     const startAngle = angleTo(centre, { x: startClientX, y: startClientY });
 
-    setRotating(true);
     drag(
       event,
       (dx, dy) => {
@@ -340,12 +161,15 @@ const CropFrame: FC<CropFrameProps> = ({
           turned.width / turned.height,
         );
       },
-      () => setRotating(false),
+      "rotate",
     );
   };
 
   // Arrow keys nudge the frame for fine adjustment
-  const nudge = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+  const nudge = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    handle?: Handle,
+  ) => {
     const step = event.shiftKey ? 0.05 : 0.005;
     const by: Record<string, [number, number]> = {
       ArrowLeft: [-step, 0],
@@ -359,10 +183,20 @@ const CropFrame: FC<CropFrameProps> = ({
     }
 
     event.preventDefault();
-    onChange(moveRect(value, delta[0], delta[1]));
+    const [dx, dy] = delta;
+    onChange(
+      handle
+        ? resizeRect({
+            rect: value,
+            handle,
+            dx,
+            dy,
+            targetAspect: aspectRatio,
+            imageAspect,
+          })
+        : moveRect(value, dx, dy),
+    );
   };
-
-  const framed = aspectRatio !== undefined;
 
   // The frame and the shade behind it describe the same rectangle from either side of the clip
   const frameRect = {
@@ -392,114 +226,102 @@ const CropFrame: FC<CropFrameProps> = ({
             transform: `translate(-50%, -50%) rotate(${value.angle}deg)`,
           }}
         />
-        {framed && <div className={`${CLASSNAME}-shade`} style={frameRect} />}
+        <div className={`${CLASSNAME}-shade`} style={frameRect} />
       </div>
 
-      {framed && (
-        <div
-          className={cx(`${CLASSNAME}-frame`, {
-            [`${CLASSNAME}-frame-dragging`]: dragging,
-          })}
-          style={frameRect}
-        >
-          <CropOverlay guides={guides} pinHint />
+      <div
+        className={cx(`${CLASSNAME}-frame`, {
+          [`${CLASSNAME}-frame-dragging`]: gesture === "frame",
+        })}
+        style={frameRect}
+      >
+        <CropOverlay guides={guides} pinHint />
 
+        <button
+          type="button"
+          className={`${CLASSNAME}-grip`}
+          aria-label="Crop frame, arrow keys to move"
+          onPointerDown={startMove}
+          onKeyDown={nudge}
+        />
+
+        {HANDLES.map((handle) => (
           <button
-            type="button"
-            className={`${CLASSNAME}-grip`}
-            aria-label="Crop frame, arrow keys to move"
-            onPointerDown={startMove}
-            onKeyDown={nudge}
-          />
-
-          {HANDLES.map((handle) => (
-            <button
-              key={handle}
-              type="button"
-              className={cx(
-                `${CLASSNAME}-handle`,
-                `${CLASSNAME}-handle-${handle}`,
-              )}
-              aria-label={`Resize ${handle}`}
-              onPointerDown={(event) => startResize(event, handle)}
-            />
-          ))}
-        </div>
-      )}
-
-      {framed &&
-        ROTATE_ZONES.map((point) => (
-          <button
-            key={`rotate-${point}`}
+            key={handle}
             type="button"
             className={cx(
-              `${CLASSNAME}-rotate-zone`,
-              `${CLASSNAME}-rotate-zone-${point}`,
-              { [`${CLASSNAME}-rotate-zone-active`]: rotating },
+              `${CLASSNAME}-handle`,
+              `${CLASSNAME}-handle-${handle}`,
             )}
-            aria-label={`Rotate the image from its ${ROTATE_ZONE_NAME[point]}`}
-            onPointerDown={startRotate}
+            aria-label={`Resize ${handle}`}
+            onPointerDown={(event) => startResize(event, handle)}
+            onKeyDown={(event) => nudge(event, handle)}
           />
         ))}
+      </div>
+
+      {ROTATE_ZONES.map((point) => (
+        <button
+          key={`rotate-${point}`}
+          type="button"
+          className={cx(
+            `${CLASSNAME}-rotate-zone`,
+            `${CLASSNAME}-rotate-zone-${point}`,
+            { [`${CLASSNAME}-rotate-zone-active`]: gesture === "rotate" },
+          )}
+          aria-label={`Rotate the image from its ${ROTATE_ZONE_NAME[point]}`}
+          onPointerDown={startRotate}
+        />
+      ))}
     </>
   );
 
   return (
     <div className={cx(CLASSNAME, { [`${CLASSNAME}-fill`]: fill })}>
-      {fill ? (
-        <div
-          className={cx(`${CLASSNAME}-frame-area`, {
+      <div
+        className={cx(
+          fill ? `${CLASSNAME}-frame-area` : `${CLASSNAME}-scroll`,
+          {
             [`${CLASSNAME}-pannable`]: zoom > 1,
-            [`${CLASSNAME}-panning`]: panning,
-          })}
-          ref={(element) => {
-            measureFrameArea(element);
-            scroll.current = element;
-          }}
-        >
-          <div
-            className={`${CLASSNAME}-canvas`}
-            style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
-          >
-            <div
-              className={`${CLASSNAME}-stage`}
-              ref={stage}
-              style={{
-                left: `${(fitted?.x ?? 0) * 100}%`,
-                top: `${(fitted?.y ?? 0) * 100}%`,
-                width: `${(fitted?.width ?? 1) * 100}%`,
-                height: `${(fitted?.height ?? 1) * 100}%`,
-                visibility:
-                  frameAreaAspect === undefined ? "hidden" : undefined,
-              }}
-            >
-              {stageContent}
-            </div>
-          </div>
-        </div>
-      ) : (
+            [`${CLASSNAME}-panning`]: gesture === "pan",
+          },
+        )}
+        ref={setViewport}
+        {...handlers}
+      >
         <div
-          className={cx(`${CLASSNAME}-scroll`, {
-            [`${CLASSNAME}-pannable`]: zoom > 1,
-            [`${CLASSNAME}-panning`]: panning,
-          })}
-          ref={scroll}
+          className={fill ? `${CLASSNAME}-canvas` : undefined}
+          style={
+            fill
+              ? { width: `${zoom * 100}%`, height: `${zoom * 100}%` }
+              : undefined
+          }
         >
           <div
             className={`${CLASSNAME}-stage`}
             ref={stage}
-            style={{
-              aspectRatio: `${rotated.width} / ${rotated.height}`,
-              width: `${zoom * 100}%`,
-              maxWidth: `calc(var(--stage-max-height) * ${rotated.width / rotated.height} * ${zoom})`,
-              // The height cap belongs to the viewport once it scrolls
-              maxHeight: zoom > 1 ? "none" : undefined,
-            }}
+            style={
+              fitted
+                ? {
+                    left: `${fitted.x * 100}%`,
+                    top: `${fitted.y * 100}%`,
+                    width: `${fitted.width * 100}%`,
+                    height: `${fitted.height * 100}%`,
+                    visibility:
+                      frameAreaAspect === undefined ? "hidden" : undefined,
+                  }
+                : {
+                    aspectRatio: `${rotated.width} / ${rotated.height}`,
+                    width: `${zoom * 100}%`,
+                    maxWidth: `calc(var(--stage-max-height) * ${rotated.width / rotated.height} * ${zoom})`,
+                    maxHeight: zoom > 1 ? "none" : undefined,
+                  }
+            }
           >
             {stageContent}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };

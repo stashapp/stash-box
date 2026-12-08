@@ -2,6 +2,7 @@ export { default as useAuth } from "./useAuth";
 export { useCropGuides } from "./useCropGuides";
 export { useCurrentUser } from "./useCurrentUser";
 export { useDebouncedCallback } from "./useDebouncedCallback";
+export { useDisplayedImageSize } from "./useDisplayedImageSize";
 export { default as useEditFilter } from "./useEditFilter";
 export { useImageCategorizationFragment } from "./useImageCategorizationFragment";
 export { useImageTypeNames } from "./useImageTypeNames";

@@ -53,13 +53,13 @@ input ImageUpdateInput {
   date: String
 }
 
-"""Re-crops an existing image, always as a new row"""
+"""Crops from the retained original and returns the stored image. Identical output reuses the existing image."""
 input ImageRecropInput {
   image_id: ID!
   crop: ImageCropInput!
   """Replaces the source's labels on the new row; omit to carry them across unchanged"""
   types: [ImageTypeEnum!]
-  """Replaces the source's date on the new row; omit to carry it across unchanged."""
+  """Omit to inherit the source date, or send null to clear it on the new image."""
   date: String
 }
 

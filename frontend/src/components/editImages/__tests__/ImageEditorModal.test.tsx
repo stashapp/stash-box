@@ -2,21 +2,21 @@ import { screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { largestCenteredRect } from "src/components/cropFrame";
 import {
-  type ImageFragment,
+  type CroppableImageFragment,
   ImageTypeEnum,
   ImageTypeGroupEnum,
-  ImageTypeGroupsDocument,
   type ImageTypeGroupsQuery,
   RecropImageDocument,
 } from "src/graphql";
 import { renderForm } from "src/test/renderForm";
 import { describe, expect, it, vi } from "vitest";
 
-import RecropEditor from "../RecropEditor";
+import ImageEditorModal from "../ImageEditorModal";
+import { loadPreview } from "./loadPreview";
 
 type Groups = ImageTypeGroupsQuery["imageTypeGroups"];
 
-const image = (types: ImageTypeEnum[]): ImageFragment => ({
+const image = (types: ImageTypeEnum[]): CroppableImageFragment => ({
   __typename: "Image" as const,
   id: "img-1",
   url: "https://example.com/img-1.jpg",
@@ -52,15 +52,6 @@ const groupsWithTemplate = (aspectRatio: number): Groups => [
   },
 ];
 
-const vocabularyMock = (groups: Groups) => ({
-  request: {
-    query: ImageTypeGroupsDocument,
-    variables: { includeDisabled: true },
-  },
-  maxUsageCount: Number.POSITIVE_INFINITY,
-  result: { data: { imageTypeGroups: groups } },
-});
-
 // What an untouched save of img-1 sends: the largest centred frame of the template's shape
 const recropMock = (
   rect: ReturnType<typeof largestCenteredRect>,
@@ -94,51 +85,110 @@ type Mocks = NonNullable<
 
 const setup = async (
   groups: Groups,
-  props: Partial<ComponentProps<typeof RecropEditor>> = {},
+  props: Partial<ComponentProps<typeof ImageEditorModal>> = {},
   mocks: Mocks = [],
+  displaySize = [800, 1200],
 ) => {
   const onRecropped = vi.fn();
   const onClose = vi.fn();
   const utils = renderForm(
-    <RecropEditor
-      image={image([ImageTypeEnum.CROP_FACE])}
-      canAddAsNew
+    <ImageEditorModal
+      source={{ kind: "crop", image: image([ImageTypeEnum.CROP_FACE]) }}
+      groups={groups}
+      allowCrop
       onClose={onClose}
-      onRecropped={onRecropped}
+      onSaved={onRecropped}
       {...props}
     />,
-    { mocks: [vocabularyMock(groups), ...mocks] },
+    { mocks },
   );
-  await screen.findByRole("button", { name: "Cancel" });
-  return { ...utils, onRecropped, onClose };
+  const src = await loadPreview(displaySize[0], displaySize[1]);
+  return { ...utils, onRecropped, onClose, src };
 };
 
 const saved = (
   onRecropped: ReturnType<typeof vi.fn>,
   mock: ReturnType<typeof recropMock>,
-  addAsNew: boolean,
 ) =>
   waitFor(() =>
-    expect(onRecropped).toHaveBeenCalledWith(
-      mock.result.data.imageRecrop,
-      addAsNew,
-    ),
+    expect(onRecropped).toHaveBeenCalledWith(mock.result.data.imageRecrop, {
+      types: mock.request.variables.imageData.types,
+      date: mock.request.variables.imageData.date,
+    }),
   );
 
-describe("RecropEditor", () => {
-  it("draws the crop frame for the given image", async () => {
+describe("ImageEditorModal with a saved image", () => {
+  it("places the crop template choice before the canvas", async () => {
     await setup(groupsWithTemplate(1));
-    expect(document.querySelector(".CropFrame")).not.toBeNull();
+    const selector = screen.getByRole("group", { name: "Crop template" });
+    expect(selector).toContainElement(
+      screen.getByRole("radio", { name: "Face" }),
+    );
+    const frame = screen.getByLabelText("Crop frame, arrow keys to move");
+    expect(
+      selector.compareDocumentPosition(frame) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("frames a legacy original using its displayed dimensions", async () => {
+    const original = {
+      __typename: "Image" as const,
+      id: "original",
+      url: "/images/original",
+      width: 200,
+      height: 300,
+    };
+    const source = {
+      kind: "crop" as const,
+      image: { ...image([ImageTypeEnum.CROP_FACE]), originalImage: original },
+    };
+    const { src } = await setup(
+      groupsWithTemplate(1.5),
+      { source },
+      [],
+      [300, 200],
+    );
+    expect(src).toMatch(/\/images\/original\?size=full$/);
+    expect(screen.getByText("300 × 200 px")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save crop" })).toBeDisabled();
+  });
+
+  it("expands the same canvas and preserves the frame on Escape", async () => {
+    const { user, onClose } = await setup(groupsWithTemplate(1));
+    const grip = screen.getByLabelText("Crop frame, arrow keys to move");
+    await user.click(screen.getByRole("button", { name: "Expand canvas" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByLabelText("Crop frame, arrow keys to move")).toBe(grip);
+    await user.keyboard("{Escape}");
+    await screen.findByRole("button", { name: "Expand canvas" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Crop frame, arrow keys to move")).toBe(grip);
   });
 
   it("disables saving while the frame is the full picture", async () => {
     await setup(groupsWithTemplate(800 / 1200));
+    expect(screen.getByText(/drag a corner to crop/i)).toBeVisible();
     expect(screen.getByRole("button", { name: "Save crop" })).toBeDisabled();
   });
 
   it("starts from the template the image is already labelled with", async () => {
     await setup(groupsWithTemplate(1));
     expect(screen.getByRole("button", { name: "Save crop" })).toBeEnabled();
+  });
+
+  it("keeps the submitted draft in place while the server saves it", async () => {
+    const mock = recropMock(largestCenteredRect(1, 800 / 1200));
+    const { user, onClose } = await setup(groupsWithTemplate(1), {}, [
+      { ...mock, delay: Infinity },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Save crop" }));
+    expect(screen.getByLabelText("Image date")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Resize se" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("offers the claimed template for download, as the upload form does", async () => {
@@ -154,40 +204,35 @@ describe("RecropEditor", () => {
     const mock = recropMock(rect, [ImageTypeEnum.CROP_FACE], "2021-05");
     const { user, onRecropped } = await setup(
       groupsWithTemplate(1),
-      { image: { ...image([ImageTypeEnum.CROP_FACE]), date: "2021-05" } },
+      {
+        source: {
+          kind: "crop",
+          image: { ...image([ImageTypeEnum.CROP_FACE]), date: "2021-05" },
+        },
+      },
       [mock],
     );
 
     await user.click(screen.getByRole("button", { name: "Save crop" }));
 
-    await saved(onRecropped, mock, false);
+    await saved(onRecropped, mock);
   });
 
   describe("adding as new instead of replacing", () => {
-    it("hides the choice when there is no room for another image", async () => {
-      await setup(groupsWithTemplate(1), { canAddAsNew: false });
-      expect(
-        screen.queryByRole("checkbox", { name: "Add as a new image" }),
-      ).not.toBeInTheDocument();
-    });
-
-    it("reports addAsNew once the checkbox is ticked", async () => {
+    it("adds the crop directly from the footer", async () => {
       const mock = recropMock(largestCenteredRect(1, 800 / 1200));
-      const { user, onRecropped } = await setup(groupsWithTemplate(1), {}, [
-        mock,
-      ]);
-
-      await user.click(
-        screen.getByRole("checkbox", { name: "Add as a new image" }),
-      );
-      await user.click(
-        screen.getByRole("button", { name: "Save as new image" }),
+      const { user, onRecropped } = await setup(
+        groupsWithTemplate(1),
+        { source: { kind: "copy", image: image([ImageTypeEnum.CROP_FACE]) } },
+        [mock],
       );
 
-      await saved(onRecropped, mock, true);
+      await user.click(screen.getByRole("button", { name: "Add copy" }));
+
+      await saved(onRecropped, mock);
     });
 
-    it("drops the source's labels the chosen crop rules out", async () => {
+    it("requires conflicting labels to be cleared before selecting the crop", async () => {
       const face = groupsWithTemplate(1)[0];
       const groups: Groups = [
         {
@@ -220,24 +265,23 @@ describe("RecropEditor", () => {
       const { user, onRecropped } = await setup(
         groups,
         {
-          image: image([ImageTypeEnum.CROP_TORSO, ImageTypeEnum.DRESS_TOPLESS]),
+          source: {
+            kind: "copy",
+            image: image([
+              ImageTypeEnum.CROP_TORSO,
+              ImageTypeEnum.DRESS_TOPLESS,
+            ]),
+          },
         },
         [mock],
       );
 
-      await user.click(
-        screen.getByRole("checkbox", { name: "Add as a new image" }),
-      );
-      const picker = screen.getByRole("combobox", { name: "Crop" });
-      expect(screen.getByRole("option", { name: "Face" })).toBeEnabled();
-      await user.selectOptions(picker, ImageTypeEnum.CROP_FACE);
-      await user.hover(picker);
-      expect(await screen.findByText(/Without Topless/)).toBeInTheDocument();
-      await user.click(
-        screen.getByRole("button", { name: "Save as new image" }),
-      );
+      expect(screen.getByRole("radio", { name: "Face" })).toBeDisabled();
+      await user.click(screen.getByRole("radio", { name: "None" }));
+      await user.click(screen.getByRole("radio", { name: "Face" }));
+      await user.click(screen.getByRole("button", { name: "Add copy" }));
 
-      await saved(onRecropped, mock, true);
+      await saved(onRecropped, mock);
     });
 
     it("lets a crop added as new claim a different crop type", async () => {
@@ -254,21 +298,17 @@ describe("RecropEditor", () => {
       const mock = recropMock(largestCenteredRect(3 / 4, 800 / 1200), [
         ImageTypeEnum.CROP_TORSO,
       ]);
-      const { user, onRecropped } = await setup(groups, {}, [mock]);
-
-      expect(screen.queryByRole("combobox", { name: "Crop" })).toBeNull();
-      await user.click(
-        screen.getByRole("checkbox", { name: "Add as a new image" }),
-      );
-      await user.selectOptions(
-        screen.getByRole("combobox", { name: "Crop" }),
-        ImageTypeEnum.CROP_TORSO,
-      );
-      await user.click(
-        screen.getByRole("button", { name: "Save as new image" }),
+      const { user, onRecropped } = await setup(
+        groups,
+        { source: { kind: "copy", image: image([ImageTypeEnum.CROP_FACE]) } },
+        [mock],
       );
 
-      await saved(onRecropped, mock, true);
+      expect(screen.getByRole("radio", { name: "Face" })).toBeChecked();
+      await user.click(screen.getByRole("radio", { name: "Torso" }));
+      await user.click(screen.getByRole("button", { name: "Add copy" }));
+
+      await saved(onRecropped, mock);
     });
 
     // An organized source's framing is vouched for, so a re-crop can only be added alongside
@@ -276,25 +316,29 @@ describe("RecropEditor", () => {
       const mock = recropMock(largestCenteredRect(1, 800 / 1200));
       const { user, onRecropped } = await setup(
         groupsWithTemplate(1),
-        { addAsNewOnly: true },
+        {
+          source: {
+            kind: "copy",
+            image: { ...image([ImageTypeEnum.CROP_FACE]), organized: true },
+          },
+        },
         [mock],
       );
 
       expect(
-        screen.queryByRole("checkbox", { name: "Add as a new image" }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.getByText("Organized, so the crop is added as a new image"),
+        screen.getByText(
+          "This photo is organized. Your crop will be saved as a copy.",
+        ),
       ).toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "Save crop" }),
+        screen.queryByRole("button", {
+          name: "Save crop",
+        }),
       ).not.toBeInTheDocument();
 
-      await user.click(
-        screen.getByRole("button", { name: "Save as new image" }),
-      );
+      await user.click(screen.getByRole("button", { name: "Add copy" }));
 
-      await saved(onRecropped, mock, true);
+      await saved(onRecropped, mock);
     });
   });
 

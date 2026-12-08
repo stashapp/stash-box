@@ -5835,13 +5835,13 @@ input ImageUpdateInput {
   date: String
 }
 
-"""Re-crops an existing image, always as a new row"""
+"""Crops from the retained original and returns the stored image. Identical output reuses the existing image."""
 input ImageRecropInput {
   image_id: ID!
   crop: ImageCropInput!
   """Replaces the source's labels on the new row; omit to carry them across unchanged"""
   types: [ImageTypeEnum!]
-  """Replaces the source's date on the new row; omit to carry it across unchanged."""
+  """Omit to inherit the source date, or send null to clear it on the new image."""
   date: String
 }
 
@@ -7665,7 +7665,7 @@ type Mutation {
   Restores an image's labels and date to what they were before the most recent change as recorded in the audit log.
   """
   imageRevertCategorization(input: ImageRevertCategorizationInput!): Image @hasRole(role: MODERATE)
-  """Re-crops an existing image into a new image row"""
+  """Crops from the retained original and returns the stored image. Identical output reuses the existing image."""
   imageRecrop(input: ImageRecropInput!): Image @hasRole(role: EDIT)
   imageDestroy(input: ImageDestroyInput!): Boolean! @hasRole(role: MODIFY)
 
@@ -32272,7 +32272,7 @@ func (ec *executionContext) unmarshalInputImageRecropInput(ctx context.Context, 
 			if err != nil {
 				return it, err
 			}
-			it.Date = data
+			it.Date = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil

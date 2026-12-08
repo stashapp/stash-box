@@ -6,15 +6,12 @@ import {
   faMagnifyingGlassPlus,
   faRotate,
   faTriangleExclamation,
-  faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import cx from "classnames";
-import { type FC, useState } from "react";
-import { Badge, Button, Modal } from "react-bootstrap";
+import type { FC } from "react";
+import { Badge, Button } from "react-bootstrap";
 import { Icon, Tooltip } from "src/components/fragments";
-import type { CropGuide } from "src/graphql";
 
-import CropFrame from "./CropFrame";
 import {
   CROP_SIZE_WARNINGS,
   type CropRect,
@@ -28,14 +25,13 @@ import { MAX_ZOOM, MIN_ZOOM, stepZoom } from "./zoom";
 const CLASSNAME = "CropFrame";
 
 interface CropFrameControlsProps {
-  /** Object URL of the image, for the expanded canvas */
-  src: string;
+  expanded: boolean;
+  onToggleExpand: () => void;
   value: CropRect;
   onChange: (rect: CropRect) => void;
   aspectRatio?: number;
   naturalWidth: number;
   naturalHeight: number;
-  guides?: CropGuide[];
   /** The chosen template's file, offered for download */
   templateDownloadHref?: string;
   /** Current stage zoom; the cluster is omitted unless both are given. */
@@ -50,21 +46,20 @@ interface CropFrameControlsProps {
 // The toolbar for a CropFrame stage; the rotate button only resets, since straightening is done on the
 // image's corners
 const CropFrameControls: FC<CropFrameControlsProps> = ({
-  src,
+  expanded,
+  onToggleExpand,
   value,
   onChange,
   aspectRatio,
   naturalWidth,
   naturalHeight,
-  guides = [],
   templateDownloadHref,
   zoom,
   onZoomChange,
   maxZoom = MAX_ZOOM,
   sizeVerdict,
 }) => {
-  const [expanded, setExpanded] = useState(false);
-  const framed = aspectRatio !== undefined;
+  const expandLabel = expanded ? "Collapse canvas" : "Expand canvas";
   const output = cropPixels(value, naturalWidth, naturalHeight);
 
   const setAngle = (angle: number) => {
@@ -100,40 +95,33 @@ const CropFrameControls: FC<CropFrameControlsProps> = ({
     </small>
   );
 
-  // Shared by the normal and the expanded toolbar
-  const toolbar = (expandAction: {
-    icon: typeof faExpand;
-    label: string;
-    onClick: () => void;
-  }) => (
+  return (
     <div className={`${CLASSNAME}-toolbar`}>
-      <Tooltip text={expandAction.label}>
+      <Tooltip text={expandLabel}>
         <Button
           variant="link"
           className="minimal"
-          aria-label={expandAction.label}
-          onClick={expandAction.onClick}
+          aria-label={expandLabel}
+          onClick={onToggleExpand}
         >
-          <Icon icon={expandAction.icon} />
+          <Icon icon={expanded ? faCompress : faExpand} />
         </Button>
       </Tooltip>
 
-      {framed && (
-        <Tooltip text="Drag the image's edge to straighten it. Click to reset.">
-          {/* Disabled buttons fire no hover events, so the span triggers */}
-          <span className="d-inline-block">
-            <Button
-              variant="link"
-              className="minimal"
-              aria-label="Reset rotation"
-              disabled={value.angle === 0}
-              onClick={() => setAngle(0)}
-            >
-              <Icon icon={faRotate} />
-            </Button>
-          </span>
-        </Tooltip>
-      )}
+      <Tooltip text="Drag the image's edge to straighten it. Click to reset.">
+        {/* Disabled buttons fire no hover events, so the span triggers */}
+        <span className="d-inline-block">
+          <Button
+            variant="link"
+            className="minimal"
+            aria-label="Reset rotation"
+            disabled={value.angle === 0}
+            onClick={() => setAngle(0)}
+          >
+            <Icon icon={faRotate} />
+          </Button>
+        </span>
+      </Tooltip>
       {templateDownloadHref && (
         // An anchor, since Button as="a" adds role="button" to a download
         <Tooltip text="Download template">
@@ -147,7 +135,7 @@ const CropFrameControls: FC<CropFrameControlsProps> = ({
           </a>
         </Tooltip>
       )}
-      {framed && value.angle !== 0 && (
+      {value.angle !== 0 && (
         <Badge bg="secondary" className={`${CLASSNAME}-angle-badge`}>
           {value.angle.toFixed(1)}°
         </Badge>
@@ -204,55 +192,6 @@ const CropFrameControls: FC<CropFrameControlsProps> = ({
 
       {sizeReadout}
     </div>
-  );
-
-  return (
-    <>
-      {toolbar({
-        icon: faExpand,
-        label: "Expand canvas",
-        onClick: () => setExpanded(true),
-      })}
-
-      {expanded && (
-        <Modal
-          show
-          fullscreen
-          onHide={() => setExpanded(false)}
-          dialogClassName={`${CLASSNAME}-expand-modal`}
-        >
-          <Modal.Body>
-            <Tooltip text="Collapse canvas" placement="bottom-start">
-              <Button
-                className={cx(`${CLASSNAME}-expand-close`, "minimal")}
-                variant="link"
-                aria-label="Collapse canvas"
-                onClick={() => setExpanded(false)}
-              >
-                <Icon icon={faXmark} />
-              </Button>
-            </Tooltip>
-            <CropFrame
-              src={src}
-              naturalWidth={naturalWidth}
-              naturalHeight={naturalHeight}
-              aspectRatio={aspectRatio}
-              guides={guides}
-              value={value}
-              onChange={onChange}
-              fill
-              zoom={zoom}
-              onZoomChange={onZoomChange}
-            />
-            {toolbar({
-              icon: faCompress,
-              label: "Collapse canvas",
-              onClick: () => setExpanded(false),
-            })}
-          </Modal.Body>
-        </Modal>
-      )}
-    </>
   );
 };
 

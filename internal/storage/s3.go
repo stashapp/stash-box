@@ -15,7 +15,7 @@ import (
 
 type S3Backend struct{}
 
-func (s *S3Backend) WriteFile(file []byte, image *models.Image) error {
+func (s *S3Backend) WriteFile(ctx context.Context, file []byte, image *models.Image) error {
 	s3config := config.GetS3Config()
 	headers := s3config.UploadHeaders
 
@@ -27,14 +27,14 @@ func (s *S3Backend) WriteFile(file []byte, image *models.Image) error {
 		return fmt.Errorf("creating minio client: %w", err)
 	}
 
-	if err := uploadS3File(minioClient, file, s3config.Bucket, image.ID.String(), headers); err != nil {
+	if err := uploadS3File(ctx, minioClient, file, s3config.Bucket, image.ID.String(), headers); err != nil {
 		return fmt.Errorf("uploading to s3: %w", err)
 	}
 
 	return nil
 }
 
-func (s *S3Backend) DestroyFile(image *models.Image) error {
+func (s *S3Backend) DestroyFile(ctx context.Context, image *models.Image) error {
 	s3config := config.GetS3Config()
 	minioClient, err := minio.New(s3config.Endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(s3config.AccessKey, s3config.Secret, ""),
@@ -46,7 +46,7 @@ func (s *S3Backend) DestroyFile(image *models.Image) error {
 
 	id := image.ID.String()
 	path := shardedKey(id)
-	err = minioClient.RemoveObject(context.TODO(), s3config.Bucket, path, minio.RemoveObjectOptions{})
+	err = minioClient.RemoveObject(ctx, s3config.Bucket, path, minio.RemoveObjectOptions{})
 
 	if err != nil {
 		return err
@@ -55,9 +55,7 @@ func (s *S3Backend) DestroyFile(image *models.Image) error {
 	return nil
 }
 
-func uploadS3File(client *minio.Client, file []byte, bucket string, id string, headers map[string]string) error {
-	ctx := context.TODO()
-
+func uploadS3File(ctx context.Context, client *minio.Client, file []byte, bucket string, id string, headers map[string]string) error {
 	// SVG is not correctly detected so we set it manually if the file is xml
 	contentType := http.DetectContentType(file)
 	if contentType == "text/xml; charset=utf-8" || contentType == "text/plain; charset=utf-8" {
@@ -80,9 +78,7 @@ func uploadS3File(client *minio.Client, file []byte, bucket string, id string, h
 	return err
 }
 
-func (s *S3Backend) ReadFile(image models.Image) (io.ReadCloser, int64, error) {
-	ctx := context.TODO()
-
+func (s *S3Backend) ReadFile(ctx context.Context, image models.Image) (io.ReadCloser, int64, error) {
 	s3config := config.GetS3Config()
 	minioClient, err := minio.New(s3config.Endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(s3config.AccessKey, s3config.Secret, ""),
@@ -107,6 +103,7 @@ func (s *S3Backend) ReadFile(image models.Image) (io.ReadCloser, int64, error) {
 
 	stat, err := object.Stat()
 	if err != nil {
+		_ = object.Close()
 		return nil, 0, err
 	}
 

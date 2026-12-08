@@ -98,7 +98,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, readSpan := otel.Tracer(tracerName).Start(ctx, "image.Read")
-	reader, size, err := imageService.Read(*databaseImage)
+	reader, size, err := imageService.Read(ctx, *databaseImage)
 	tracing.RecordError(readSpan, err)
 	readSpan.End()
 	if err != nil {

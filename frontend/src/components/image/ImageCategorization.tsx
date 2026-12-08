@@ -26,7 +26,6 @@ interface Props {
 
 export interface CategorizationEditor {
   confirmLeave: (proceed: () => void) => void;
-  reset: () => void;
 }
 
 const ImageCategorizationEditor = forwardRef<CategorizationEditor, Props>(
@@ -69,7 +68,6 @@ const ImageCategorizationEditor = forwardRef<CategorizationEditor, Props>(
           proceed();
         }
       },
-      reset: () => setDraft(null),
     }));
 
     // Lets the gallery act on labels picked but not saved

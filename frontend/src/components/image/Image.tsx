@@ -23,6 +23,7 @@ interface ImageProps {
   alt?: string;
   showTags?: boolean;
   loading?: "eager" | "lazy";
+  onImageLoad?: (element: HTMLImageElement) => void;
 }
 
 const ImageComponent: FC<ImageProps> = ({
@@ -32,6 +33,7 @@ const ImageComponent: FC<ImageProps> = ({
   alt,
   showTags = false,
   loading,
+  onImageLoad,
 }) => {
   const [imageState, setImageState] = useState<"loading" | "error" | "done">(
     "loading",
@@ -63,7 +65,10 @@ const ImageComponent: FC<ImageProps> = ({
         src={`${image.url}${sizeQuery}`}
         loading={loading}
         className={`${CLASSNAME}-image`}
-        onLoad={() => setImageState("done")}
+        onLoad={({ currentTarget }) => {
+          setImageState("done");
+          onImageLoad?.(currentTarget);
+        }}
         onError={() => setImageState("error")}
       />
       {showTags && <ImageTags imageId={image.id} />}
@@ -83,6 +88,7 @@ interface ContainerProps {
   alt?: string;
   showTags?: boolean;
   loading?: "eager" | "lazy";
+  onImageLoad?: (element: HTMLImageElement) => void;
   className?: string;
   lightbox?: boolean;
   // Show these in the lightbox instead, opened on the displayed image
