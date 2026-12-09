@@ -43,7 +43,6 @@ func unicodeWords(text string, limit int, emit func(string)) {
 }
 
 // The text COPY export escapes control characters and literal backslashes.
-var copyEscapes = strings.NewReplacer(`\\`, `\`, `\b`, "\b", `\f`, "\f", `\n`, "\n", `\r`, "\r", `\t`, "\t", `\v`, "\v")
 
 // Keep the original spelling as a search term and also consider the parts of
 // release names and handles such as studio.performer.title or first_last.

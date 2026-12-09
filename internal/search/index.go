@@ -193,11 +193,12 @@ func (x *index) add(kind Kind, v Document) {
 		terms = append(terms, w)
 	}
 	x.docs[d] = v.ID
-	if x.scene.ready {
+	switch {
+	case x.scene.ready:
 		x.editedTerms[v.ID] = terms
-	} else if int(d) == len(x.terms) {
+	case int(d) == len(x.terms):
 		x.terms = append(x.terms, terms)
-	} else {
+	default:
 		x.terms[d] = terms
 	}
 	if kind == Performer || kind == Tag {

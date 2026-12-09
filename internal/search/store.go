@@ -112,7 +112,10 @@ func (s *Store) refresh(ctx context.Context, pending map[Kind][]uuid.UUID) error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is a no-op after commit. The main path returns transaction errors.
+		_ = tx.Rollback(ctx)
+	}()
 	var initial map[Kind]*index
 	if pending == nil {
 		initial = make(map[Kind]*index)
