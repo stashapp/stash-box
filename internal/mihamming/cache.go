@@ -197,7 +197,7 @@ func (c *Cache) Read(ctx context.Context, fn func(*queries.Queries, Snapshot) er
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := fn(queries.New(tx), index); err != nil {
 		return err
 	}

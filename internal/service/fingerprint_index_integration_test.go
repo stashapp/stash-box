@@ -48,7 +48,7 @@ func TestFingerprintIndexLifecycle(t *testing.T) {
  INSERT INTO fingerprints VALUES(1,10,'PHASH');
  INSERT INTO scenes VALUES(1);
  INSERT INTO scene_fingerprints VALUES(1,1)`)
-	for _, file := range []string{"62_cleanup_orphan_fingerprints", "78_phash_generations", "79_notify_phash_changes"} {
+	for _, file := range []string{"62_cleanup_orphan_fingerprints", "78_notify_phash_changes"} {
 		data, err := os.ReadFile("../database/migrations/postgres/" + file + ".up.sql")
 		if err != nil {
 			t.Fatal(err)

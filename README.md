@@ -155,7 +155,7 @@ Once you've generated the certificate and key pair, make sure they're named `sta
 
 ## pHash Distance Matching
 
-Set `phash_distance` to a positive Hamming radius to enable fuzzy scene lookup. Scene lookup and fingerprint clustering use a Go multi-index over 64-bit PHASH values. The application builds the index at startup using the layout selected by `phash_distance`. Distances 1–2 use four chunks, 3–4 use five, and 5 or higher use six chunks with wider hash signatures. With fuzzy scene lookup disabled, clustering uses the five-chunk layout. A clustering query can use a different radius with the same index. PostgreSQL triggers on `fingerprints` send committed PHASH changes to a dedicated Go listener. The listener publishes changes in batches of up to 1,024 events or 10 ms. Searches can briefly see the previous index after a write. Startup and listener reconnects rebuild from PostgreSQL and hold a shared table lock during the scan.
+Set `phash_distance` above 0 to allow scene lookup to match similar pHash fingerprints. The value is the maximum number of bits that may differ between two hashes.
 
 # Join Our Community
 

@@ -1,8 +1,5 @@
-DROP TRIGGER fingerprints_phash_generation ON fingerprints;
-DROP TRIGGER fingerprints_phash_truncate ON fingerprints;
-DROP FUNCTION bump_phash_generation();
-DROP FUNCTION truncate_phash_generations();
-DROP TABLE phash_generations;
+-- Drop the legacy index before scanning PHASH rows into the Go index.
+DROP INDEX IF EXISTS fingerprints_phash_idx;
 
 -- PostgreSQL folds identical notifications within a transaction. A sequence
 -- distinguishes repeated transitions of the same row (including truncations).
