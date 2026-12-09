@@ -58,7 +58,7 @@ func NewFactory(pool *pgxpool.Pool, emailMgr *email.Manager) *Factory {
 		search:    index,
 		db:        pool,
 		withTxn:   createWithTxnFunc(pool, nil),
-		searchTxn: createWithTxnFunc(pool, index.Wake),
+		searchTxn: createWithTxnFunc(pool, index.Committed),
 		emailMgr:  emailMgr,
 	}
 }
@@ -138,10 +138,6 @@ func (f *Factory) Fingerprint() *fingerprint.Fingerprint {
 }
 
 func (f *Factory) InitializeSearch(ctx context.Context) error {
-	if err := f.search.Initialize(ctx); err != nil {
-		return err
-	}
-	go f.search.Listen(f.db.Config().ConnConfig)
-	return nil
+	return f.search.Initialize(ctx)
 }
 func (f *Factory) CloseSearch() { f.search.Close() }

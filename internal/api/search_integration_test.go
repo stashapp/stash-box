@@ -269,6 +269,8 @@ func TestSearchNotificationAfterCommit(t *testing.T) {
 	s := createSearchTestRunner(t)
 	studio, err := s.createTestStudio(&models.StudioCreateInput{Name: "Notificationbefore"})
 	require.NoError(t, err)
+	second, err := s.createTestStudio(&models.StudioCreateInput{Name: "Notificationsecond"})
+	require.NoError(t, err)
 	url := os.Getenv("POSTGRES_DB")
 	if url == "" {
 		url = "postgres@localhost/stash-box-test?sslmode=disable"
@@ -282,12 +284,21 @@ func TestSearchNotificationAfterCommit(t *testing.T) {
 	const newName = "Notificationafter"
 	_, err = tx.Exec(s.ctx, "UPDATE studios SET name=$1 WHERE id=$2", newName, studio.UUID())
 	require.NoError(t, err)
+	// Touch both IDs in one transaction, including two changes to the first.
+	_, err = tx.Exec(s.ctx, "UPDATE studios SET name=$1 WHERE id=$2", "Notificationfinal", studio.UUID())
+	require.NoError(t, err)
+	_, err = tx.Exec(s.ctx, "UPDATE studios SET name=$1 WHERE id=$2", "Notificationpaired", second.UUID())
+	require.NoError(t, err)
 	result, err := s.resolver.Query().SearchStudio(s.ctx, newName, nil)
 	require.NoError(t, err)
 	require.Empty(t, result)
 	require.NoError(t, tx.Commit(s.ctx))
 	require.Eventually(t, func() bool {
-		rows, err := s.resolver.Query().SearchStudio(s.ctx, newName, nil)
-		return err == nil && len(rows) == 1 && rows[0].ID == studio.UUID()
+		rows, err := s.resolver.Query().SearchStudio(s.ctx, "Notificationfinal", nil)
+		if err != nil || len(rows) != 1 || rows[0].ID != studio.UUID() {
+			return false
+		}
+		paired, err := s.resolver.Query().SearchStudio(s.ctx, "Notificationpaired", nil)
+		return err == nil && len(paired) == 1 && paired[0].ID == second.UUID()
 	}, 5*time.Second, 10*time.Millisecond)
 }

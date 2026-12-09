@@ -371,11 +371,6 @@ type SceneUrl struct {
 	SiteID  uuid.UUID `db:"site_id" json:"site_id"`
 }
 
-type SearchPending struct {
-	Kind     string    `db:"kind" json:"kind"`
-	EntityID uuid.UUID `db:"entity_id" json:"entity_id"`
-}
-
 type Site struct {
 	ID          uuid.UUID `db:"id" json:"id"`
 	Name        string    `db:"name" json:"name"`

@@ -38,37 +38,30 @@ DROP FUNCTION IF EXISTS upsert_tag_search(tid UUID);
 DROP TABLE IF EXISTS scene_search, performer_search, studio_search, tag_search;
 DROP EXTENSION IF EXISTS pg_search;
 
-CREATE TABLE search_pending (
-    kind text NOT NULL,
-    entity_id uuid NOT NULL,
-    PRIMARY KEY (kind, entity_id)
-);
-
 CREATE FUNCTION enqueue_search_change() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     entity uuid;
-
 BEGIN
-    -- Include both owners when an association moves.
-    FOR entity IN SELECT DISTINCT v FROM unnest(ARRAY[(to_jsonb(OLD)->>TG_ARGV[1])::uuid, (to_jsonb(NEW)->>TG_ARGV[1])::uuid]) v WHERE v IS NOT NULL LOOP
-        INSERT INTO search_pending VALUES (TG_ARGV[0],entity)
-            ON CONFLICT (kind,entity_id) DO UPDATE SET entity_id=excluded.entity_id;
-        IF TG_ARGV[0]='performer' AND TG_TABLE_NAME='performers' AND
+    FOR entity IN SELECT DISTINCT v FROM unnest(ARRAY[
+        (to_jsonb(OLD)->>TG_ARGV[1])::uuid, (to_jsonb(NEW)->>TG_ARGV[1])::uuid
+    ]) v WHERE v IS NOT NULL LOOP
+        PERFORM pg_notify('stash_search_changed', TG_ARGV[0] || ':' || entity);
+        IF TG_TABLE_NAME = 'performers' AND
            (TG_OP <> 'UPDATE' OR to_jsonb(OLD)->'name' IS DISTINCT FROM to_jsonb(NEW)->'name') THEN
-            INSERT INTO search_pending SELECT DISTINCT 'scene',scene_id FROM scene_performers WHERE performer_id=entity
-                ON CONFLICT (kind,entity_id) DO UPDATE SET entity_id=excluded.entity_id;
-        ELSIF TG_ARGV[0]='studio' THEN
-            INSERT INTO search_pending SELECT 'studio',id FROM studios WHERE parent_studio_id=entity
-                ON CONFLICT (kind,entity_id) DO UPDATE SET entity_id=excluded.entity_id;
-            INSERT INTO search_pending SELECT 'scene',s.id FROM scenes s JOIN studios t ON t.id=s.studio_id
-                WHERE t.id=entity OR t.parent_studio_id=entity
-                ON CONFLICT (kind,entity_id) DO UPDATE SET entity_id=excluded.entity_id;
+            PERFORM pg_notify('stash_search_changed', 'scene:' || scene_id)
+            FROM scene_performers WHERE performer_id = entity;
+        ELSIF TG_ARGV[0] = 'studio' THEN
+            PERFORM pg_notify('stash_search_changed', 'studio:' || id)
+            FROM studios WHERE parent_studio_id = entity;
+            PERFORM pg_notify('stash_search_changed', 'scene:' || s.id)
+            FROM scenes s JOIN studios t ON t.id = s.studio_id
+            WHERE t.id = entity OR t.parent_studio_id = entity;
         END IF;
     END LOOP;
-    PERFORM pg_notify('stash_search_changed', '');
     RETURN NULL;
 END;
 $$;
+
 CREATE TRIGGER search_change AFTER INSERT OR DELETE ON scenes
 FOR EACH ROW EXECUTE FUNCTION enqueue_search_change('scene', 'id');
 CREATE TRIGGER search_update AFTER UPDATE OF title,code,date,studio_id,deleted ON scenes

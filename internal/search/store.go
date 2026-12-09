@@ -2,64 +2,41 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	log "github.com/sirupsen/logrus"
 )
 
-type Database interface {
-	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
-}
 type Store struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
-	db      Database
+	db      *pgxpool.Pool
 	mu      sync.RWMutex
 	indices map[Kind]*index
-	dirty   atomic.Bool
-	worker  atomic.Bool
+
+	// A read following a local commit must observe that commit even when the
+	// listener has not yet received its notifications.
+	committed atomic.Uint64
+	applied   atomic.Uint64
+	synced    chan struct{}
+	barrier   sync.Mutex
 }
 
-func New(db Database) *Store {
+func New(db *pgxpool.Pool) *Store {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Store{db: db, ctx: ctx, cancel: cancel}
-	s.dirty.Store(true)
-	return s
+	return &Store{ctx: ctx, cancel: cancel, db: db, synced: make(chan struct{}, 1)}
 }
-
-func (s *Store) Close() { s.cancel() }
-
-// Wake coalesces commits. Readers racing the worker can finish the refresh themselves.
-func (s *Store) Wake() {
-	s.dirty.Store(true)
-	if s.worker.CompareAndSwap(false, true) {
-		go s.drain()
-	}
-}
-func (s *Store) drain() {
-	for {
-		if s.ctx.Err() != nil {
-			return
-		}
-		if err := s.ready(s.ctx); err != nil {
-			if s.ctx.Err() != nil {
-				return
-			}
-			log.WithError(err).Error("refreshing search index")
-			time.Sleep(time.Second)
-			continue
-		}
-		s.worker.Store(false)
-		if !s.dirty.Load() || !s.worker.CompareAndSwap(false, true) {
-			return
-		}
-	}
-}
+func (s *Store) Close()     { s.cancel() }
+func (s *Store) Committed() { s.committed.Add(1) }
 
 // Bulk builds aggregate aliases and credits once. Incremental loads restrict
 // those lookups to the changed scenes.
@@ -96,48 +73,48 @@ var sources = map[Kind]string{
 }
 
 func (s *Store) ready(ctx context.Context) error {
-	s.mu.RLock()
-	dirty := s.dirty.Load()
-	s.mu.RUnlock()
-	if !dirty {
+	target := s.committed.Load()
+	if s.applied.Load() >= target {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.dirty.Swap(false) {
+	s.barrier.Lock()
+	defer s.barrier.Unlock()
+	if s.applied.Load() >= target {
 		return nil
 	}
-	if err := s.refresh(ctx); err != nil {
-		s.dirty.Store(true)
+	if _, err := s.db.Exec(ctx, "SELECT pg_notify('stash_search_changed', $1)", fmt.Sprintf("sync:%d", target)); err != nil {
 		return err
+	}
+	for s.applied.Load() < target {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		case <-s.synced:
+		}
 	}
 	return nil
 }
-func (s *Store) refresh(ctx context.Context) error {
-	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+func (s *Store) ack(seq uint64) {
+	if seq > s.applied.Load() {
+		s.applied.Store(seq)
+		select {
+		case s.synced <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// A nil batch rebuilds the complete snapshot. Only the listener writes.
+func (s *Store) refresh(ctx context.Context, pending map[Kind][]uuid.UUID) error {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	pending := map[Kind][]uuid.UUID{}
-	rows, err := tx.Query(ctx, "DELETE FROM search_pending RETURNING kind,entity_id")
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var kind Kind
-		var id uuid.UUID
-		if err := rows.Scan(&kind, &id); err != nil {
-			rows.Close()
-			return err
-		}
-		pending[kind] = append(pending[kind], id)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
 	var initial map[Kind]*index
-	if s.indices == nil {
+	if pending == nil {
 		initial = make(map[Kind]*index)
 	}
 	changes := map[Kind][]Document{}
@@ -181,9 +158,13 @@ func (s *Store) refresh(ctx context.Context) error {
 	}
 	if initial != nil {
 		initial[Scene].finishScenes()
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.indices = initial
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for kind, ids := range pending {
 		for _, id := range ids {
 			s.indices[kind].remove(id)
@@ -214,34 +195,110 @@ func (s *Store) SceneMatches(ctx context.Context, term string) ([]uuid.UUID, err
 	return s.indices[Scene].strict(term), nil
 }
 
-func (s *Store) Initialize(ctx context.Context) error { return s.ready(ctx) }
-
-// Listen uses a dedicated connection so an idle listener never occupies a pool slot.
-// Draining after LISTEN also covers commits during a disconnect.
-func (s *Store) Listen(config *pgx.ConnConfig) {
-	for s.ctx.Err() == nil {
-		conn, err := pgx.ConnectConfig(s.ctx, config)
+func (s *Store) subscribe(ctx context.Context) (*pgx.Conn, error) {
+	conn, err := pgx.ConnectConfig(ctx, s.db.Config().ConnConfig)
+	if err != nil {
+		return nil, err
+	}
+	// Subscribe before taking the snapshot. Replaying IDs already in that
+	// snapshot is harmless because refresh reads their current state.
+	if _, err = conn.Exec(ctx, "LISTEN stash_search_changed"); err == nil {
+		seq := s.committed.Load()
+		err = s.refresh(ctx, nil)
 		if err == nil {
-			_, err = conn.Exec(s.ctx, "LISTEN stash_search_changed")
-			if err == nil {
-				s.Wake()
-			}
-			for err == nil {
-				_, err = conn.WaitForNotification(s.ctx)
-				if err == nil {
-					s.Wake()
-				}
-			}
-			conn.Close(context.Background())
-		}
-		if s.ctx.Err() != nil {
-			return
-		}
-		log.WithError(err).Warn("reconnecting search notification listener")
-		select {
-		case <-s.ctx.Done():
-			return
-		case <-time.After(time.Second):
+			s.ack(seq)
+			return conn, nil
 		}
 	}
+	conn.Close(context.Background())
+	return nil, err
+}
+func (s *Store) Initialize(ctx context.Context) error {
+	conn, err := s.subscribe(ctx)
+	if err != nil {
+		return err
+	}
+	go func() {
+		for {
+			err = s.consume(conn)
+			conn.Close(context.Background())
+			for s.ctx.Err() == nil {
+				log.WithError(err).Warn("reconnecting search listener")
+				select {
+				case <-s.ctx.Done():
+					return
+				case <-time.After(time.Second):
+				}
+				conn, err = s.subscribe(s.ctx)
+				if err == nil {
+					break
+				}
+			}
+			if s.ctx.Err() != nil {
+				return
+			}
+		}
+	}()
+	return nil
+}
+func (s *Store) consume(conn *pgx.Conn) error {
+	for {
+		n, err := conn.WaitForNotification(s.ctx)
+		if err != nil {
+			return err
+		}
+		batch, fence, err := collectChanges(s.ctx, conn, n.Payload)
+		if err != nil {
+			return err
+		}
+		if len(batch) > 0 {
+			if err := s.refresh(s.ctx, batch); err != nil {
+				return err
+			}
+		}
+		s.ack(fence)
+	}
+}
+
+// PostgreSQL delivers one notification per distinct payload after commit.
+// Coalesce a burst before fetching the current rows, bounded like the PHASH listener.
+func collectChanges(parent context.Context, conn *pgx.Conn, payload string) (map[Kind][]uuid.UUID, uint64, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Millisecond)
+	defer cancel()
+	batch := make(map[Kind][]uuid.UUID)
+	seen := make(map[string]bool)
+	for count := 1; ; count++ {
+		key, value, ok := strings.Cut(payload, ":")
+		if !ok {
+			return nil, 0, fmt.Errorf("invalid search notification %q", payload)
+		}
+		if key == "sync" {
+			seq, err := strconv.ParseUint(value, 10, 64)
+			return batch, seq, err
+		}
+		if !seen[payload] {
+			kind := Kind(key)
+			if _, ok := sources[kind]; !ok {
+				return nil, 0, fmt.Errorf("unknown search kind %q", key)
+			}
+			id, err := uuid.FromString(value)
+			if err != nil {
+				return nil, 0, err
+			}
+			batch[kind] = append(batch[kind], id)
+			seen[payload] = true
+		}
+		if count >= 1024 || ctx.Err() != nil {
+			break
+		}
+		n, err := conn.WaitForNotification(ctx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		payload = n.Payload
+	}
+	return batch, 0, nil
 }
