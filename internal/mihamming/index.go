@@ -112,7 +112,7 @@ func (c *chunk[P]) key(h int64) uint64 { return uint64(h) >> c.shift & c.mask }
 
 // firstProbe reports whether earlier chunks all missed this entry.
 func (idx *index[P]) firstProbe(diff uint64, chunkIndex, oneBitChunks int) bool {
-	for i := 0; i < chunkIndex; i++ {
+	for i := range chunkIndex {
 		c := &idx.chunks[i]
 		local := diff >> c.shift & c.mask
 		if local == 0 || (i < oneBitChunks && local&(local-1) == 0) {
