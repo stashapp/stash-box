@@ -14,7 +14,6 @@ type Querier interface {
 	CancelUserEdits(ctx context.Context, userID uuid.NullUUID) error
 	ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
-	CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error)
 	CountScenesByPerformer(ctx context.Context, performerID uuid.UUID) (int64, error)
 	CountScenesByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]CountScenesByPerformerIdsRow, error)
 	CountUnreadNotificationsByUserGroupedByType(ctx context.Context, userID uuid.UUID) ([]CountUnreadNotificationsByUserGroupedByTypeRow, error)
@@ -306,7 +305,6 @@ type Querier interface {
 	// Performer images
 	GetPerformerImages(ctx context.Context, performerID uuid.UUID) ([]Image, error)
 	GetPerformerPiercings(ctx context.Context, performerID uuid.UUID) ([]GetPerformerPiercingsRow, error)
-	GetPerformerSearchFacets(ctx context.Context, arg GetPerformerSearchFacetsParams) (interface{}, error)
 	GetPerformerTattoos(ctx context.Context, performerID uuid.UUID) ([]GetPerformerTattoosRow, error)
 	GetPerformerURLs(ctx context.Context, performerID uuid.UUID) ([]GetPerformerURLsRow, error)
 	GetPrimaryEditCommentID(ctx context.Context, editID uuid.UUID) (uuid.UUID, error)
@@ -356,26 +354,6 @@ type Querier interface {
 	// Resolves a set of UUIDs to the type of entity they belong to, used to turn
 	// bare UUIDs in comments into links.
 	ResolveEntityTypes(ctx context.Context, ids []uuid.UUID) ([]ResolveEntityTypesRow, error)
-	// Keep the WHERE clause in sync across SearchPerformers, CountPerformerSearchMatches,
-	// and GetPerformerSearchFacets so paging, counts, and facets stay consistent.
-	SearchPerformers(ctx context.Context, arg SearchPerformersParams) ([]uuid.UUID, error)
-	// Token-at-a-time scoring. The search term is tokenized by the caller and
-	// passed as an array. Each token is scored independently against every field
-	// via disjunction_max, so a token that hits several fields (e.g. a studio named
-	// after its performer) only contributes from its single best field instead of
-	// summing across them.
-	//
-	// Score = coverage tier + relevance tiebreak:
-	//   * coverage: each distinct token that matches anywhere adds a flat 10000, so
-	//     a scene matching more of the query always outranks one matching fewer,
-	//     regardless of BM25/IDF weighting (stops a single rare token outscoring
-	//     several common ones).
-	//   * relevance: ordinary BM25 (performer-weighted) breaks ties within a tier.
-	// The 10000 constant must exceed the max achievable BM25 sum; search terms are
-	// short so the relevance total stays well under it.
-	SearchScenes(ctx context.Context, arg SearchScenesParams) ([]SearchScenesRow, error)
-	SearchStudios(ctx context.Context, arg SearchStudiosParams) ([]SearchStudiosRow, error)
-	SearchTags(ctx context.Context, arg SearchTagsParams) ([]Tag, error)
 	SetEditCommentHidden(ctx context.Context, arg SetEditCommentHiddenParams) (EditComment, error)
 	SetImageOrganized(ctx context.Context, arg SetImageOrganizedParams) (Image, error)
 	// Enabling

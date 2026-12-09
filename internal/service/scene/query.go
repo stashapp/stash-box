@@ -21,7 +21,7 @@ func (s *Scene) QueryForPerformer(ctx context.Context, input models.SceneQueryIn
 	user := auth.GetCurrentUser(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildSceneQuery(psql, input, performerID, user.ID, false)
+	query, err := s.buildSceneQuery(ctx, psql, input, performerID, user.ID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (s *Scene) QueryCountForPerformer(ctx context.Context, input models.SceneQu
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
-	innerQuery, err := s.buildSceneQuery(psql, input, performerID, user.ID, true)
+	innerQuery, err := s.buildSceneQuery(ctx, psql, input, performerID, user.ID, true)
 	if err != nil {
 		return 0, err
 	}
@@ -66,7 +66,7 @@ func (s *Scene) QueryCountForPerformer(ctx context.Context, input models.SceneQu
 	return queryhelper.ExecuteCountCustomPlan(ctx, countQuery, s.queries.DB(), "QueryScenesCount")
 }
 
-func (s *Scene) buildSceneQuery(psql sq.StatementBuilderType, input models.SceneQueryInput, performerID *uuid.UUID, userID uuid.UUID, forCount bool) (sq.SelectBuilder, error) {
+func (s *Scene) buildSceneQuery(ctx context.Context, psql sq.StatementBuilderType, input models.SceneQueryInput, performerID *uuid.UUID, userID uuid.UUID, forCount bool) (sq.SelectBuilder, error) {
 	query := psql.Select("scenes.id").From("scenes")
 
 	// Scope to a single performer
@@ -172,15 +172,12 @@ func (s *Scene) buildSceneQuery(psql sq.StatementBuilderType, input models.Scene
 		) SFP ON scenes.id = SFP.scene_id`, userID)
 	}
 
-	// Deprecated free-text filter. Matched against the BM25 title index rather
-	// than a substring scan, since callers pass whole titles.
 	if input.Text != nil && *input.Text != "" {
-		query = query.
-			Join("scene_search ON scene_search.scene_id = scenes.id").
-			Where(
-				"scene_search.scene_id @@@ paradedb.match(field => 'scene_title', value => ?, conjunction_mode => true)",
-				*input.Text,
-			)
+		ids, err := s.index.SceneMatches(ctx, *input.Text)
+		if err != nil {
+			return query, err
+		}
+		query = query.Where("scenes.id=ANY(?::uuid[])", ids)
 	}
 
 	// Filter by title only

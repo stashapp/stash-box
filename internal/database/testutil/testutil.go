@@ -56,6 +56,10 @@ func initPostgres(connString string) func() {
 	db = database.Initialize(connString)
 	factory = service.NewFactory(db, nil) // nil EmailManager is fine for tests
 
+	if err := factory.InitializeSearch(context.Background()); err != nil {
+		panic(err)
+	}
+
 	// Create system users (root, StashBot, etc.) just like main.go does
 	factory.User().CreateSystemUsers(context.TODO())
 
@@ -63,6 +67,7 @@ func initPostgres(connString string) func() {
 }
 
 func teardownPostgres() {
+	factory.CloseSearch()
 	noDrop := os.Getenv("POSTGRES_NODROP")
 	if noDrop == "" {
 		pgDropAll(db)

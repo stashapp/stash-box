@@ -29,40 +29,6 @@ func (q *Queries) ClearScenePerformerAlias(ctx context.Context, arg ClearScenePe
 	return err
 }
 
-const countPerformerSearchMatches = `-- name: CountPerformerSearchMatches :one
-SELECT pdb.agg('{"value_count": {"field": "performer_id"}}') AS total_count
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => $1::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', $1::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => $1::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', $1::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND ($2::TEXT IS NULL OR gender = $2::TEXT)
-`
-
-type CountPerformerSearchMatchesParams struct {
-	Term         string  `db:"term" json:"term"`
-	FilterGender *string `db:"filter_gender" json:"filter_gender"`
-}
-
-func (q *Queries) CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error) {
-	row := q.db.QueryRow(ctx, countPerformerSearchMatches, arg.Term, arg.FilterGender)
-	var total_count interface{}
-	err := row.Scan(&total_count)
-	return total_count, err
-}
-
 const createPerformer = `-- name: CreatePerformer :one
 
 INSERT INTO performers (
@@ -912,40 +878,6 @@ func (q *Queries) GetPerformerPiercings(ctx context.Context, performerID uuid.UU
 	return items, nil
 }
 
-const getPerformerSearchFacets = `-- name: GetPerformerSearchFacets :one
-SELECT pdb.agg('{"terms": {"field": "gender"}}') AS gender_facets
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => $1::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', $1::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => $1::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', $1::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND ($2::TEXT IS NULL OR gender = $2::TEXT)
-`
-
-type GetPerformerSearchFacetsParams struct {
-	Term         string  `db:"term" json:"term"`
-	FilterGender *string `db:"filter_gender" json:"filter_gender"`
-}
-
-func (q *Queries) GetPerformerSearchFacets(ctx context.Context, arg GetPerformerSearchFacetsParams) (interface{}, error) {
-	row := q.db.QueryRow(ctx, getPerformerSearchFacets, arg.Term, arg.FilterGender)
-	var gender_facets interface{}
-	err := row.Scan(&gender_facets)
-	return gender_facets, err
-}
-
 const getPerformerTattoos = `-- name: GetPerformerTattoos :many
 SELECT location, description FROM performer_tattoos WHERE performer_id = $1
 `
@@ -1040,65 +972,6 @@ type ReassignPerformerFavoritesParams struct {
 func (q *Queries) ReassignPerformerFavorites(ctx context.Context, arg ReassignPerformerFavoritesParams) error {
 	_, err := q.db.Exec(ctx, reassignPerformerFavorites, arg.NewPerformerID, arg.OldPerformerID)
 	return err
-}
-
-const searchPerformers = `-- name: SearchPerformers :many
-
-SELECT performer_id
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => $1::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', $1::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => $1::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', $1::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND ($2::TEXT IS NULL OR gender = $2::TEXT)
-ORDER BY pdb.score(performer_id) DESC, performer_id
-LIMIT $4 OFFSET $3
-`
-
-type SearchPerformersParams struct {
-	Term         string  `db:"term" json:"term"`
-	FilterGender *string `db:"filter_gender" json:"filter_gender"`
-	Offset       int32   `db:"offset" json:"offset"`
-	Limit        int32   `db:"limit" json:"limit"`
-}
-
-// Keep the WHERE clause in sync across SearchPerformers, CountPerformerSearchMatches,
-// and GetPerformerSearchFacets so paging, counts, and facets stay consistent.
-func (q *Queries) SearchPerformers(ctx context.Context, arg SearchPerformersParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, searchPerformers,
-		arg.Term,
-		arg.FilterGender,
-		arg.Offset,
-		arg.Limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var performer_id uuid.UUID
-		if err := rows.Scan(&performer_id); err != nil {
-			return nil, err
-		}
-		items = append(items, performer_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const setScenePerformerAlias = `-- name: SetScenePerformerAlias :exec
