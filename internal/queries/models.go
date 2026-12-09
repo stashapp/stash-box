@@ -313,11 +313,6 @@ type PerformerUrl struct {
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
 }
 
-type PhashGeneration struct {
-	Bucket  int   `db:"bucket" json:"bucket"`
-	Version int64 `db:"version" json:"version"`
-}
-
 type Scene struct {
 	ID             uuid.UUID     `db:"id" json:"id"`
 	Title          *string       `db:"title" json:"title"`

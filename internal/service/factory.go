@@ -18,6 +18,8 @@
 package service
 
 import (
+	"context"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/email"
@@ -50,9 +52,10 @@ type Factory struct {
 
 // NewFactory creates a new service factory with the given database pool and email manager
 func NewFactory(pool *pgxpool.Pool, emailMgr *email.Manager) *Factory {
+	phash := mihamming.NewCache(pool, config.GetPHashDistance())
 	return &Factory{
 		db:       pool,
-		phash:    mihamming.NewCache(pool, config.GetPHashDistance()),
+		phash:    phash,
 		withTxn:  createWithTxnFunc(pool),
 		emailMgr: emailMgr,
 	}
@@ -130,4 +133,8 @@ func (f *Factory) ModAudit() *mod_audit.ModAuditService {
 // Fingerprint returns a Fingerprint clustering service instance
 func (f *Factory) Fingerprint() *fingerprint.Fingerprint {
 	return fingerprint.New(queries.New(f.db), f.phash)
+}
+
+func (f *Factory) InitializeFingerprintIndex(ctx context.Context) error {
+	return f.phash.Listen(ctx)
 }

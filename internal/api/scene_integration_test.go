@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/config"
@@ -1276,11 +1277,13 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsPhashFuzzy() {
 		createdIDs[created.ID] = true
 	}
 
-	results, err := s.client.findScenesBySceneFingerprints(queryFingerprints)
-	assert.NoError(s.t, err)
-
-	assert.Equal(s.t, 1, len(results), "Should return one result set")
-	assert.Equal(s.t, len(storedHashes), len(results[0]), "All scenes within phash distance should be returned, none deduped away")
+	results := before
+	if !assert.Eventually(s.t, func() bool {
+		results, err = s.client.findScenesBySceneFingerprints(queryFingerprints)
+		return err == nil && len(results) == 1 && len(results[0]) == len(storedHashes)
+	}, time.Second, 5*time.Millisecond, "all three committed PHASHes should become searchable") {
+		return
+	}
 
 	seen := make(map[string]int)
 	for _, sc := range results[0] {
