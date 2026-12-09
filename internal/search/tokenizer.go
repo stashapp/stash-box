@@ -8,8 +8,9 @@ import (
 	"github.com/clipperhouse/uax29/v2/words"
 )
 
-// Output of pg_search 0.23.5's unicode_words tokenizer, probed with the
-// Unicode 17 emoji-test sequences. Include unqualified forms it recognizes.
+//go:generate go run ./cmd/generate-emoji
+
+// Generated from Unicode's emoji-test data, including unqualified sequences.
 //
 //go:embed emoji.txt
 var emojiText string

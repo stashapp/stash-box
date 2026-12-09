@@ -62,3 +62,7 @@ stash-box-config.yml
 
 # TODO - we'll add this in later
 vendor
+
+# Generated Unicode emoji data
+/internal/search/emoji.txt
+/internal/search/LICENSE-UNICODE
