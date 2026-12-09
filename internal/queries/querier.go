@@ -156,11 +156,6 @@ type Querier interface {
 	DeleteUserToken(ctx context.Context, id uuid.UUID) error
 	DestroyExpiredInvites(ctx context.Context) error
 	DestroyExpiredNotifications(ctx context.Context) error
-	// The pg-spgist_hamming custom-scan hook turns this UNNEST + <@ into a single
-	// batch BK-tree traversal when ≤64 hashes are supplied; caller must chunk.
-	// The scene_id join is intentionally NOT here: the planner overestimates the
-	// customscan's row count and picks a hash-join + seq scan of scene_fingerprints.
-	ExpandPhashNeighbors(ctx context.Context, arg ExpandPhashNeighborsParams) ([]ExpandPhashNeighborsRow, error)
 	ExpandSceneCoMembers(ctx context.Context, sceneIds []uuid.UUID) ([]ExpandSceneCoMembersRow, error)
 	FindActiveInviteKeysForUser(ctx context.Context, generatedBy uuid.UUID) ([]InviteKey, error)
 	// Returns pending edits past either voting deadline, along with the tallies needed to

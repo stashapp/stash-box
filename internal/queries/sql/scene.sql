@@ -118,15 +118,10 @@ GROUP BY performer_id;
 
 -- name: FindScenesByFullFingerprintsWithHash :many
 SELECT sqlc.embed(scenes), matches.hash FROM (
-    -- Return the query phash from UNNEST so callers can route results back to
-    -- the input fingerprint when distance > 0 and the stored hash differs.
-    SELECT SFP.scene_id AS id, phash::BIGINT AS hash
-    FROM UNNEST(sqlc.narg('phashes')::BIGINT[]) phash
-    JOIN fingerprints FP ON FP.hash <@ (phash, sqlc.arg('distance')::INTEGER)
-        AND FP.algorithm = 'PHASH'
-    JOIN scene_fingerprints SFP ON SFP.fingerprint_id = FP.id
-    WHERE sqlc.narg('phashes')::BIGINT[] IS NOT NULL AND array_length(sqlc.narg('phashes')::BIGINT[], 1) > 0
-    GROUP BY SFP.scene_id, phash
+    SELECT SFP.scene_id AS id, phash_matches.hash::bigint AS hash
+    FROM (SELECT unnest(sqlc.arg('fingerprint_ids')::int[]) AS id,
+                 unnest(sqlc.arg('targets')::bigint[]) AS hash) phash_matches
+    JOIN scene_fingerprints SFP ON SFP.fingerprint_id = phash_matches.id
 
     UNION
 

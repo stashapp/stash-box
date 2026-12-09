@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	db      *pgxpool.Pool
-	factory *service.Factory
+	db        *pgxpool.Pool
+	factory   *service.Factory
+	stopIndex context.CancelFunc
 )
 
 const defaultTestDB = "postgres@localhost/stash-box-test?sslmode=disable"
@@ -57,12 +58,18 @@ func initPostgres(connString string) func() {
 	factory = service.NewFactory(db, nil) // nil EmailManager is fine for tests
 
 	// Create system users (root, StashBot, etc.) just like main.go does
+	ctx, cancel := context.WithCancel(context.Background())
+	stopIndex = cancel
+	if err := factory.InitializeFingerprintIndex(ctx); err != nil {
+		panic(err)
+	}
 	factory.User().CreateSystemUsers(context.TODO())
 
 	return teardownPostgres
 }
 
 func teardownPostgres() {
+	stopIndex()
 	noDrop := os.Getenv("POSTGRES_NODROP")
 	if noDrop == "" {
 		pgDropAll(db)
