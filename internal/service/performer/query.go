@@ -51,8 +51,8 @@ func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryI
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 	query := s.buildPerformerQuery(psql, input, user.ID, true)
-	if performerStatsSortColumn(input) != "" {
-		query = query.Join(performerStatsJoin)
+	if performerSceneStatsSortColumn(input) != "" {
+		query = query.Join(performerSceneStatsJoin)
 	}
 
 	return queryhelper.ExecuteCountCustomPlan(ctx, query, s.queries.DB(), "QueryPerformersCount")
@@ -290,12 +290,10 @@ func cupSizeOrderExpression(field string) string {
 	return fmt.Sprintf(`(CASE %s WHEN 'AAA' THEN 'A' WHEN 'A' THEN 'AAA' ELSE %s END) COLLATE "C"`, normalizedField, normalizedField)
 }
 
-const performerStatsJoin = "performer_popularity_all_time stats ON stats.performer_id = performers.id"
+const performerSceneStatsJoin = "performer_scene_stats stats ON stats.performer_id = performers.id"
 
-func performerStatsSortColumn(input models.PerformerQueryInput) string {
+func performerSceneStatsSortColumn(input models.PerformerQueryInput) string {
 	switch input.Sort {
-	case models.PerformerSortEnumPopularity:
-		return "user_count"
 	case models.PerformerSortEnumDebut:
 		return "debut"
 	case models.PerformerSortEnumLastScene:
@@ -319,13 +317,18 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 		sortDir = strings.ToUpper(input.Direction.String())
 	}
 
-	if field := performerStatsSortColumn(input); field != "" {
+	if field := performerSceneStatsSortColumn(input); field != "" {
 		nulls := ""
 		if input.Sort == models.PerformerSortEnumDebut || input.Sort == models.PerformerSortEnumLastScene {
 			nulls = " NULLS LAST"
 		}
-		return query.Join(performerStatsJoin).
+		return query.Join(performerSceneStatsJoin).
 			OrderBy(fmt.Sprintf("stats.%s %s%s, stats.performer_name %s, stats.performer_id %s", field, sortDir, nulls, sortDir, sortDir))
+	}
+
+	if input.Sort == models.PerformerSortEnumPopularity {
+		return query.LeftJoin("performer_popularity_all_time popularity ON popularity.performer_id = performers.id").
+			OrderBy(fmt.Sprintf("COALESCE(popularity.user_count, 0) %s, performers.name %s, performers.id %s", sortDir, sortDir, sortDir))
 	}
 
 	if input.Sort == models.PerformerSortEnumSharedSceneCount {

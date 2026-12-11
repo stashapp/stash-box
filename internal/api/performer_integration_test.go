@@ -1470,7 +1470,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 		assert.Empty(s.t, beforeRefresh.Performers)
 	}
 
-	if !assert.NoError(s.t, dbtest.Factory().Performer().RefreshPopularityAllTime(s.ctx)) {
+	if !assert.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx)) {
 		return
 	}
 
@@ -1620,6 +1620,48 @@ func TestQueryPerformersSceneCountSort(t *testing.T) {
 	pt.testQueryPerformersSceneCountSort()
 }
 
+func TestQueryPerformersPopularityRefreshIsIndependent(t *testing.T) {
+	runner := createPerformerTestRunner(t)
+	prefix := runner.generatePerformerName() + "-popularity-"
+	popular, err := runner.createTestPerformer(&models.PerformerCreateInput{Name: prefix + "A"})
+	require.NoError(t, err)
+	uncredited, err := runner.createTestPerformer(&models.PerformerCreateInput{Name: prefix + "B"})
+	require.NoError(t, err)
+
+	title := runner.generateSceneName()
+	_, err = runner.createTestScene(&models.SceneCreateInput{
+		Title:      &title,
+		Date:       "2020-01-15",
+		Performers: []models.PerformerAppearanceInput{{PerformerID: popular.UUID()}},
+		Fingerprints: []models.FingerprintEditInput{
+			runner.generateSceneFingerprint([]uuid.UUID{userDB.admin.ID}),
+		},
+	})
+	require.NoError(t, err)
+
+	assertPopularityOrder := func(first, second string) {
+		t.Helper()
+		result, err := runner.client.queryPerformers(models.PerformerQueryInput{
+			Name:      &prefix,
+			Sort:      models.PerformerSortEnumPopularity,
+			Direction: models.SortDirectionEnumDesc,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, result.Count)
+		require.Len(t, result.Performers, 2)
+		assert.Equal(t, first, result.Performers[0].ID)
+		assert.Equal(t, second, result.Performers[1].ID)
+	}
+
+	// Both performers initially tie at zero, so descending name breaks the tie.
+	assertPopularityOrder(uncredited.ID, popular.ID)
+	performers := dbtest.Factory().Performer()
+	require.NoError(t, performers.RefreshSceneStats(runner.ctx))
+	assertPopularityOrder(uncredited.ID, popular.ID)
+	require.NoError(t, performers.RefreshPopularityAllTime(runner.ctx))
+	assertPopularityOrder(popular.ID, uncredited.ID)
+}
+
 func TestQueryPerformersStudioFilterUsesGlobalSort(t *testing.T) {
 	runner := createPerformerTestRunner(t)
 	studio, err := runner.createTestStudio(nil)
@@ -1654,7 +1696,7 @@ func TestQueryPerformersStudioFilterUsesGlobalSort(t *testing.T) {
 	createScene(studioID, "2020-01-03", localLeader.UUID())
 	createScene(otherStudio.UUID(), "2019-01-01", globalLeader.UUID(), outsidePerformer.UUID())
 	createScene(otherStudio.UUID(), "2021-01-01", globalLeader.UUID(), outsidePerformer.UUID())
-	require.NoError(t, dbtest.Factory().Performer().RefreshPopularityAllTime(runner.ctx))
+	require.NoError(t, dbtest.Factory().Performer().RefreshSceneStats(runner.ctx))
 
 	for _, tc := range []struct {
 		sort      models.PerformerSortEnum
@@ -1742,7 +1784,7 @@ func (s *performerTestRunner) testQueryPerformersSharedSceneCountSort() {
 	assert.NotEqual(s.t, -1, sharedOccasional, "Partner missing from SHARED_SCENE_COUNT results")
 	assert.Less(s.t, sharedFrequent, sharedOccasional, "Partner with more shared scenes should sort first")
 
-	if !assert.NoError(s.t, dbtest.Factory().Performer().RefreshPopularityAllTime(s.ctx)) {
+	if !assert.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx)) {
 		return
 	}
 

@@ -100,6 +100,16 @@ func (c Cron) refreshPopularityTrending() {
 	}
 }
 
+func (c Cron) refreshPerformerSceneStats() {
+	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.refreshPerformerSceneStats")
+	defer span.End()
+
+	if err := c.fac.Performer().RefreshSceneStats(ctx); err != nil {
+		tracing.RecordError(span, err)
+		logger.Errorf("Error refreshing performer scene stats: %s", err)
+	}
+}
+
 func (c Cron) refreshPopularityAllTime() {
 	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.refreshPopularityAllTime")
 	defer span.End()
@@ -185,6 +195,11 @@ func Init(fac service.Factory) {
 		panic(err.Error())
 	}
 
+	_, err = c.AddFunc("@every 30m", cronJobs.refreshPerformerSceneStats)
+	if err != nil {
+		panic(err.Error())
+	}
+
 	_, err = c.AddFunc("@daily", cronJobs.refreshPopularityAllTime)
 	if err != nil {
 		panic(err.Error())
@@ -199,12 +214,13 @@ func Init(fac service.Factory) {
 
 	interval := config.GetVoteCronInterval()
 	if interval != "" {
-		_, err := c.AddFunc("@every "+config.GetVoteCronInterval(), cronJobs.processEdits)
+		_, err = c.AddFunc("@every "+interval, cronJobs.processEdits)
 		if err != nil {
 			panic(err.Error())
 		}
 
-		c.Start()
 		logger.Debugf("Edit cronjob initialized to run every %s", interval)
 	}
+
+	c.Start()
 }

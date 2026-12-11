@@ -284,17 +284,21 @@ type PerformerPiercing struct {
 }
 
 type PerformerPopularityAllTime struct {
-	PerformerID   uuid.UUID `db:"performer_id" json:"performer_id"`
-	PerformerName string    `db:"performer_name" json:"performer_name"`
-	UserCount     int       `db:"user_count" json:"user_count"`
-	Debut         *string   `db:"debut" json:"debut"`
-	LastScene     *string   `db:"last_scene" json:"last_scene"`
-	SceneCount    int64     `db:"scene_count" json:"scene_count"`
+	PerformerID uuid.UUID `db:"performer_id" json:"performer_id"`
+	UserCount   int       `db:"user_count" json:"user_count"`
 }
 
 type PerformerRedirect struct {
 	SourceID uuid.UUID `db:"source_id" json:"source_id"`
 	TargetID uuid.UUID `db:"target_id" json:"target_id"`
+}
+
+type PerformerSceneStat struct {
+	PerformerID   uuid.UUID `db:"performer_id" json:"performer_id"`
+	PerformerName string    `db:"performer_name" json:"performer_name"`
+	Debut         *string   `db:"debut" json:"debut"`
+	LastScene     *string   `db:"last_scene" json:"last_scene"`
+	SceneCount    int64     `db:"scene_count" json:"scene_count"`
 }
 
 type PerformerSearch struct {
