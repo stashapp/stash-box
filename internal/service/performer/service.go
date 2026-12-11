@@ -39,6 +39,11 @@ func (s *Performer) RefreshPopularityAllTime(ctx context.Context) error {
 	return err
 }
 
+func (s *Performer) RefreshSceneStats(ctx context.Context) error {
+	_, err := s.queries.DB().Exec(ctx, "REFRESH MATERIALIZED VIEW CONCURRENTLY performer_scene_stats")
+	return err
+}
+
 // Queries
 
 func (s *Performer) FindByID(ctx context.Context, id uuid.UUID) (*models.Performer, error) {

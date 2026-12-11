@@ -293,6 +293,14 @@ type PerformerRedirect struct {
 	TargetID uuid.UUID `db:"target_id" json:"target_id"`
 }
 
+type PerformerSceneStat struct {
+	PerformerID   uuid.UUID `db:"performer_id" json:"performer_id"`
+	PerformerName string    `db:"performer_name" json:"performer_name"`
+	Debut         *string   `db:"debut" json:"debut"`
+	LastScene     *string   `db:"last_scene" json:"last_scene"`
+	SceneCount    int64     `db:"scene_count" json:"scene_count"`
+}
+
 type PerformerSearch struct {
 	PerformerID    uuid.UUID `db:"performer_id" json:"performer_id"`
 	Name           *string   `db:"name" json:"name"`
