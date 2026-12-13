@@ -913,7 +913,6 @@ func createImages(ctx context.Context, tx *queries.Queries, sceneID uuid.UUID, i
 }
 
 func updateImages(ctx context.Context, tx *queries.Queries, sceneID uuid.UUID, images []uuid.UUID) error {
-	// TODO Remove unused images
 	if err := tx.DeleteSceneImages(ctx, sceneID); err != nil {
 		return err
 	}

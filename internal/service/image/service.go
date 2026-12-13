@@ -522,53 +522,6 @@ func (s *Image) FindEdits(ctx context.Context, imageID uuid.UUID) ([]models.Edit
 	return converter.EditsToModels(rows), nil
 }
 
-func (s *Image) DestroyUnusedImages(ctx context.Context) error {
-
-	unused, err := s.FindUnused(ctx)
-	if err != nil {
-		return err
-	}
-
-	cacheManager := cache.GetCacheManager()
-
-	for len(unused) > 0 {
-		for _, i := range unused {
-			err = s.Destroy(ctx, i.ID)
-			if err != nil {
-				return err
-			}
-			// Clear image from cache
-			if cacheManager != nil {
-				_ = cacheManager.Delete(i.ID)
-			}
-		}
-
-		unused, err = s.FindUnused(ctx)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-
-}
-
-func (s *Image) DestroyUnusedImage(ctx context.Context, imageID uuid.UUID) error {
-	unused, err := s.IsUnused(ctx, imageID)
-	if err != nil {
-		return err
-	}
-
-	if unused {
-		err = s.Destroy(ctx, imageID)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 func (s *Image) FindUnused(ctx context.Context) ([]models.Image, error) {
 	dbImages, err := s.queries.FindUnusedImages(ctx)
 	if err != nil {

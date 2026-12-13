@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -179,6 +180,21 @@ type ImageAudit struct {
 	CreatedAt time.Time       `db:"created_at" json:"created_at"`
 }
 
+type ImageFileDeletion struct {
+	ImageID uuid.UUID `db:"image_id" json:"image_id"`
+}
+
+type ImageOrphan struct {
+	ImageID        uuid.UUID          `db:"image_id" json:"image_id"`
+	RetentionClass string             `db:"retention_class" json:"retention_class"`
+	OrphanedAt     pgtype.Timestamptz `db:"orphaned_at" json:"orphaned_at"`
+}
+
+type ImageRetentionCandidate struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	RetentionClass string    `db:"retention_class" json:"retention_class"`
+}
+
 type ImageType struct {
 	ID          int16    `db:"id" json:"id"`
 	Key         string   `db:"key" json:"key"`
@@ -231,6 +247,10 @@ type Notification struct {
 	CreatedAt time.Time        `db:"created_at" json:"created_at"`
 	ReadAt    *time.Time       `db:"read_at" json:"read_at"`
 	Data      *json.RawMessage `db:"data" json:"data"`
+}
+
+type PendingImageReference struct {
+	ID uuid.UUID `db:"id" json:"id"`
 }
 
 type Performer struct {
@@ -500,6 +520,10 @@ type TagSearch struct {
 	TagID   uuid.UUID `db:"tag_id" json:"tag_id"`
 	Name    *string   `db:"name" json:"name"`
 	Aliases []string  `db:"aliases" json:"aliases"`
+}
+
+type UnreferencedImage struct {
+	ID uuid.UUID `db:"id" json:"id"`
 }
 
 type User struct {

@@ -317,7 +317,6 @@ func createImages(ctx context.Context, tx *queries.Queries, studioID uuid.UUID, 
 }
 
 func updateImages(ctx context.Context, tx *queries.Queries, studioID uuid.UUID, images []uuid.UUID) error {
-	// TODO Remove unused images
 	if err := tx.DeleteStudioImages(ctx, studioID); err != nil {
 		return err
 	}

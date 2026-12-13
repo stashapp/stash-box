@@ -41,6 +41,9 @@ func (s *FileBackend) WriteFile(ctx context.Context, file []byte, image *models.
 }
 
 func (s *FileBackend) DestroyFile(ctx context.Context, image *models.Image) error {
+	if err := config.ValidateImageLocation(); err != nil {
+		return err
+	}
 	return os.Remove(GetImagePath(config.GetImageLocation(), image.ID.String()))
 }
 

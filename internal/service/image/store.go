@@ -14,6 +14,7 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
@@ -87,15 +88,21 @@ func (s *Image) storeFile(ctx context.Context, file []byte, p storeParams) (*mod
 		p.originalFile = nil
 	}
 	output, err := s.prepareFile(ctx, file, p.originalFile == nil && !p.originalID.Valid)
-	if err != nil || output.data == nil {
-		return output.image, err
+	if err != nil {
+		return nil, err
+	}
+	if output.data == nil {
+		if err := resetRetention(ctx, s.queries, output.image); err != nil {
+			return nil, err
+		}
+		return output.image, nil
 	}
 	if err := imagetype.ValidateImageAssignment(ctx, s.queries, output.image.ID, p.types, p.date, p.inheritedTypes); err != nil {
 		return nil, err
 	}
 
 	var original stagedFile
-	if p.originalFile != nil {
+	if p.originalFile != nil && config.GetImageRetentionOriginals() != 0 {
 		original, err = s.prepareFile(ctx, p.originalFile, false)
 		if err != nil {
 			return nil, err
@@ -132,7 +139,13 @@ func (s *Image) storeFile(ctx context.Context, file []byte, p storeParams) (*mod
 	err = s.withTxn(func(tx *queries.Queries) error {
 		var insertErr error
 		result, insertErr = p.insert(ctx, tx, output, original)
-		return insertErr
+		if insertErr != nil {
+			return insertErr
+		}
+		if result.ID != output.image.ID || result.OriginalImageID.Valid {
+			return resetRetention(ctx, tx, result)
+		}
+		return nil
 	})
 	if err == nil {
 		delete(pending, result.ID)

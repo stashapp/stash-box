@@ -423,29 +423,11 @@ func (q *Queries) FindStudioIdsByImageIds(ctx context.Context, dollar_1 []uuid.U
 }
 
 const findUnusedImages = `-- name: FindUnusedImages :many
-SELECT images.id, images.url, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id from images
-LEFT JOIN scene_images ON scene_images.image_id = images.id
-LEFT JOIN performer_images ON performer_images.image_id = images.id
-LEFT JOIN studio_images ON studio_images.image_id = images.id
-LEFT JOIN (
-    SELECT (jsonb_array_elements(data#>'{new_data,added_images}')->>0)::uuid AS image_id
-    FROM edits
-    WHERE status = 'PENDING'
-) edit_images ON edit_images.image_id = images.id
-LEFT JOIN (
-    SELECT id, (data->>'image')::uuid AS image_id
-    FROM drafts
-) drafts ON images.id = drafts.image_id
-WHERE scene_images.scene_id IS NULL
-AND performer_images.performer_id IS NULL
-AND studio_images.studio_id IS NULL
-AND edit_images.image_id IS NULL
-AND drafts.id IS NULL
-AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = images.id)
+SELECT i.id, i.url, i.width, i.height, i.checksum, i.date, i.organized, i.categorized_at, i.categorized_by, i.original_image_id FROM images i JOIN unreferenced_images u ON u.id = i.id
+WHERE NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = i.id)
 LIMIT 1000
 `
 
-// Missing added_images keys yield no rows.
 func (q *Queries) FindUnusedImages(ctx context.Context) ([]Image, error) {
 	rows, err := q.db.Query(ctx, findUnusedImages)
 	if err != nil {
@@ -540,26 +522,10 @@ func (q *Queries) InsertImageFile(ctx context.Context, arg InsertImageFileParams
 }
 
 const isImageUnused = `-- name: IsImageUnused :one
-SELECT COUNT(*) > 0 AS unused from images
-LEFT JOIN scene_images ON scene_images.image_id = images.id
-LEFT JOIN performer_images ON performer_images.image_id = images.id
-LEFT JOIN studio_images ON studio_images.image_id = images.id
-LEFT JOIN (
-    SELECT (jsonb_array_elements(data#>'{new_data,added_images}')->>0)::uuid AS image_id
-    FROM edits
-    WHERE status = 'PENDING'
-) edit_images ON edit_images.image_id = images.id
-LEFT JOIN (
-    SELECT id, (data->>'image')::uuid AS image_id
-    FROM drafts
-) drafts ON images.id = drafts.image_id
-WHERE images.id = $1
-AND scene_images.scene_id IS NULL
-AND performer_images.performer_id IS NULL
-AND studio_images.studio_id IS NULL
-AND edit_images.image_id IS NULL
-AND drafts.id IS NULL
-AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = images.id)
+SELECT EXISTS (
+    SELECT 1 FROM unreferenced_images u WHERE u.id = $1
+    AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = u.id)
+) AS unused
 `
 
 func (q *Queries) IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error) {
