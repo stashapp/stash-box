@@ -334,6 +334,11 @@ type PerformerUrl struct {
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
 }
 
+type PublishedCrop struct {
+	OriginalImageID uuid.NullUUID `db:"original_image_id" json:"original_image_id"`
+	Organized       bool          `db:"organized" json:"organized"`
+}
+
 type Scene struct {
 	ID             uuid.UUID     `db:"id" json:"id"`
 	Title          *string       `db:"title" json:"title"`

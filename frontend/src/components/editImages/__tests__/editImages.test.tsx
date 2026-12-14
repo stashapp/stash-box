@@ -314,7 +314,7 @@ describe("EditImages recropping", () => {
     await loadPreview(1000, 1000);
     await user.click(
       await screen.findByRole("button", {
-        name: "Save crop",
+        name: "Replace photo",
       }),
     );
 
@@ -355,10 +355,12 @@ describe("EditImages recropping", () => {
 
     await user.keyboard("{Escape}");
     await user.click(
-      await screen.findByRole("button", { name: "Make a cropped copy" }),
+      await screen.findByRole("button", { name: "Recrop image" }),
     );
     await loadPreview(1000, 1000);
-    await user.click(await screen.findByRole("button", { name: "Add copy" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Add as new photo" }),
+    );
 
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -390,10 +392,13 @@ describe("EditImages recropping", () => {
     expect(
       await screen.findByRole("dialog", { name: "Crop photo" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Freeform" })).toBeChecked();
-    expect(screen.getByRole("button", { name: "Save crop" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Resize se" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "No crop" })).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Replace photo" }),
+    ).toBeDisabled();
     await user.click(await screen.findByLabelText("Face"));
-    expect(screen.getByRole("button", { name: "Save crop" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Replace photo" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(document.querySelectorAll(".ImageInput")).toHaveLength(1);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -414,22 +419,20 @@ describe("EditImages recropping", () => {
     );
     if (addAsNew) {
       await user.click(
-        screen.getByRole("button", { name: "Make a cropped copy" }),
+        (await screen.findAllByRole("button", { name: "Recrop image" }))[0],
       );
-      await user.click(screen.getByRole("button", { name: "Photo 1" }));
     } else {
       await open(user);
       await user.click(
-        within(screen.getByRole("dialog", { name: "Image viewer" })).getByRole(
-          "button",
-          { name: "Crop image" },
-        ),
+        await within(
+          screen.getByRole("dialog", { name: "Image viewer" }),
+        ).findByRole("button", { name: "Crop image" }),
       );
     }
     await loadPreview(1000, 1000);
     await user.click(
       await screen.findByRole("button", {
-        name: addAsNew ? "Add copy" : "Save crop",
+        name: addAsNew ? "Add as new photo" : "Replace photo",
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -464,7 +467,9 @@ describe("EditImages recropping", () => {
       await screen.findByRole("button", { name: "Recrop image" }),
     );
     await loadPreview(1000, 1000);
-    await user.click(await screen.findByRole("button", { name: "Save crop" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Replace photo" }),
+    );
     expect(
       await screen.findByText(/Its labels and date were kept/),
     ).toHaveAttribute("role", "status");
@@ -476,13 +481,15 @@ describe("EditImages recropping", () => {
       mocks: vocabularyMocks,
     });
     expect(screen.queryByLabelText("Upload photo")).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Make a cropped copy" }),
-    ).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Recrop image" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Recrop image" }),
+    );
     expect(
       await screen.findByRole("dialog", { name: "Crop photo" }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add as new photo" }),
+    ).toBeNull();
   });
 
   describe("of an organized image", () => {
@@ -492,51 +499,29 @@ describe("EditImages recropping", () => {
       organized: true,
     };
 
-    it("re-crops only as a new image, keeping the organized one", async () => {
+    it("hides all crop actions even when there is room for a copy", async () => {
       const { user } = renderForm(
         <Harness images={[organized]} original={[organized]} />,
-        { mocks: [...vocabularyMocks, recropMock(null)] },
+        { mocks: vocabularyMocks },
       );
-
-      await open(user);
-      await user.click(
-        await within(
-          screen.getByRole("dialog", { name: "Image viewer" }),
-        ).findByRole("button", {
-          name: "Create cropped copy",
-        }),
-      );
-      await loadPreview(1000, 1000);
-
-      expect(
-        screen.queryByRole("button", {
-          name: "Save crop",
-        }),
-      ).not.toBeInTheDocument();
-      await user.click(
-        await screen.findByRole("button", {
-          name: "Add copy",
-        }),
-      );
-
-      await waitFor(() =>
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-      );
-      expect(document.querySelectorAll(".ImageInput")).toHaveLength(2);
-    });
-
-    it("offers no re-crop when there is no room for another image", async () => {
-      const { user } = renderForm(
-        <Harness images={[organized]} original={[organized]} maxImages={1} />,
-        { mocks: [...vocabularyMocks] },
-      );
-
+      expect(screen.queryByRole("button", { name: /crop/i })).toBeNull();
       await open(user);
       await screen.findByRole("button", { name: /guides/i });
+      expect(screen.queryByRole("button", { name: /crop/i })).toBeNull();
+    });
 
+    it("only offers cropping on unlocked thumbnails", async () => {
+      renderForm(
+        <Harness images={[organized, image("b", []), image("c", [])]} />,
+        { mocks: vocabularyMocks },
+      );
       expect(
-        screen.queryByRole("button", { name: "Create cropped copy" }),
-      ).toBeNull();
+        await screen.findAllByRole("button", { name: "Recrop image" }),
+      ).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
+      expect(screen.getByTitle("Organized").closest(".ImageInput")).toBe(
+        document.querySelector(".ImageInput"),
+      );
     });
   });
 });

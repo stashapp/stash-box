@@ -82,10 +82,15 @@ const setup = (extra: Partial<ComponentProps<typeof CropFrame>> = {}) => {
 
 describe("CropFrame rotation", () => {
   it("presents the turned image's bounding box as the stage", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 400, 400),
+    );
     const { container } = setup({ value: { ...FULL_FRAME, angle: 90 } });
+    vi.restoreAllMocks();
 
     const stage = container.querySelector(".CropFrame-stage") as HTMLElement;
-    const [width, height] = stage.style.aspectRatio.split("/").map(Number);
+    const width = Number.parseFloat(stage.style.width);
+    const height = Number.parseFloat(stage.style.height);
     expect(width / height).toBeCloseTo(300 / 200);
   });
 });
@@ -113,7 +118,7 @@ describe("CropFrame rotate handles", () => {
 
 describe("CropFrame corner resize", () => {
   it("coalesces moves and flushes the latest position on release", () => {
-    const { onChange } = setup({ aspectRatio: undefined });
+    const { onChange } = setup();
     const handle = screen.getByRole("button", { name: "Resize se" });
     const point = { pointerId: 1, clientY: 600 };
     fireEvent.pointerDown(handle, { ...point, clientX: 400 });
@@ -122,7 +127,11 @@ describe("CropFrame corner resize", () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.pointerUp(handle, { ...point, clientX: 200 });
     expect(onChange).toHaveBeenCalledOnce();
-    expect(onChange).toHaveBeenCalledWith({ ...FULL_FRAME, width: 0.5 });
+    expect(onChange).toHaveBeenCalledWith({
+      ...FULL_FRAME,
+      width: 0.5,
+      height: 0.5,
+    });
   });
 
   const start: CropRect = { x: 0.2, y: 0.2, width: 0.4, height: 0.4, angle: 0 };
@@ -163,17 +172,8 @@ describe("CropFrame corner resize", () => {
 });
 
 describe("CropFrame zoom", () => {
-  it("scales the default-mode stage and uncaps its height", () => {
-    const { container } = setup({ zoom: 2 });
-
-    const stage = container.querySelector(".CropFrame-stage") as HTMLElement;
-    expect(stage.style.width).toBe("200%");
-    expect(stage.style.maxHeight).toBe("none");
-    expect(container.querySelector(".CropFrame-scroll")).not.toBeNull();
-  });
-
-  it("scales the fill-mode canvas while the frame area keeps its size", () => {
-    const { container } = setup({ fill: true, zoom: 2.5 });
+  it("scales the canvas while the frame area keeps its size", () => {
+    const { container } = setup({ zoom: 2.5 });
 
     const canvas = container.querySelector(".CropFrame-canvas") as HTMLElement;
     expect(canvas.style.width).toBe("250%");
@@ -184,7 +184,9 @@ describe("CropFrame zoom", () => {
     const onZoomChange = vi.fn();
     const { container } = setup({ zoom: 1, onZoomChange });
 
-    const view = container.querySelector(".CropFrame-scroll") as HTMLElement;
+    const view = container.querySelector(
+      ".CropFrame-frame-area",
+    ) as HTMLElement;
     fireEvent.wheel(view, { deltaY: -1 });
     expect(onZoomChange).not.toHaveBeenCalled();
 
@@ -202,7 +204,9 @@ describe("CropFrame panning", () => {
       onZoomChange: vi.fn(),
     });
 
-    const view = container.querySelector(".CropFrame-scroll") as HTMLElement;
+    const view = container.querySelector(
+      ".CropFrame-frame-area",
+    ) as HTMLElement;
     Object.defineProperties(view, {
       clientWidth: { value: 400, configurable: true },
       clientHeight: { value: 600, configurable: true },
@@ -289,16 +293,19 @@ describe("CropFrame panning", () => {
   });
 });
 
-describe("CropFrame without a template", () => {
-  it("resizes one axis independently with the keyboard", () => {
-    const { onChange } = setup({ aspectRatio: undefined });
+describe("CropFrame keyboard resizing", () => {
+  it.each([
+    "ArrowLeft",
+    "ArrowUp",
+  ])("keeps template proportions with %s", (key) => {
+    const { onChange } = setup();
     fireEvent.keyDown(screen.getByRole("button", { name: "Resize se" }), {
-      key: "ArrowLeft",
+      key,
     });
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
         width: FULL_FRAME.width - 0.005,
-        height: FULL_FRAME.height,
+        height: FULL_FRAME.height - 0.005,
       }),
     );
   });

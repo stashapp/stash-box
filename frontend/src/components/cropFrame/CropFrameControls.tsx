@@ -29,7 +29,7 @@ interface CropFrameControlsProps {
   onToggleExpand: () => void;
   value: CropRect;
   onChange: (rect: CropRect) => void;
-  aspectRatio?: number;
+  aspectRatio: number;
   naturalWidth: number;
   naturalHeight: number;
   /** The chosen template's file, offered for download */

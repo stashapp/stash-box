@@ -490,7 +490,7 @@ test("moderator narrows the feed to one user and reverts a bad relabeling", asyn
 
 test("uploads the whole photo, edits its crop, and makes an independent copy", async ({ editPage }) => {
   const admin = await adminApi();
-  const performer = await createPerformer(admin, { name: uniq("FreeCrop") });
+  const performer = await createPerformer(admin, { name: uniq("TemplateCrop") });
   await admin.dispose();
 
   await editPage.goto(`/performers/${performer.id}/edit`);
@@ -504,32 +504,49 @@ test("uploads the whole photo, edits its crop, and makes an independent copy", a
 
   await tiles.first().getByRole("button", { name: "Recrop image" }).click();
   const edit = editPage.getByRole("dialog", { name: "Crop photo" });
-  await expect(edit.getByRole("radio", { name: "Freeform" })).toBeChecked();
-  await edit.getByRole("button", { name: "Resize se" }).press("Shift+ArrowLeft");
-  await edit.getByRole("button", { name: "Save crop" }).click();
+  await expect(edit.getByRole("radio", { name: "No crop" })).toBeChecked();
+  await expect(edit.getByRole("button", { name: "Replace photo" })).toBeDisabled();
+  await expect(edit.locator(".CropFrame")).toHaveCount(0);
+  await chooseLabel(editPage, "Face");
+  const viewport = editPage.viewportSize()!;
+  for (const size of [{ width: 1280, height: 640 }, { width: 390, height: 844 }, viewport]) {
+    await editPage.setViewportSize(size);
+    await expect.poll(() => edit.locator(".modal-body").evaluate((body) => {
+      const photo = body.querySelector(".CropFrame-stage")!.getBoundingClientRect();
+      return {
+        overflow: body.scrollHeight - body.clientHeight,
+        horizontal: body.scrollWidth - body.clientWidth,
+        visible: photo.height > 100,
+        square: Math.abs(photo.width - photo.height) < 1,
+      };
+    })).toEqual({ overflow: 0, horizontal: 0, visible: true, square: true });
+  }
+  await edit.getByRole("button", { name: "Replace photo" }).click();
   await expect(edit).toHaveCount(0);
   await expect(tiles).toHaveCount(1);
-  await expect(tiles.first()).toContainText(`${Math.round(SQUARE_PNG_SIZE * 0.95)} x ${SQUARE_PNG_SIZE}`);
+  await expect(tiles.first()).toContainText(`${Math.round(SQUARE_PNG_SIZE * 2 / 3)} x ${SQUARE_PNG_SIZE}`);
   const editedSrc = await tiles.first().locator(".Image-image").getAttribute("src");
 
-  await editPage.getByRole("button", { name: "Make a cropped copy" }).click();
-  const copy = editPage.getByRole("dialog", { name: "Create cropped copy" });
-  await copy.getByRole("button", { name: "Resize se" }).press("Shift+ArrowUp");
-  await copy.getByRole("button", { name: "Add copy" }).click();
+  await tiles.first().getByRole("button", { name: "Recrop image" }).click();
+  await edit.getByRole("button", { name: "Resize se" }).press("Shift+ArrowLeft");
+  const copySize = await edit.locator(".CropFrame-size").innerText();
+  expect(copySize).toMatch(/^555 × /);
+  await edit.getByRole("button", { name: "Add as new photo" }).click();
   await expect(tiles).toHaveCount(2);
   await expect(tiles.first().locator(".Image-image")).toHaveAttribute("src", editedSrc!);
-  await expect(tiles.nth(1)).toContainText(`${SQUARE_PNG_SIZE} x ${Math.round(SQUARE_PNG_SIZE * 0.95)}`);
+  await expect(tiles.nth(1)).toContainText(copySize.replace(" × ", " x ").replace(" px", ""));
 
-  await editPage.getByRole("button", { name: "Make a cropped copy" }).click();
-  await editPage.getByRole("button", { name: "Photo 2" }).click();
-  await expect(copy).toBeVisible();
-  await expect(copy.getByRole("button", { name: "Add copy" })).toBeDisabled();
-  await copy.getByRole("button", { name: "Resize nw" }).dragTo(
-    copy.getByRole("button", { name: "Crop frame, arrow keys to move" }),
+  await tiles.nth(1).getByRole("button", { name: "Recrop image" }).click();
+  await expect(edit).toBeVisible();
+  await edit.getByText("No crop", { exact: true }).click();
+  await expect(edit.getByRole("button", { name: "Add as new photo" })).toBeDisabled();
+  await chooseLabel(editPage, "Face");
+  await edit.getByRole("button", { name: "Resize nw" }).dragTo(
+    edit.getByRole("button", { name: "Crop frame, arrow keys to move" }),
     { targetPosition: { x: 40, y: 30 } },
   );
-  await expect(copy.getByRole("button", { name: "Add copy" })).toBeEnabled();
-  await copy.getByRole("button", { name: "Cancel" }).click();
+  await expect(edit.getByRole("button", { name: "Add as new photo" })).toBeEnabled();
+  await edit.getByRole("button", { name: "Cancel" }).click();
   await expect(tiles).toHaveCount(2);
 });
 
@@ -578,7 +595,6 @@ test.describe("performer image crop via UI", () => {
       editPage.getByRole("button", { name: "Add photo" }),
     ).toBeVisible();
 
-    // Bring the handle into the scrollable modal's viewport before dragging it.
     await handle.hover();
     const box = await handle.boundingBox();
     if (!box) throw new Error("the resize handle has no box to drag");
@@ -634,7 +650,7 @@ test.describe("performer image crop via UI", () => {
     expect(stored.height / stored.width).toBeCloseTo(1.5, 1);
   });
 
-  test("a moderator checks the guides, organizes the image, and saves another crop alongside it", async ({
+  test("organizing an image disables recropping and cropped copies", async ({
     moderatePage,
   }) => {
     // From either place a moderator signs images off: the review feed's image page...
@@ -676,21 +692,19 @@ test.describe("performer image crop via UI", () => {
     await moderatePage.goto(`/performers/${performer.id}/edit`);
     await moderatePage.waitForLoadState("networkidle");
     await moderatePage.getByRole("tab", { name: "Images" }).click();
+    await expect(moderatePage.locator(".ImageInput")).toHaveCount(1);
+    const checkmark = moderatePage.locator(".ImageInput-thumbnail").getByTitle("Organized");
+    await expect(checkmark).toBeVisible();
+    await expect(moderatePage.getByRole("button", { name: /crop/i })).toHaveCount(0);
     await moderatePage.locator(".ImageInput-image").first().click();
-    await moderatePage
-      .getByRole("dialog")
-      .getByRole("button", { name: "Create cropped copy" })
-      .click();
-    await expect(
-      moderatePage.getByText("This photo is organized. Your crop will be saved as a copy."),
-    ).toBeVisible();
-    await expect(
-      moderatePage.getByRole("button", { name: "Save crop" }),
-    ).toHaveCount(0);
-    await moderatePage
-      .getByRole("button", { name: "Add copy" })
-      .click();
-    await expect(moderatePage.getByRole("dialog")).toHaveCount(0);
-    await expect(moderatePage.locator(".ImageInput")).toHaveCount(2);
+    const viewer = moderatePage.getByRole("dialog", { name: "Image viewer" });
+    await expect(viewer).toBeVisible();
+    await expect(viewer.getByRole("button", { name: /crop/i })).toHaveCount(0);
+    await openImageCategorization(moderatePage);
+    await mark.click();
+    await expect(mark).not.toBeChecked();
+    await expect(checkmark).toHaveCount(0);
+    await mark.click();
+    await expect(checkmark).toBeVisible();
   });
 });

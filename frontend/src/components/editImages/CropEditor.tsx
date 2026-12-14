@@ -7,12 +7,12 @@ import CropFrame, {
   MAX_ZOOM,
 } from "src/components/cropFrame";
 import { cropTemplateHref } from "src/utils";
-import type { ImageTypeGroup } from "./types";
+import type { CropType } from "./types";
 
 interface Props {
   src: string;
   size: { width: number; height: number };
-  selected?: ImageTypeGroup["types"][number];
+  selected: CropType;
   types: readonly string[];
   value: CropRect;
   onChange: (rect: CropRect) => void;
@@ -30,13 +30,13 @@ export default function CropEditor({
   expanded,
   onToggleExpand,
 }: Props) {
-  const template = selected?.crop_template;
+  const template = selected.crop_template;
   const [zoom, setZoom] = useState(1);
   const [maxZoom, setMaxZoom] = useState(MAX_ZOOM);
   const frame = {
     naturalWidth: size.width,
     naturalHeight: size.height,
-    aspectRatio: template?.aspect_ratio,
+    aspectRatio: template.aspect_ratio,
     value,
     onChange,
     zoom,
@@ -47,8 +47,7 @@ export default function CropEditor({
       <CropFrame
         {...frame}
         src={src}
-        guides={template?.guides}
-        fill={expanded}
+        guides={template.guides}
         onZoomCeilingChange={setMaxZoom}
       />
       <CropFrameControls
@@ -61,9 +60,7 @@ export default function CropEditor({
           size,
           types,
         )}
-        templateDownloadHref={
-          template && selected ? cropTemplateHref(selected.key) : undefined
-        }
+        templateDownloadHref={cropTemplateHref(selected.key)}
       />
     </div>
   );

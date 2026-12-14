@@ -67,8 +67,8 @@ describe("CropFrameControls size readout", () => {
     expect(screen.getByText("≈ 249 × 330 px")).toBeInTheDocument();
   });
 
-  it("is there without a template", () => {
-    renderControls({ aspectRatio: undefined });
+  it("shows the full size for a matching template", () => {
+    renderControls({});
     expect(screen.getByText("200 × 300 px")).toBeInTheDocument();
   });
 

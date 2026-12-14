@@ -2,14 +2,19 @@ import type { CroppableImageFragment, ImageTypeGroupsQuery } from "src/graphql";
 
 export type ImageTypeGroup = ImageTypeGroupsQuery["imageTypeGroups"][number];
 
+type ImageType = ImageTypeGroup["types"][number];
+export type CropType = ImageType & {
+  crop_template: NonNullable<ImageType["crop_template"]>;
+};
+
 export const claimedCropType = (
-  groups: readonly ImageTypeGroup[],
+  group: ImageTypeGroup | undefined,
   types: readonly string[],
 ) =>
-  groups
-    .flatMap((group) => group.types)
-    .find((t) => t.crop_template && types.includes(t.key));
+  group?.types.find(
+    (t): t is CropType => !!t.crop_template && types.includes(t.key),
+  );
 
 export type ImageSource =
   | { kind: "upload"; file: File; image?: never }
-  | { kind: "crop" | "copy"; file?: never; image: CroppableImageFragment };
+  | { kind: "crop"; file?: never; image: CroppableImageFragment };

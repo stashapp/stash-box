@@ -48,10 +48,6 @@ describe("rotatedSize", () => {
 });
 
 describe("largestCenteredRect", () => {
-  it("keeps the whole image when nothing is locked", () => {
-    expect(largestCenteredRect(undefined, PORTRAIT)).toEqual(FULL_FRAME);
-  });
-
   it("fills an image that already has the wanted shape", () => {
     const rect = largestCenteredRect(PORTRAIT, PORTRAIT);
     expect(rect.width).toBeCloseTo(1);
@@ -118,7 +114,7 @@ describe("resizeRect", () => {
       handle: "se",
       dx: -0.1,
       dy: -0.1,
-      targetAspect: undefined,
+      targetAspect: 1,
       imageAspect: 1,
     });
     expect(resized.x).toBeCloseTo(0.2);
@@ -132,7 +128,7 @@ describe("resizeRect", () => {
       handle: "nw",
       dx: -0.1,
       dy: -0.1,
-      targetAspect: undefined,
+      targetAspect: 1,
       imageAspect: 1,
     });
     expect(resized.x + resized.width).toBeCloseTo(0.8);
@@ -161,7 +157,7 @@ describe("resizeRect", () => {
     }
   });
 
-  it("stays inside the image when unlocked too", () => {
+  it("stays inside the image for extreme drags", () => {
     for (const handle of ["nw", "ne", "sw", "se"] as const) {
       for (const dx of [-2, -0.3, 0.3, 2]) {
         for (const dy of [-2, -0.3, 0.3, 2]) {
@@ -172,7 +168,7 @@ describe("resizeRect", () => {
                 handle: handle,
                 dx: dx,
                 dy: dy,
-                targetAspect: undefined,
+                targetAspect: 1,
                 imageAspect: 1,
               }),
             ),
@@ -194,7 +190,7 @@ describe("resizeRect with a pinned line", () => {
       handle: "se",
       dx: 0.2,
       dy: 0.2,
-      targetAspect: undefined,
+      targetAspect: 1,
       imageAspect: 1,
       pin: { axis: "y", position: 0.5 },
     });
@@ -208,14 +204,14 @@ describe("resizeRect with a pinned line", () => {
       handle: "se",
       dx: 1,
       dy: 1,
-      targetAspect: undefined,
+      targetAspect: 1,
       imageAspect: 1,
       pin: { axis: "y", position: 0.25 },
     });
     expect(lineOf(resized, 0.25)).toBeCloseTo(lineOf(start, 0.25));
     expect(resized.y).toBeGreaterThanOrEqual(0);
     expect(resized.y + resized.height).toBeLessThanOrEqual(1 + 1e-9);
-    expect(resized.height).toBeCloseTo(0.65 / 0.75);
+    expect(resized.height).toBeCloseTo(0.8);
   });
 
   it("keeps the shape lock while pinned", () => {
@@ -256,7 +252,7 @@ describe("refitRect", () => {
       height: 0.4,
       angle: 0,
     };
-    const refitted = refitRect(rect, undefined, 1);
+    const refitted = refitRect(rect, 1, 1);
 
     expect(refitted.x + refitted.width / 2).toBeCloseTo(
       rect.x + rect.width / 2,
@@ -267,13 +263,13 @@ describe("refitRect", () => {
   });
 
   it("carries the angle through", () => {
-    expect(refitRect({ ...FULL_FRAME, angle: 7 }, undefined, 1).angle).toBe(7);
+    expect(refitRect({ ...FULL_FRAME, angle: 7 }, 1, 1).angle).toBe(7);
   });
 
   it("pulls an oversized frame back inside", () => {
     const refitted = refitRect(
       { x: 0.9, y: 0.9, width: 0.5, height: 0.5, angle: 0 },
-      undefined,
+      1,
       1,
     );
     expect(isInside(refitted)).toBe(true);

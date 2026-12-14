@@ -55,12 +55,11 @@ interface CropFrameProps {
   src: string;
   naturalWidth: number;
   naturalHeight: number;
-  /** Width over height to lock the frame to, or undefined to drag freely */
-  aspectRatio?: number;
+  /** Width over height to lock the frame to */
+  aspectRatio: number;
   guides?: CropGuide[];
   value: CropRect;
   onChange: (rect: CropRect) => void;
-  fill?: boolean;
   zoom?: number;
   onZoomChange?: (zoom: number) => void;
   onZoomCeilingChange?: (ceiling: number) => void;
@@ -74,7 +73,6 @@ const CropFrame: FC<CropFrameProps> = ({
   guides = EMPTY_GUIDES,
   value,
   onChange,
-  fill = false,
   zoom = 1,
   onZoomChange,
   onZoomCeilingChange,
@@ -206,11 +204,10 @@ const CropFrame: FC<CropFrameProps> = ({
     height: `${value.height * 100}%`,
   };
 
-  // Fill mode fits the rotated image to the measured frame area, as FittedOverlay does; unmeasured draws at
-  // the image's own aspect
-  const fitted = fill
-    ? largestCenteredRect(imageAspect, frameAreaAspect ?? imageAspect)
-    : undefined;
+  const fitted = largestCenteredRect(
+    imageAspect,
+    frameAreaAspect ?? imageAspect,
+  );
 
   const stageContent = (
     <>
@@ -277,46 +274,28 @@ const CropFrame: FC<CropFrameProps> = ({
   );
 
   return (
-    <div className={cx(CLASSNAME, { [`${CLASSNAME}-fill`]: fill })}>
+    <div className={CLASSNAME}>
       <div
-        className={cx(
-          fill ? `${CLASSNAME}-frame-area` : `${CLASSNAME}-scroll`,
-          {
-            [`${CLASSNAME}-pannable`]: zoom > 1,
-            [`${CLASSNAME}-panning`]: gesture === "pan",
-          },
-        )}
+        className={cx(`${CLASSNAME}-frame-area`, {
+          [`${CLASSNAME}-pannable`]: zoom > 1,
+          [`${CLASSNAME}-panning`]: gesture === "pan",
+        })}
         ref={setViewport}
         {...handlers}
       >
         <div
-          className={fill ? `${CLASSNAME}-canvas` : undefined}
-          style={
-            fill
-              ? { width: `${zoom * 100}%`, height: `${zoom * 100}%` }
-              : undefined
-          }
+          className={`${CLASSNAME}-canvas`}
+          style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
         >
           <div
             className={`${CLASSNAME}-stage`}
             ref={stage}
-            style={
-              fitted
-                ? {
-                    left: `${fitted.x * 100}%`,
-                    top: `${fitted.y * 100}%`,
-                    width: `${fitted.width * 100}%`,
-                    height: `${fitted.height * 100}%`,
-                    visibility:
-                      frameAreaAspect === undefined ? "hidden" : undefined,
-                  }
-                : {
-                    aspectRatio: `${rotated.width} / ${rotated.height}`,
-                    width: `${zoom * 100}%`,
-                    maxWidth: `calc(var(--stage-max-height) * ${rotated.width / rotated.height} * ${zoom})`,
-                    maxHeight: zoom > 1 ? "none" : undefined,
-                  }
-            }
+            style={{
+              left: `${fitted.x * 100}%`,
+              top: `${fitted.y * 100}%`,
+              width: `${fitted.width * 100}%`,
+              height: `${fitted.height * 100}%`,
+            }}
           >
             {stageContent}
           </div>

@@ -70,7 +70,7 @@ export const widthForHeight = (
 
 /** The largest frame of targetAspect that fits, centred */
 export const largestCenteredRect = (
-  targetAspect: number | undefined,
+  targetAspect: number,
   imageAspect: number,
   angle = 0,
 ): CropRect => refitRect({ ...FULL_FRAME, angle }, targetAspect, imageAspect);
@@ -164,8 +164,8 @@ export interface Resize {
   // How far the pointer has moved since the press, in fractions of the image
   dx: number;
   dy: number;
-  // Width over height to lock to, or undefined to drag freely
-  targetAspect?: number;
+  // Width over height to lock to
+  targetAspect: number;
   // The image's own proportions, which every locked calculation needs
   imageAspect: number;
   // Kept on the same spot of the image while the frame scales (Shift-resize)
@@ -198,27 +198,23 @@ export const resizeRect = ({
     MIN_SIZE,
     1,
   );
-  let width = askedWidth;
-  let height = askedHeight;
-
-  if (targetAspect === undefined) {
-    width = clamp(width, MIN_SIZE, Math.min(1, axisX.room));
-    height = clamp(height, MIN_SIZE, Math.min(1, axisY.room));
-  } else {
-    const room = Math.min(
-      1,
-      axisX.room,
-      widthForHeight(Math.min(1, axisY.room), targetAspect, imageAspect),
-    );
-    // Locked, the floor is whichever axis hits MIN_SIZE first
-    const smallest = Math.max(
-      MIN_SIZE,
-      widthForHeight(MIN_SIZE, targetAspect, imageAspect),
-    );
-    // Room outranks that floor: a frame outside the image is rejected by the server
-    width = clamp(width, Math.min(smallest, room), room);
-    height = heightForWidth(width, targetAspect, imageAspect);
-  }
+  const room = Math.min(
+    1,
+    axisX.room,
+    widthForHeight(Math.min(1, axisY.room), targetAspect, imageAspect),
+  );
+  // Locked, the floor is whichever axis hits MIN_SIZE first
+  const smallest = Math.max(
+    MIN_SIZE,
+    widthForHeight(MIN_SIZE, targetAspect, imageAspect),
+  );
+  // Room outranks that floor: a frame outside the image is rejected by the server
+  const requested =
+    !pin && dx === 0 && dy !== 0
+      ? widthForHeight(askedHeight, targetAspect, imageAspect)
+      : askedWidth;
+  let width = clamp(requested, Math.min(smallest, room), room);
+  let height = heightForWidth(width, targetAspect, imageAspect);
 
   let x = axisX.place(width);
   let y = axisY.place(height);
@@ -235,24 +231,20 @@ export const resizeRect = ({
     );
     if (vertical) {
       height = Math.min(askedHeight, room);
-      if (targetAspect !== undefined) {
-        width = Math.min(
-          widthForHeight(height, targetAspect, imageAspect),
-          axisX.room,
-        );
-        height = heightForWidth(width, targetAspect, imageAspect);
-      }
+      width = Math.min(
+        widthForHeight(height, targetAspect, imageAspect),
+        axisX.room,
+      );
+      height = heightForWidth(width, targetAspect, imageAspect);
       x = axisX.place(width);
       y = line - height * pin.position;
     } else {
       width = Math.min(askedWidth, room);
-      if (targetAspect !== undefined) {
-        height = Math.min(
-          heightForWidth(width, targetAspect, imageAspect),
-          axisY.room,
-        );
-        width = widthForHeight(height, targetAspect, imageAspect);
-      }
+      height = Math.min(
+        heightForWidth(width, targetAspect, imageAspect),
+        axisY.room,
+      );
+      width = widthForHeight(height, targetAspect, imageAspect);
       y = axisY.place(height);
       x = line - width * pin.position;
     }
@@ -273,21 +265,17 @@ export const resizeRect = ({
 /** Refit a frame after the image's shape changed, keeping its centre where the subject is */
 export const refitRect = (
   rect: CropRect,
-  targetAspect: number | undefined,
+  targetAspect: number,
   imageAspect: number,
 ): CropRect => {
   const centreX = rect.x + rect.width / 2;
   const centreY = rect.y + rect.height / 2;
 
   let width = clamp(rect.width, MIN_SIZE, 1);
-  let height = clamp(rect.height, MIN_SIZE, 1);
-
-  if (targetAspect !== undefined) {
-    height = heightForWidth(width, targetAspect, imageAspect);
-    if (height > 1) {
-      height = 1;
-      width = widthForHeight(height, targetAspect, imageAspect);
-    }
+  let height = heightForWidth(width, targetAspect, imageAspect);
+  if (height > 1) {
+    height = 1;
+    width = widthForHeight(height, targetAspect, imageAspect);
   }
 
   return {

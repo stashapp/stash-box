@@ -98,7 +98,7 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `image_max_size` | (none) | Max size of image, if no size is specified. Omit to return full size. |
 | `image_retention_historical` | `-1` | Days to keep previously published images after removal. The default preserves them indefinitely. |
 | `image_retention_orphans` | `30` | Days to keep unpublished, unused images after the daily job first detects them. Use `-1` to keep indefinitely. A minimum of one day applies even at `0` to allow uploads awaiting submission. |
-| `image_retention_originals` | `30` | Days to keep unpublished sources of existing crops. Use `-1` to keep indefinitely or `0` to skip storing uncropped uploads and expire eligible sources at the next daily check. |
+| `image_retention_originals` | `30` | Days to keep a source after all its published crops are locked. Use `-1` to keep indefinitely or `0` to save only the crop on cropped uploads and expire eligible sources at the next daily check. |
 | `image_resizing.enabled` | false | Whether to resize images shown in the frontend. |
 | `image_resizing.cache_path` | (none) | Folder in which resized images will be saved for later requests. Recommended when resizing is enabled. |
 | `image_resizing.min_size` | (none) | Only resize images above a certain size |
@@ -130,7 +130,7 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 
 The daily cleanup job protects images attached to performers, scenes or studios. Drafts and pending edits protect both the images they reference and their crop originals. Once those protections end, an image added or removed by any applied edit follows the historical policy, even if a crop still uses it. Rejected, cancelled and failed edits do not establish publication. Direct gallery changes without an applied edit leave no publication record once detached.
 
-Retention starts at the first daily check after those references disappear. Recropping resets the original's timer. When an original expires, existing crops keep their own files and future crops use those files. If the last crop disappears first, an unpublished source follows the general orphan policy with a fresh grace period.
+The daily job keeps a source while any gallery crop using it is unlocked. The countdown starts at the first daily check after the last crop is locked and any pending submissions have cleared. Unlocking or recropping resets the timer. When an original expires, existing crops keep their own files and future crops use those files. If no crop remains in a gallery, an unpublished source follows the general orphan policy with a fresh grace period.
 
 ## SSL (HTTPS)
 

@@ -98,6 +98,7 @@ const setup = async (
       allowCrop
       onClose={onClose}
       onSaved={onRecropped}
+      onCopy={onRecropped}
       {...props}
     />,
     { mocks },
@@ -151,7 +152,9 @@ describe("ImageEditorModal with a saved image", () => {
     );
     expect(src).toMatch(/\/images\/original\?size=full$/);
     expect(screen.getByText("300 × 200 px")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save crop" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Replace photo" }),
+    ).toBeDisabled();
   });
 
   it("expands the same canvas and preserves the frame on Escape", async () => {
@@ -169,12 +172,14 @@ describe("ImageEditorModal with a saved image", () => {
   it("disables saving while the frame is the full picture", async () => {
     await setup(groupsWithTemplate(800 / 1200));
     expect(screen.getByText(/drag a corner to crop/i)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save crop" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Replace photo" }),
+    ).toBeDisabled();
   });
 
   it("starts from the template the image is already labelled with", async () => {
     await setup(groupsWithTemplate(1));
-    expect(screen.getByRole("button", { name: "Save crop" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Replace photo" })).toBeEnabled();
   });
 
   it("keeps the submitted draft in place while the server saves it", async () => {
@@ -182,7 +187,7 @@ describe("ImageEditorModal with a saved image", () => {
     const { user, onClose } = await setup(groupsWithTemplate(1), {}, [
       { ...mock, delay: Infinity },
     ]);
-    await user.click(screen.getByRole("button", { name: "Save crop" }));
+    await user.click(screen.getByRole("button", { name: "Replace photo" }));
     expect(screen.getByLabelText("Image date")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Resize se" })).toBeDisabled();
@@ -213,7 +218,7 @@ describe("ImageEditorModal with a saved image", () => {
       [mock],
     );
 
-    await user.click(screen.getByRole("button", { name: "Save crop" }));
+    await user.click(screen.getByRole("button", { name: "Replace photo" }));
 
     await saved(onRecropped, mock);
   });
@@ -223,11 +228,13 @@ describe("ImageEditorModal with a saved image", () => {
       const mock = recropMock(largestCenteredRect(1, 800 / 1200));
       const { user, onRecropped } = await setup(
         groupsWithTemplate(1),
-        { source: { kind: "copy", image: image([ImageTypeEnum.CROP_FACE]) } },
+        { source: { kind: "crop", image: image([ImageTypeEnum.CROP_FACE]) } },
         [mock],
       );
 
-      await user.click(screen.getByRole("button", { name: "Add copy" }));
+      await user.click(
+        screen.getByRole("button", { name: "Add as new photo" }),
+      );
 
       await saved(onRecropped, mock);
     });
@@ -266,7 +273,7 @@ describe("ImageEditorModal with a saved image", () => {
         groups,
         {
           source: {
-            kind: "copy",
+            kind: "crop",
             image: image([
               ImageTypeEnum.CROP_TORSO,
               ImageTypeEnum.DRESS_TOPLESS,
@@ -279,7 +286,9 @@ describe("ImageEditorModal with a saved image", () => {
       expect(screen.getByRole("radio", { name: "Face" })).toBeDisabled();
       await user.click(screen.getByRole("radio", { name: "None" }));
       await user.click(screen.getByRole("radio", { name: "Face" }));
-      await user.click(screen.getByRole("button", { name: "Add copy" }));
+      await user.click(
+        screen.getByRole("button", { name: "Add as new photo" }),
+      );
 
       await saved(onRecropped, mock);
     });
@@ -300,45 +309,29 @@ describe("ImageEditorModal with a saved image", () => {
       ]);
       const { user, onRecropped } = await setup(
         groups,
-        { source: { kind: "copy", image: image([ImageTypeEnum.CROP_FACE]) } },
+        { source: { kind: "crop", image: image([ImageTypeEnum.CROP_FACE]) } },
         [mock],
       );
 
       expect(screen.getByRole("radio", { name: "Face" })).toBeChecked();
       await user.click(screen.getByRole("radio", { name: "Torso" }));
-      await user.click(screen.getByRole("button", { name: "Add copy" }));
+      await user.click(
+        screen.getByRole("button", { name: "Add as new photo" }),
+      );
 
       await saved(onRecropped, mock);
     });
 
-    // An organized source's framing is vouched for, so a re-crop can only be added alongside
-    it("offers no choice for an organized source: the crop is always added as new", async () => {
-      const mock = recropMock(largestCenteredRect(1, 800 / 1200));
-      const { user, onRecropped } = await setup(
-        groupsWithTemplate(1),
-        {
-          source: {
-            kind: "copy",
-            image: { ...image([ImageTypeEnum.CROP_FACE]), organized: true },
-          },
+    it("disables saving a copy of an organized source", async () => {
+      await setup(groupsWithTemplate(1), {
+        source: {
+          kind: "crop",
+          image: { ...image([ImageTypeEnum.CROP_FACE]), organized: true },
         },
-        [mock],
-      );
-
+      });
       expect(
-        screen.getByText(
-          "This photo is organized. Your crop will be saved as a copy.",
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", {
-          name: "Save crop",
-        }),
-      ).not.toBeInTheDocument();
-
-      await user.click(screen.getByRole("button", { name: "Add copy" }));
-
-      await saved(onRecropped, mock);
+        screen.getByRole("button", { name: "Add as new photo" }),
+      ).toBeDisabled();
     });
   });
 

@@ -8,6 +8,7 @@ import {
 } from "src/components/cropFrame";
 import { Icon } from "src/components/fragments";
 import Image, { type LightboxProps } from "src/components/image";
+import ImageOrganizedIndicator from "src/components/image/ImageOrganizedIndicator";
 import type { CroppableImageFragment } from "src/graphql";
 import { useImageCategorizationFragment } from "src/hooks";
 
@@ -30,10 +31,6 @@ const ImageInput: FC<ImageProps> = ({
 }) => {
   const saved = useImageCategorizationFragment(image.id);
   const recrop = lightboxProps?.getEditAction?.(image, saved);
-  const cropLabel =
-    (saved?.organized ?? image.organized)
-      ? "Create cropped copy"
-      : "Recrop image";
   return (
     <div className={CLASSNAME}>
       <div className="ImageInput-thumbnail">
@@ -49,8 +46,8 @@ const ImageInput: FC<ImageProps> = ({
             type="button"
             variant="secondary"
             className="ImageInput-recrop"
-            aria-label={cropLabel}
-            title={cropLabel}
+            aria-label="Recrop image"
+            title="Recrop image"
             onClick={recrop}
           >
             <Icon icon={faRecycle} />
@@ -63,6 +60,12 @@ const ImageInput: FC<ImageProps> = ({
           lightboxProps={lightboxProps}
           size={300}
         />
+        {lightboxProps?.showCategorization && (
+          <ImageOrganizedIndicator
+            imageId={image.id}
+            organized={image.organized}
+          />
+        )}
       </div>
       <div className="text-center">
         {image.width} x {image.height}

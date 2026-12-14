@@ -52,6 +52,11 @@
     position: relative;
     width: fit-content;
     max-width: 100%;
+
+    .ImageOrganizedIndicator {
+      pointer-events: none;
+      z-index: 3;
+    }
   }
 
   &-remove, &-recrop {

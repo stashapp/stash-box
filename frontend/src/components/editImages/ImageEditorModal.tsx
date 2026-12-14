@@ -1,4 +1,3 @@
-import cx from "classnames";
 import {
   type KeyboardEvent,
   memo,
@@ -40,6 +39,7 @@ interface Props {
   loadError?: string;
   allowCrop: boolean;
   onClose: () => void;
+  onCopy?: Props["onSaved"];
   onSaved: (
     image: CroppableImageFragment,
     requested: ImageCategorization,
@@ -51,7 +51,7 @@ const LabelFields = memo(ImageCategorizationFields);
 
 function centered(
   size: { width: number; height: number },
-  ratio?: number,
+  ratio: number,
   angle = 0,
 ) {
   const turned = rotatedSize(size.width, size.height, angle);
@@ -73,13 +73,14 @@ function keepTabInDialog(event: KeyboardEvent<HTMLElement>) {
 }
 
 export default function ImageEditorModal({
-  source: { kind, file, image },
+  source: { file, image },
   groups,
   loading,
   loadError,
   allowCrop,
   onClose,
   onSaved,
+  onCopy,
 }: Props) {
   const [createImage, create] = useAddImage();
   const [recropImage, recrop] = useRecropImage();
@@ -118,44 +119,46 @@ export default function ImageEditorModal({
     [groups, cropGroup],
   );
   const selected = useMemo(
-    () => claimedCropType(groups, draft.types),
-    [groups, draft.types],
+    () => claimedCropType(cropGroup, draft.types),
+    [cropGroup, draft.types],
   );
-  const aspectRatio = selected?.crop_template?.aspect_ratio;
-  const rect = frame ?? (size ? centered(size, aspectRatio) : FULL_FRAME);
+  const aspectRatio = selected?.crop_template.aspect_ratio;
+  const rect =
+    size && aspectRatio ? (frame ?? centered(size, aspectRatio)) : FULL_FRAME;
   const cropped = !!size && !isIdentity(rect);
 
   const changeLabels = useCallback(
     (labels: ImageCategorization) => {
-      const nextRatio = claimedCropType(groups, labels.types)?.crop_template
-        ?.aspect_ratio;
-      if (nextRatio !== aspectRatio && size) {
-        // Freeform unlocks the current frame. A new aspect fits the rotated photo.
+      const nextRatio = claimedCropType(cropGroup, labels.types)?.crop_template
+        .aspect_ratio;
+      if (nextRatio !== aspectRatio) {
         setFrame((current) =>
-          nextRatio === undefined
-            ? (current ?? centered(size, aspectRatio))
-            : centered(size, nextRatio, current?.angle),
+          size && nextRatio
+            ? centered(size, nextRatio, current?.angle)
+            : undefined,
         );
       }
       setDraft(labels);
     },
-    [groups, aspectRatio, size],
+    [cropGroup, aspectRatio, size],
   );
   const reset = () => {
+    setExpanded(false);
     setFrame(undefined);
     setDraft({
       ...draft,
-      types: draft.types.filter((key) => !claimedCropType(groups, [key])),
+      types: draft.types.filter((key) => key !== selected?.key),
     });
   };
   const canSave =
     !loading &&
     !loadError &&
     !saving &&
+    !image?.organized &&
     !partialDateError(draft.date, maxImageDate()) &&
     (image ? cropped : !selected || !!size || previewFailed);
 
-  const save = async () => {
+  const save = async (onSuccess = onSaved) => {
     if (!canSave) return;
     setError(undefined);
     const labels = { types: draft.types, date: draft.date ?? null };
@@ -176,7 +179,7 @@ export default function ImageEditorModal({
         });
         saved = result.data?.imageCreate;
       }
-      if (saved) onSaved(saved, labels);
+      if (saved) onSuccess(saved, labels);
       else setError("Saving did not return an image.");
     } catch (cause) {
       setError(errorMessage(cause));
@@ -188,19 +191,14 @@ export default function ImageEditorModal({
     if (expanded) setExpanded(false);
     else onClose();
   };
-  const title =
-    kind === "crop"
-      ? "Crop photo"
-      : kind === "copy"
-        ? "Create cropped copy"
-        : "Add photo";
-  const saveLabel =
-    kind === "crop" ? "Save crop" : kind === "copy" ? "Add copy" : "Add photo";
+  const title = image ? "Crop photo" : "Add photo";
+  const saveLabel = image ? "Replace photo" : "Add photo";
 
   return (
     <Modal
       show
       size="xl"
+      contentClassName="h-100"
       fullscreen={expanded || "md-down"}
       scrollable
       aria-labelledby="image-editor-title"
@@ -224,12 +222,7 @@ export default function ImageEditorModal({
           ) : loading ? (
             <LoadingIndicator message="Loading image types..." />
           ) : (
-            <fieldset
-              disabled={saving}
-              className={cx("ImageEditor", {
-                "ImageEditor-expanded": expanded,
-              })}
-            >
+            <fieldset disabled={saving} className="ImageEditor">
               <div className="ImageEditor-image">
                 {cropGroup && !expanded && (
                   <div className="mb-2">
@@ -237,20 +230,20 @@ export default function ImageEditorModal({
                       group={cropGroup}
                       groups={groups}
                       label="Crop template"
-                      noneLabel="Freeform"
+                      noneLabel="No crop"
                       value={draft}
                       onChange={changeLabels}
                     />
                   </div>
                 )}
-                {croppable && size && (
+                {cropGroup && size && (
                   <p className="mb-1">
-                    {file
-                      ? "Use the whole photo or drag a corner to crop it."
-                      : "Drag a corner to crop the photo."}
+                    {selected
+                      ? "Drag a corner to crop the photo."
+                      : "Choose a template to crop the photo."}
                   </p>
                 )}
-                {croppable && size && src ? (
+                {selected && size && src ? (
                   <CropEditor
                     src={src}
                     size={size}
@@ -306,7 +299,7 @@ export default function ImageEditorModal({
         <Modal.Footer>
           {image?.organized && (
             <small className="me-auto">
-              This photo is organized. Your crop will be saved as a copy.
+              This photo is organized and cannot be cropped.
             </small>
           )}
           <Button variant="secondary" onClick={onClose} disabled={saving}>
@@ -315,6 +308,16 @@ export default function ImageEditorModal({
           {cropped && (
             <Button variant="secondary" onClick={reset} disabled={saving}>
               Reset
+            </Button>
+          )}
+          {image && onCopy && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!canSave}
+              onClick={() => void save(onCopy)}
+            >
+              Add as new photo
             </Button>
           )}
           <Button type="submit" disabled={!canSave}>

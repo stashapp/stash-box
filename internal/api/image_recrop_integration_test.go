@@ -137,13 +137,26 @@ func TestImageRecropOfOrganizedSource(t *testing.T) {
 		ImageID: organized.ID,
 		Crop:    testCrop,
 	})
-	assert.NoError(t, err)
-	assert.False(t, recropped.Organized, "the derived row is new work awaiting its own sign-off")
-	assert.NotNil(t, recropped.CategorizedAt, "a categorized derived row should carry a categorized_at")
+	require.ErrorContains(t, err, "image is organized")
+	require.Nil(t, recropped)
 
 	source, err := dbtest.Factory().Image().Find(admin.ctx, organized.ID)
 	assert.NoError(t, err)
 	assert.True(t, source.Organized, "the source keeps its mark")
+
+	_, err = admin.resolver.Mutation().ImageRecrop(admin.ctx, models.ImageRecropInput{
+		ImageID: organized.ID, Crop: testCrop,
+	})
+	require.ErrorContains(t, err, "image is organized")
+
+	_, err = admin.resolver.Mutation().ImageSetOrganized(admin.ctx, models.ImageSetOrganizedInput{
+		ID: organized.ID, Organized: false,
+	})
+	require.NoError(t, err)
+	_, err = edit.resolver.Mutation().ImageRecrop(edit.ctx, models.ImageRecropInput{
+		ImageID: organized.ID, Crop: testCrop,
+	})
+	require.NoError(t, err)
 }
 
 func TestImageRecropUnknownSource(t *testing.T) {

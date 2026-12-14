@@ -251,6 +251,13 @@ func (s *Image) SetOrganized(ctx context.Context, input models.ImageSetOrganized
 		if err != nil {
 			return err
 		}
+		// A lock can be withdrawn and restored between daily scans. Discard
+		// any earlier countdown so the final sign-off gets the full period.
+		if dbImage.OriginalImageID.Valid {
+			if err := tx.ResetImageRetention(ctx, []uuid.UUID{dbImage.OriginalImageID.UUID}); err != nil {
+				return err
+			}
+		}
 		return writeImageAudit(ctx, tx, auditOrganize, input.ID, imageAuditData{
 			OrganizedBefore: &existing.Organized,
 			OrganizedAfter:  &input.Organized,
@@ -414,6 +421,9 @@ func (s *Image) Recrop(ctx context.Context, input models.ImageRecropInput) (*mod
 	}
 	if source == nil {
 		return nil, errors.New("image not found")
+	}
+	if source.Organized {
+		return nil, errOrganized
 	}
 
 	assigned, err := imagetype.ImageAssignedTypes(ctx, s.queries, source.ID)

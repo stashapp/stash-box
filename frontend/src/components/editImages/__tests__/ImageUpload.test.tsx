@@ -147,8 +147,8 @@ describe("Image upload", () => {
     await ready();
 
     expect(crops()).toBe(false);
-    expect(frame()).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Resize se" })).toBeEnabled();
+    expect(frame()).toBeNull();
+    expect(screen.queryByRole("button", { name: "Resize se" })).toBeNull();
 
     await chooseLabel(user, "Face");
 
@@ -159,13 +159,18 @@ describe("Image upload", () => {
     ).toBeInTheDocument();
   });
 
-  it("allows free framing for a label without a template", async () => {
-    const { user } = setup();
+  it("discards the frame when switching to a label without a template", async () => {
+    const { user, submitted } = setup();
     await ready();
-
+    await chooseLabel(user, "Face");
+    await user.click(screen.getByRole("button", { name: "Resize se" }));
+    await user.keyboard("{ArrowLeft}");
     await chooseLabel(user, "Torso");
 
-    expect(frame()).not.toBeNull();
+    expect(frame()).toBeNull();
+    await upload(user);
+    expect(submitted().crop).toBeUndefined();
+    expect(submitted().types).toEqual([ImageTypeEnum.CROP_TORSO]);
   });
 
   it("sends the frame and the type together", async () => {
@@ -235,7 +240,7 @@ describe("Image upload", () => {
     await reset(user);
 
     expect(crops()).toBe(false);
-    await waitFor(() => expect(frame()).not.toBeNull());
+    expect(frame()).toBeNull();
 
     await upload(user);
     expect(submitted()).toEqual({
@@ -334,7 +339,7 @@ describe("Image upload on a picture already the right shape", () => {
 });
 
 describe("Image upload layout stability", () => {
-  it("keeps the one toolbar row, with rotation available before and after choosing a template", async () => {
+  it("only shows rotation and zoom after choosing a template", async () => {
     const { user } = setup();
     await ready();
 
@@ -343,8 +348,8 @@ describe("Image upload layout stability", () => {
     const rotateButton = () =>
       screen.queryByRole("button", { name: "Reset rotation" });
 
-    expect(toolbarRows()).toBe(1);
-    expect(rotateButton()).toBeDisabled();
+    expect(toolbarRows()).toBe(0);
+    expect(rotateButton()).toBeNull();
 
     await chooseLabel(user, "Face");
 

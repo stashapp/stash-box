@@ -133,7 +133,11 @@ func TestImageRetentionReattachmentAndClassChange(t *testing.T) {
 	require.NoError(t, images.CleanExpiredImages(s.ctx))
 	require.True(t, marked(t, root))
 	ageOrphan(t, root)
-	_, err = images.Recrop(s.ctx, models.ImageRecropInput{ImageID: root, Crop: testCrop})
+	replacement, err := images.Recrop(s.ctx, models.ImageRecropInput{ImageID: root, Crop: testCrop})
+	require.NoError(t, err)
+	_, err = dbtest.Pool().Exec(s.ctx, "INSERT INTO performer_images(performer_id,image_id) VALUES ($1,$2)", performer.ID, replacement.ID)
+	require.NoError(t, err)
+	_, err = images.SetOrganized(s.ctx, models.ImageSetOrganizedInput{ID: replacement.ID, Organized: true})
 	require.NoError(t, err)
 	require.NoError(t, images.CleanExpiredImages(s.ctx))
 	ageOrphan(t, root)
@@ -207,8 +211,14 @@ func TestImageRetentionAppliedHistoryTakesPrecedence(t *testing.T) {
 	require.NoError(t, err)
 	abandoned, err := s.createTestImage(379, 261)
 	require.NoError(t, err)
+	performer, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	_, err = dbtest.Pool().Exec(s.ctx, "INSERT INTO performer_images(performer_id,image_id) VALUES ($1,$2)", performer.ID, crop.ID)
+	require.NoError(t, err)
+	_, err = images.SetOrganized(s.ctx, models.ImageSetOrganizedInput{ID: crop.ID, Organized: true})
+	require.NoError(t, err)
 
-	// Simulate an existing countdown when publication history changes.
+	// The source already qualifies for original retention when history changes.
 	require.NoError(t, images.CleanExpiredImages(s.ctx))
 	for _, id := range []uuid.UUID{root, previous.ID, abandoned.ID} {
 		ageOrphan(t, id)
@@ -237,4 +247,52 @@ func TestImageRetentionAppliedHistoryTakesPrecedence(t *testing.T) {
 	require.NoError(t, images.CleanExpiredImages(s.ctx))
 	require.NoFileExists(t, storage.GetImagePath(config.C.ImageLocation, root.String()))
 	require.FileExists(t, storage.GetImagePath(config.C.ImageLocation, previous.ID.String()))
+}
+
+func TestImageRetentionWaitsForLastPublishedCropLock(t *testing.T) {
+	retentionSettings(t, -1, 30)
+	s := asAdmin(t)
+	images := dbtest.Factory().Image()
+	first, err := s.uploadCropped(413, 307, leftHalf)
+	require.NoError(t, err)
+	root := first.OriginalImageID.UUID
+	second, err := images.Recrop(s.ctx, models.ImageRecropInput{ImageID: first.ID, Crop: testCrop})
+	require.NoError(t, err)
+	require.Equal(t, root, second.OriginalImageID.UUID)
+	// A third, unpublished crop should neither start nor prevent the countdown.
+	_, err = images.Recrop(s.ctx, models.ImageRecropInput{ImageID: first.ID, Crop: &models.ImageCropInput{Width: 1, Height: .5}})
+	require.NoError(t, err)
+	require.NoError(t, images.CleanExpiredImages(s.ctx))
+	require.False(t, marked(t, root))
+
+	performer, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	_, err = dbtest.Pool().Exec(s.ctx, "INSERT INTO performer_images(performer_id,image_id) VALUES ($1,$2),($1,$3)", performer.ID, first.ID, second.ID)
+	require.NoError(t, err)
+	lock := func(id uuid.UUID, organized bool) {
+		t.Helper()
+		_, err := images.SetOrganized(s.ctx, models.ImageSetOrganizedInput{ID: id, Organized: organized})
+		require.NoError(t, err)
+	}
+	lock(first.ID, true)
+	require.NoError(t, images.CleanExpiredImages(s.ctx))
+	require.False(t, marked(t, root))
+	lock(second.ID, true)
+	require.NoError(t, images.CleanExpiredImages(s.ctx))
+	ageOrphan(t, root)
+	lock(first.ID, false)
+	require.False(t, marked(t, root))
+	lock(first.ID, true)
+	require.NoError(t, images.CleanExpiredImages(s.ctx))
+	require.FileExists(t, storage.GetImagePath(config.C.ImageLocation, root.String()))
+	ageOrphan(t, root)
+	require.NoError(t, images.CleanExpiredImages(s.ctx))
+	require.NoFileExists(t, storage.GetImagePath(config.C.ImageLocation, root.String()))
+	for _, id := range []uuid.UUID{first.ID, second.ID} {
+		row, err := images.Find(s.ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, row)
+		require.True(t, row.Organized)
+		require.False(t, row.OriginalImageID.Valid)
+	}
 }

@@ -1,14 +1,13 @@
-import { useApolloClient } from "@apollo/client/react";
 import type { Lens } from "@hookform/lenses";
 import { type FC, useState } from "react";
-import { Button, Col, Dropdown, Row } from "react-bootstrap";
+import { Button, Col, Row } from "react-bootstrap";
 import { useFieldArray } from "react-hook-form";
 import { Image as ImageInput } from "src/components/form";
 import type { LightboxProps } from "src/components/image";
 import type { ImageCategorization } from "src/components/image/types";
 import {
   type CroppableImageFragment as Image,
-  ImageCategorizationFragmentDoc,
+  ImageTypeGroupEnum,
   type ImageTypeScopeEnum,
   useImageTypeGroups,
 } from "src/graphql";
@@ -39,7 +38,6 @@ const EditImages: FC<EditImagesProps> = ({
   showCategorization = false,
   target,
 }) => {
-  const client = useApolloClient();
   const interop = lens.interop();
   const {
     fields: images,
@@ -61,15 +59,27 @@ const EditImages: FC<EditImagesProps> = ({
     target === undefined,
   );
   const groups = data?.imageTypeGroups ?? [];
+  const canCrop =
+    !!target &&
+    groups.some(
+      (group) =>
+        group.key === ImageTypeGroupEnum.CROP &&
+        group.enabled &&
+        group.types.some((type) => type.enabled && type.crop_template),
+    );
   const openEditor = (source: ImageSource) => {
     setNotice("");
     setSource(source);
   };
   const closeEditor = () => setSource(undefined);
-  const saveImage = (image: Image, requested: ImageCategorization) => {
+  const saveImage = (
+    image: Image,
+    requested: ImageCategorization,
+    addCopy = false,
+  ) => {
     if (!source) return;
     const alreadyPresent = images.some((entry) => entry.id === image.id);
-    if (source.kind !== "crop") {
+    if (source.kind === "upload" || addCopy) {
       if (alreadyPresent) setNotice("This photo is already in the gallery.");
       else if (roomForAnother) append(image);
     } else if (source.image.id !== image.id) {
@@ -92,35 +102,16 @@ const EditImages: FC<EditImagesProps> = ({
     }
     closeEditor();
   };
-  const copySources =
-    roomForAnother && target
-      ? images.filter((image) => {
-          const original = image.originalImage ?? image;
-          return original.width > 0 && original.height > 0;
-        })
-      : [];
-  const openCopy = (image: Image) => {
-    const saved = client.readFragment({
-      id: client.cache.identify({ __typename: "Image", id: image.id }),
-      fragment: ImageCategorizationFragmentDoc,
-    });
-    openEditor({ kind: "copy", image: { ...image, ...saved } });
-  };
   const getEditAction: LightboxProps["getEditAction"] = (image, saved) => {
     const original = image.originalImage ?? image;
     const organized = saved?.organized ?? image.organized;
-    if (
-      !target ||
-      original.width <= 0 ||
-      original.height <= 0 ||
-      (organized && !roomForAnother)
-    )
+    if (!canCrop || original.width <= 0 || original.height <= 0 || organized)
       return;
     return () => {
       const entry = images.find((item) => item.id === image.id);
       if (entry)
         openEditor({
-          kind: organized ? "copy" : "crop",
+          kind: "crop",
           image: { ...entry, ...saved },
         });
     };
@@ -145,36 +136,6 @@ const EditImages: FC<EditImagesProps> = ({
             onSelect={(file) => openEditor({ kind: "upload", file })}
           />
         )}
-        {copySources.length === 1 && (
-          <Button
-            variant="secondary"
-            className="mt-2"
-            onClick={() => openCopy(copySources[0])}
-          >
-            Make a cropped copy
-          </Button>
-        )}
-        {copySources.length > 1 && (
-          <Dropdown className="mt-2">
-            <Dropdown.Toggle variant="secondary">
-              Make a cropped copy
-            </Dropdown.Toggle>
-            <Dropdown.Menu className="EditImages-source-menu">
-              <Dropdown.Header>Choose a source photo</Dropdown.Header>
-              {copySources.map((image, index) => (
-                <Dropdown.Item
-                  as="button"
-                  type="button"
-                  key={image.id}
-                  onClick={() => openCopy(image)}
-                >
-                  <img src={`${image.url}?size=300`} alt="" loading="lazy" />
-                  Photo {index + 1}
-                </Dropdown.Item>
-              ))}
-            </Dropdown.Menu>
-          </Dropdown>
-        )}
         {notice && (
           <p className="mt-2" role="status">
             {notice}
@@ -186,9 +147,14 @@ const EditImages: FC<EditImagesProps> = ({
             groups={groups}
             loading={loading && !data}
             loadError={error && errorMessage(error)}
-            allowCrop={!!target}
+            allowCrop={canCrop}
             onClose={closeEditor}
             onSaved={saveImage}
+            onCopy={
+              roomForAnother
+                ? (image, labels) => saveImage(image, labels, true)
+                : undefined
+            }
           />
         )}
         <div className="mt-4 d-flex">

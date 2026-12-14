@@ -257,9 +257,7 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
                     })
                   }
                 >
-                  {(saved?.organized ?? focused.organized)
-                    ? "Create cropped copy"
-                    : "Crop image"}
+                  Crop image
                 </Button>
               </>
             )}

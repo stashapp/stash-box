@@ -146,70 +146,37 @@
 }
 
 .CropFrame {
-  --stage-max-height: max(600px, 75vh);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  // Leave room for guide labels above and to the left of the photo.
+  padding: 1.3rem 0.75rem 0.75rem min(7rem, 18%);
 
-  @mixin scrolls-without-bars {
-    overflow: auto;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-
-  &-scroll {
-    max-height: var(--stage-max-height);
-    // Room for the labels hanging off the frame's left and top, which the scroll container clips
-    padding: var(--label-gutter-y, 0px) 0 0 var(--label-gutter-x, 0px);
+  &-frame-area {
+    flex: 1;
+    min-height: 0;
     position: relative;
-
-    @include scrolls-without-bars;
   }
 
   &-pannable {
     cursor: grab;
+    overflow: auto;
+    scrollbar-width: none;
   }
 
   &-panning {
     cursor: grabbing;
   }
 
-  // The zoom canvas the fitted stage measures against in fill mode
   &-canvas {
     position: relative;
   }
 
   &-stage {
     background-color: #000;
-    // Short by the gutter, or the first zoom re-centre scrolls it out of view
-    max-height: calc(var(--stage-max-height) - var(--label-gutter-y, 0px));
-    margin: 0 auto;
-    position: relative;
+    position: absolute;
     user-select: none;
-    width: 100%;
-  }
-
-  &-fill {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-
-    .CropFrame-frame-area {
-      flex: 1;
-      min-height: 0;
-      position: relative;
-
-      @include scrolls-without-bars;
-    }
-
-    // Sized from JS against the measured frame area
-    .CropFrame-stage {
-      margin: 0;
-      max-height: none;
-      position: absolute;
-      width: auto;
-    }
   }
 
   // Holds the picture and the dimming, and nothing else
@@ -363,6 +330,7 @@
   }
 
   &-toolbar {
+    flex-wrap: wrap;
     align-items: center;
     background-color: rgba($dark, 35%);
     border-radius: 0 0 4px 4px;

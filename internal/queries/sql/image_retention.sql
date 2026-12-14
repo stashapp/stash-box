@@ -17,7 +17,7 @@ WITH detached AS MATERIALIZED (
     UNION ALL
     SELECT d.id, CASE WHEN c.id IS NULL THEN 'orphan' ELSE 'original' END
     FROM detached d
-    LEFT JOIN (SELECT DISTINCT original_image_id AS id FROM images WHERE original_image_id IS NOT NULL) c ON c.id = d.id
+    LEFT JOIN (SELECT DISTINCT original_image_id AS id FROM published_crops) c ON c.id = d.id
     WHERE NOT EXISTS (SELECT 1 FROM historical h WHERE h.id = d.id)
       AND CASE WHEN c.id IS NULL THEN sqlc.arg(orphans)::boolean ELSE sqlc.arg(originals)::boolean END
 ), cleared AS (
