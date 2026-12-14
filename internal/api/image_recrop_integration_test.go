@@ -34,10 +34,6 @@ func TestImageRecropCreatesNewRow(t *testing.T) {
 	assert.NotEqual(t, source.ID, recropped.ID, "recrop must produce a new row")
 	assert.Equal(t, source.ID, recropped.OriginalImageID.UUID,
 		"a source with no retained original of its own becomes the original")
-
-	unused, err := dbtest.Factory().Image().IsUnused(s.ctx, source.ID)
-	assert.NoError(t, err)
-	assert.False(t, unused, "the source now backs the recrop as its retained original")
 }
 
 func TestImageRecropCarriesForwardLabelsAndDate(t *testing.T) {
@@ -267,28 +263,6 @@ func TestImageCreateChainsStayFlatThroughDedupe(t *testing.T) {
 		assert.Equal(t, rootID, again.OriginalImageID.UUID,
 			"an upload that dedupes onto a crop should link to that crop's original")
 	}
-}
-
-func TestImageRecropOriginalStaysUsedUntilItsDerivedRowIsGone(t *testing.T) {
-	s := asAdmin(t)
-	images := dbtest.Factory().Image()
-
-	cropped, err := s.uploadCropped(300, 200, leftHalf)
-	if !assert.NoError(t, err) {
-		return
-	}
-	assert.True(t, cropped.OriginalImageID.Valid)
-	originalID := cropped.OriginalImageID.UUID
-
-	unused, err := images.IsUnused(s.ctx, originalID)
-	assert.NoError(t, err)
-	assert.False(t, unused, "the original still backs a live derived image")
-
-	assert.NoError(t, images.Destroy(s.ctx, cropped.ID))
-
-	unused, err = images.IsUnused(s.ctx, originalID)
-	assert.NoError(t, err)
-	assert.True(t, unused, "nothing derives from the original anymore")
 }
 
 func TestImageRecropDedupeLeavesTheExistingRowAlone(t *testing.T) {

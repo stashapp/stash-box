@@ -60,8 +60,20 @@ DELETE FROM images WHERE id = $1;
 -- name: FindImage :one
 SELECT * FROM images WHERE id = $1;
 
--- name: FindImageByChecksum :one
-SELECT * FROM images WHERE checksum = $1;
+-- name: ReuseImageByChecksum :one
+-- Lock the match and its source while clearing their countdowns. If cleanup
+-- already deleted the match, the caller can store the upload as a new image.
+WITH matched AS (
+    SELECT i.* FROM images i WHERE i.checksum = $1 FOR KEY SHARE
+), original AS (
+    SELECT i.id FROM images i WHERE i.id = (SELECT original_image_id FROM matched)
+    FOR KEY SHARE
+), reset AS (
+    DELETE FROM image_orphans
+    WHERE image_id = (SELECT id FROM matched) OR image_id = (SELECT id FROM original)
+)
+SELECT * FROM matched
+WHERE original_image_id IS NULL OR EXISTS (SELECT 1 FROM original);
 
 -- name: FindEditsByImageID :many
 SELECT edits.*
@@ -84,17 +96,6 @@ WHERE studios.id = $1;
 
 -- name: FindImagesByIds :many
 SELECT * FROM images WHERE id = ANY($1::UUID[]);
-
--- name: FindUnusedImages :many
-SELECT i.* FROM images i JOIN unreferenced_images u ON u.id = i.id
-WHERE NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = i.id)
-LIMIT 1000;
-
--- name: IsImageUnused :one
-SELECT EXISTS (
-    SELECT 1 FROM unreferenced_images u WHERE u.id = $1
-    AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = u.id)
-) AS unused;
 
 -- name: FindImageIdsBySceneIds :many
 SELECT scene_images.scene_id, scene_images.image_id

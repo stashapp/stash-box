@@ -190,23 +190,17 @@ func TestImageCreateRejectsACropWithoutAFile(t *testing.T) {
 
 func TestRejectedLabelsLeaveNoRetainedOriginalBehind(t *testing.T) {
 	s := asAdmin(t)
-	images := dbtest.Factory().Image()
-
-	before, err := images.FindUnused(s.ctx)
-	require.NoError(t, err)
-
+	before := imageRowCount(t)
 	data := gradientPNG(t, 200, 300)
 	badDate := "not a date"
-	_, err = s.resolver.Mutation().ImageCreate(s.ctx, models.ImageCreateInput{
+	_, err := s.resolver.Mutation().ImageCreate(s.ctx, models.ImageCreateInput{
 		File: &graphql.Upload{File: bytes.NewReader(data), Size: int64(len(data)), Filename: "rejected.png"},
 		Crop: &models.ImageCropInput{X: 0, Y: 0, Width: 0.5, Height: 0.5},
 		Date: &badDate,
 	})
 	require.Error(t, err)
 
-	after, err := images.FindUnused(s.ctx)
-	require.NoError(t, err)
-	assert.Len(t, after, len(before))
+	assert.Equal(t, before, imageRowCount(t))
 }
 
 // exifOrientedJPEG adds an APP1 segment with one Orientation IFD entry, assembled by hand
@@ -261,6 +255,13 @@ func TestImageCreateHonoursEXIFOrientation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 150, reopened.Width)
 	assert.Equal(t, 100, reopened.Height)
+}
+
+func imageRowCount(t *testing.T) int {
+	t.Helper()
+	var count int
+	require.NoError(t, dbtest.Pool().QueryRow(t.Context(), "SELECT count(*) FROM images").Scan(&count))
+	return count
 }
 
 func imageStoreFiles(t *testing.T) int {
@@ -369,9 +370,8 @@ func TestCropCleanupFollowsTransactionOutcome(t *testing.T) {
 				return failure
 			})
 			before := imageStoreFiles(t)
-			unused, err := images.FindUnused(s.ctx)
-			require.NoError(t, err)
-			_, err = store.Create(s.ctx, models.ImageCreateInput{
+			rows := imageRowCount(t)
+			_, err := store.Create(s.ctx, models.ImageCreateInput{
 				File: &graphql.Upload{File: bytes.NewReader(data), Size: int64(len(data))}, Crop: leftHalf,
 			})
 			require.ErrorIs(t, err, failure)
@@ -382,9 +382,7 @@ func TestCropCleanupFollowsTransactionOutcome(t *testing.T) {
 				assert.True(t, crop.OriginalImageID.Valid)
 			} else {
 				assert.Equal(t, before, imageStoreFiles(t))
-				after, err := images.FindUnused(s.ctx)
-				require.NoError(t, err)
-				assert.ElementsMatch(t, unused, after)
+				assert.Equal(t, rows, imageRowCount(t))
 			}
 		})
 	}

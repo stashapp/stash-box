@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,7 @@ import (
 	"github.com/stashapp/stash-box/internal/config"
 	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/storage"
 )
 
@@ -48,7 +50,11 @@ func TestImageRetentionDefaults(t *testing.T) {
 	root := crop.OriginalImageID.UUID
 
 	require.NoError(t, images.CleanExpiredImages(s.ctx))
-	require.True(t, marked(t, crop.ID))
+	// Neither image was ever published. Both use the orphan policy.
+	var orphans int
+	require.NoError(t, dbtest.Pool().QueryRow(s.ctx, `SELECT count(*) FROM image_orphans
+		WHERE image_id IN ($1, $2) AND retention_class = 'orphan'`, crop.ID, root).Scan(&orphans))
+	require.Equal(t, 2, orphans)
 	ageOrphan(t, root)
 	require.NoError(t, images.CleanExpiredImages(s.ctx))
 	row, err := images.Find(s.ctx, root)
@@ -231,6 +237,11 @@ func TestImageRetentionAppliedHistoryTakesPrecedence(t *testing.T) {
 			jsonb_build_object('new_data',jsonb_build_object('added_images',jsonb_build_array($3::uuid))),
 			'REJECTED', false, now())`, previous.ID, root, abandoned.ID)
 	require.NoError(t, err)
+
+	// Recheck the stale batch before the daily scan can update its classes.
+	deleted, err := queries.New(dbtest.Pool()).DeleteExpiredImages(s.ctx, []uuid.UUID{root, previous.ID, abandoned.ID})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, deleted, "only the rejected edit leaves its image eligible")
 	require.NoError(t, images.CleanExpiredImages(s.ctx))
 	for _, id := range []uuid.UUID{root, previous.ID} {
 		require.False(t, marked(t, id))
@@ -295,4 +306,76 @@ func TestImageRetentionWaitsForLastPublishedCropLock(t *testing.T) {
 		require.True(t, row.Organized)
 		require.False(t, row.OriginalImageID.Valid)
 	}
+}
+
+func TestImageRetentionConcurrentReuse(t *testing.T) {
+	s := asAdmin(t)
+	pool := dbtest.Pool()
+	images := dbtest.Factory().Image()
+	data := gradientPNG(t, 313, 267)
+	source, err := s.uploadCrop(data, nil)
+	require.NoError(t, err)
+	require.NoError(t, images.CleanExpiredImages(s.ctx))
+	ageOrphan(t, source.ID)
+
+	// Pause cleanup after it has locked the image but before it deletes it.
+	tx, err := pool.Begin(s.ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(s.ctx) }()
+	q := queries.New(tx)
+	ids, err := q.LockExpiredImages(s.ctx, queries.LockExpiredImagesParams{HistoricalDays: -1, OriginalDays: 30, OrphanDays: 30})
+	require.NoError(t, err)
+	require.Contains(t, ids, source.ID)
+
+	runner := asAdmin(t)
+	type result struct {
+		img *models.Image
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		img, err := runner.uploadCrop(data, nil)
+		done <- result{img, err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := pool.QueryRow(s.ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", int32(tx.Conn().PgConn().PID())).Scan(&waiting)
+		return err == nil && waiting
+	}, 10*time.Second, 10*time.Millisecond)
+
+	_, err = q.DeleteExpiredImages(s.ctx, []uuid.UUID{source.ID})
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(s.ctx))
+	upload := <-done
+	require.NoError(t, upload.err)
+	require.NotEqual(t, source.ID, upload.img.ID)
+	row, err := images.Find(s.ctx, upload.img.ID)
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	require.Equal(t, source.Checksum, row.Checksum)
+	require.FileExists(t, storage.GetImagePath(config.C.ImageLocation, row.ID.String()))
+}
+
+func TestImageRetentionReuseLocksCropAndOriginal(t *testing.T) {
+	s := asAdmin(t)
+	pool := dbtest.Pool()
+	crop, err := s.uploadCropped(343, 217, leftHalf)
+	require.NoError(t, err)
+	root := crop.OriginalImageID.UUID
+	require.NoError(t, dbtest.Factory().Image().CleanExpiredImages(s.ctx))
+	ageOrphan(t, crop.ID)
+	ageOrphan(t, root)
+
+	tx, err := pool.Begin(s.ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(s.ctx) }()
+	_, err = queries.New(tx).ReuseImageByChecksum(s.ctx, crop.Checksum)
+	require.NoError(t, err)
+	ids, err := queries.New(pool).LockExpiredImages(s.ctx, queries.LockExpiredImagesParams{HistoricalDays: -1, OriginalDays: 30, OrphanDays: 30})
+	require.NoError(t, err)
+	require.NotContains(t, ids, crop.ID)
+	require.NotContains(t, ids, root)
+	require.NoError(t, tx.Commit(s.ctx))
+	require.False(t, marked(t, crop.ID))
+	require.False(t, marked(t, root))
 }

@@ -1,6 +1,6 @@
 -- name: RefreshImageOrphans :execrows
--- Read applied edits once for the daily scan. A separate indexed lookup
--- in image_retention_candidates rechecks only the locked IDs at deletion.
+-- Read applied edits once for the daily scan. DeleteExpiredImages rechecks
+-- only the locked IDs using the edit indexes.
 WITH detached AS MATERIALIZED (
     SELECT id FROM unreferenced_images
     WHERE sqlc.arg(historical)::boolean OR sqlc.arg(originals)::boolean OR sqlc.arg(orphans)::boolean
@@ -49,10 +49,22 @@ ORDER BY i.id LIMIT 250
 FOR UPDATE OF i, o SKIP LOCKED;
 
 -- name: DeleteExpiredImages :execrows
-WITH deleted AS (
-    DELETE FROM images i USING image_orphans o, image_retention_candidates u
-    WHERE u.id = ANY($1::uuid[]) AND i.id = o.image_id AND i.id = u.id
-      AND o.retention_class = u.retention_class
+-- Recheck only the locked batch. Aggregating matching edits lets Postgres
+-- use the two JSON indexes from migration 77 even for images with no history.
+WITH candidates AS MATERIALIZED (
+    SELECT u.id, CASE
+        WHEN (
+            SELECT bool_or(e.applied) FROM edits e
+            WHERE (e.data #> '{new_data,added_images}') @> to_jsonb(ARRAY[u.id])
+               OR (e.data #> '{new_data,removed_images}') @> to_jsonb(ARRAY[u.id])
+        ) THEN 'historical'
+        WHEN EXISTS (SELECT 1 FROM published_crops c WHERE c.original_image_id = u.id) THEN 'original'
+        ELSE 'orphan'
+    END AS retention_class
+    FROM unreferenced_images u WHERE u.id = ANY($1::uuid[])
+), deleted AS (
+    DELETE FROM images i USING image_orphans o, candidates c
+    WHERE i.id = o.image_id AND i.id = c.id AND o.retention_class = c.retention_class
     RETURNING i.id
 )
 INSERT INTO image_file_deletions (image_id) SELECT id FROM deleted;

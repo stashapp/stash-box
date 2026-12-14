@@ -133,28 +133,6 @@ func (q *Queries) FindImage(ctx context.Context, id uuid.UUID) (Image, error) {
 	return i, err
 }
 
-const findImageByChecksum = `-- name: FindImageByChecksum :one
-SELECT id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM images WHERE checksum = $1
-`
-
-func (q *Queries) FindImageByChecksum(ctx context.Context, checksum string) (Image, error) {
-	row := q.db.QueryRow(ctx, findImageByChecksum, checksum)
-	var i Image
-	err := row.Scan(
-		&i.ID,
-		&i.Url,
-		&i.Width,
-		&i.Height,
-		&i.Checksum,
-		&i.Date,
-		&i.Organized,
-		&i.CategorizedAt,
-		&i.CategorizedBy,
-		&i.OriginalImageID,
-	)
-	return i, err
-}
-
 const findImageIdsByPerformerIds = `-- name: FindImageIdsByPerformerIds :many
 SELECT performer_images.performer_id, performer_images.image_id
 FROM performer_images
@@ -422,43 +400,6 @@ func (q *Queries) FindStudioIdsByImageIds(ctx context.Context, dollar_1 []uuid.U
 	return items, nil
 }
 
-const findUnusedImages = `-- name: FindUnusedImages :many
-SELECT i.id, i.url, i.width, i.height, i.checksum, i.date, i.organized, i.categorized_at, i.categorized_by, i.original_image_id FROM images i JOIN unreferenced_images u ON u.id = i.id
-WHERE NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = i.id)
-LIMIT 1000
-`
-
-func (q *Queries) FindUnusedImages(ctx context.Context) ([]Image, error) {
-	rows, err := q.db.Query(ctx, findUnusedImages)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Image{}
-	for rows.Next() {
-		var i Image
-		if err := rows.Scan(
-			&i.ID,
-			&i.Url,
-			&i.Width,
-			&i.Height,
-			&i.Checksum,
-			&i.Date,
-			&i.Organized,
-			&i.CategorizedAt,
-			&i.CategorizedBy,
-			&i.OriginalImageID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getUnorganizedImageCount = `-- name: GetUnorganizedImageCount :one
 SELECT COUNT(*) FROM images
 WHERE images.organized = false AND images.categorized_at IS NOT NULL
@@ -519,20 +460,6 @@ func (q *Queries) InsertImageFile(ctx context.Context, arg InsertImageFileParams
 		&i.OriginalImageID,
 	)
 	return i, err
-}
-
-const isImageUnused = `-- name: IsImageUnused :one
-SELECT EXISTS (
-    SELECT 1 FROM unreferenced_images u WHERE u.id = $1
-    AND NOT EXISTS (SELECT 1 FROM images crop WHERE crop.original_image_id = u.id)
-) AS unused
-`
-
-func (q *Queries) IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, isImageUnused, id)
-	var unused bool
-	err := row.Scan(&unused)
-	return unused, err
 }
 
 const lockImageWrite = `-- name: LockImageWrite :exec
@@ -603,6 +530,53 @@ func (q *Queries) QueryUnorganizedImages(ctx context.Context, arg QueryUnorganiz
 		return nil, err
 	}
 	return items, nil
+}
+
+const reuseImageByChecksum = `-- name: ReuseImageByChecksum :one
+WITH matched AS (
+    SELECT i.id, i.url, i.width, i.height, i.checksum, i.date, i.organized, i.categorized_at, i.categorized_by, i.original_image_id FROM images i WHERE i.checksum = $1 FOR KEY SHARE
+), original AS (
+    SELECT i.id FROM images i WHERE i.id = (SELECT original_image_id FROM matched)
+    FOR KEY SHARE
+), reset AS (
+    DELETE FROM image_orphans
+    WHERE image_id = (SELECT id FROM matched) OR image_id = (SELECT id FROM original)
+)
+SELECT id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM matched
+WHERE original_image_id IS NULL OR EXISTS (SELECT 1 FROM original)
+`
+
+type ReuseImageByChecksumRow struct {
+	ID              uuid.UUID     `db:"id" json:"id"`
+	Url             *string       `db:"url" json:"url"`
+	Width           int           `db:"width" json:"width"`
+	Height          int           `db:"height" json:"height"`
+	Checksum        string        `db:"checksum" json:"checksum"`
+	Date            *string       `db:"date" json:"date"`
+	Organized       bool          `db:"organized" json:"organized"`
+	CategorizedAt   *time.Time    `db:"categorized_at" json:"categorized_at"`
+	CategorizedBy   uuid.NullUUID `db:"categorized_by" json:"categorized_by"`
+	OriginalImageID uuid.NullUUID `db:"original_image_id" json:"original_image_id"`
+}
+
+// Lock the match and its source while clearing their countdowns. If cleanup
+// already deleted the match, the caller can store the upload as a new image.
+func (q *Queries) ReuseImageByChecksum(ctx context.Context, checksum string) (ReuseImageByChecksumRow, error) {
+	row := q.db.QueryRow(ctx, reuseImageByChecksum, checksum)
+	var i ReuseImageByChecksumRow
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Width,
+		&i.Height,
+		&i.Checksum,
+		&i.Date,
+		&i.Organized,
+		&i.CategorizedAt,
+		&i.CategorizedBy,
+		&i.OriginalImageID,
+	)
+	return i, err
 }
 
 const setImageFileMetadata = `-- name: SetImageFileMetadata :one

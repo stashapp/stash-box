@@ -44,9 +44,9 @@ type stagedFile struct {
 func (s *Image) prepareFile(ctx context.Context, data []byte, validateUpload bool) (stagedFile, error) {
 	sum := md5.Sum(data)
 	checksum := hex.EncodeToString(sum[:])
-	row, err := s.queries.FindImageByChecksum(ctx, checksum)
+	row, err := s.queries.ReuseImageByChecksum(ctx, checksum)
 	if err == nil {
-		return stagedFile{image: converter.ImageToModelPtr(row)}, nil
+		return stagedFile{image: converter.ImageToModelPtr(queries.Image(row))}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return stagedFile{}, err
@@ -67,16 +67,27 @@ func (f stagedFile) insert(ctx context.Context, tx *queries.Queries) (*models.Im
 		return f.image, nil
 	}
 	img := f.image
-	row, err := tx.InsertImageFile(ctx, queries.InsertImageFileParams{
-		ID: img.ID, Checksum: img.Checksum, Width: img.Width, Height: img.Height,
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		row, err = tx.FindImageByChecksum(ctx, img.Checksum)
+	for {
+		row, err := tx.InsertImageFile(ctx, queries.InsertImageFileParams{
+			ID: img.ID, Checksum: img.Checksum, Width: img.Width, Height: img.Height,
+		})
+		if err == nil {
+			return converter.ImageToModelPtr(row), nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		// If cleanup removed the checksum winner before we could lock it,
+		// retry the insert with the file we already staged.
+		match, err := tx.ReuseImageByChecksum(ctx, img.Checksum)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return converter.ImageToModelPtr(queries.Image(match)), nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return converter.ImageToModelPtr(row), nil
 }
 
 func (s *Image) storeFile(ctx context.Context, file []byte, p storeParams) (*models.Image, error) {
@@ -92,9 +103,6 @@ func (s *Image) storeFile(ctx context.Context, file []byte, p storeParams) (*mod
 		return nil, err
 	}
 	if output.data == nil {
-		if err := resetRetention(ctx, s.queries, output.image); err != nil {
-			return nil, err
-		}
 		return output.image, nil
 	}
 	if err := imagetype.ValidateImageAssignment(ctx, s.queries, output.image.ID, p.types, p.date, p.inheritedTypes); err != nil {
@@ -142,8 +150,9 @@ func (s *Image) storeFile(ctx context.Context, file []byte, p storeParams) (*mod
 		if insertErr != nil {
 			return insertErr
 		}
-		if result.ID != output.image.ID || result.OriginalImageID.Valid {
-			return resetRetention(ctx, tx, result)
+		// A recrop references its source by ID, bypassing checksum reuse.
+		if result.ID == output.image.ID && p.originalID.Valid {
+			return tx.ResetImageRetention(ctx, []uuid.UUID{p.originalID.UUID})
 		}
 		return nil
 	})

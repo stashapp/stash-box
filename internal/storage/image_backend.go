@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 
+	"github.com/gofrs/uuid"
+
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
 )
@@ -15,6 +17,9 @@ func shardedKey(id string) string {
 type Backend interface {
 	WriteFile(ctx context.Context, file []byte, image *models.Image) error
 	DestroyFile(ctx context.Context, image *models.Image) error
+	// DestroyFiles reports a nil error for each confirmed deletion. Missing
+	// results and failed keys stay queued for the next cleanup run.
+	DestroyFiles(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]error, error)
 	ReadFile(ctx context.Context, image models.Image) (io.ReadCloser, int64, error)
 }
 

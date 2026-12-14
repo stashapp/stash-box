@@ -532,18 +532,6 @@ func (s *Image) FindEdits(ctx context.Context, imageID uuid.UUID) ([]models.Edit
 	return converter.EditsToModels(rows), nil
 }
 
-func (s *Image) FindUnused(ctx context.Context) ([]models.Image, error) {
-	dbImages, err := s.queries.FindUnusedImages(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return converter.ImagesToModels(dbImages), nil
-}
-
-func (s *Image) IsUnused(ctx context.Context, imageID uuid.UUID) (bool, error) {
-	return s.queries.IsImageUnused(ctx, imageID)
-}
-
 // Dataloader for images by ids
 func (s *Image) LoadIds(ctx context.Context, ids []uuid.UUID) ([]*models.Image, []error) {
 	return loadutil.One(ids,
