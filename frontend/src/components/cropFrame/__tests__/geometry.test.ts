@@ -108,6 +108,30 @@ describe("moveRect", () => {
 describe("resizeRect", () => {
   const start: CropRect = { x: 0.2, y: 0.2, width: 0.6, height: 0.6, angle: 0 };
 
+  it.each([
+    "nw",
+    "ne",
+    "sw",
+    "se",
+  ] as const)("follows the larger proportional movement at %s despite pointer drift", (handle) => {
+    const inwardX = handle.endsWith("w") ? 1 : -1;
+    const inwardY = handle.startsWith("n") ? 1 : -1;
+    const resize = (dx: number, dy: number) =>
+      resizeRect({
+        rect: { ...start, width: 0.4 },
+        handle,
+        dx: dx * inwardX,
+        dy: dy * inwardY,
+        targetAspect: 2 / 3,
+        imageAspect: 1,
+      });
+    expect(resize(-0.001, 0.15)).toEqual(resize(0, 0.15));
+    expect(resize(0.1, -0.001)).toEqual(resize(0.1, 0));
+    expect(resize(-0.001, 0.15).width).toBeCloseTo(0.3);
+    // 0.12 vertically changes width by only 0.08 for this template.
+    expect(resize(0.1, 0.12).width).toBeCloseTo(0.3);
+  });
+
   it("holds the opposite corner still", () => {
     const resized = resizeRect({
       rect: start,

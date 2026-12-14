@@ -208,9 +208,11 @@ export const resizeRect = ({
     MIN_SIZE,
     widthForHeight(MIN_SIZE, targetAspect, imageAspect),
   );
-  // Room outranks that floor: a frame outside the image is rejected by the server
+  // Compare both deltas in width units so a little sideways drift doesn't
+  // override a vertical drag. Shift-resizing follows the pinned guide below.
   const requested =
-    !pin && dx === 0 && dy !== 0
+    !pin &&
+    Math.abs(widthForHeight(dy, targetAspect, imageAspect)) > Math.abs(dx)
       ? widthForHeight(askedHeight, targetAspect, imageAspect)
       : askedWidth;
   let width = clamp(requested, Math.min(smallest, room), room);
