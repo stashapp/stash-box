@@ -32,8 +32,7 @@ Stash-box is an open-source video indexing and metadata API server for adult con
 - `make stash-box` - Full build: dependencies, generation, UI, linting, and binary
 
 ### Database Setup
-The application uses PostgreSQL extensions, created automatically by migrations (superuser required):
-- `CREATE EXTENSION IF NOT EXISTS bktree;` — pHash distance search (optional, only if installed on system)
+PostgreSQL extensions are not required.
 - Database schema migrations run automatically on startup
 - **Migrations**: Located in `internal/database/migrations/postgres/` and executed sequentially by filename
 - Default connection string: `postgres@localhost/stash-box?sslmode=disable`
@@ -118,4 +117,16 @@ The application uses PostgreSQL extensions, created automatically by migrations 
 - Default admin user (`root`) is created on first run with random password printed to stdout
 - Frontend development can use API key in `.env.development.local` to bypass login
 - Integration tests require PostgreSQL (default: `postgres@localhost/stash-box-test?sslmode=disable`)
-- pHash distance matching requires the `bktree` extension (built from the `pg-spgist_hamming` repo), installed via the production Dockerfile
+- pHash distance matching uses the shared Go index in `internal/mihamming`. The server builds it at startup and publishes changes when fingerprint mutations commit.
+
+## Deployment
+
+Stash-box runs exactly one application instance per deployment. Rely on this single-instance guarantee when designing in-memory indexes, caches, and background workers.
+
+### Notifications
+
+Use application-level trigger hooks for notifications. See `Notification.OnMoveFingerprintSubmissions` in `internal/service/notification/service.go` for an example.
+
+## Database migrations
+
+Include at most one database migration per pull request. Combine schema changes into that migration and set `schemaVersion` in `internal/database/database.go` to its number.

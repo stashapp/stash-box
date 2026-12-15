@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	db      *pgxpool.Pool
-	factory *service.Factory
+	db        *pgxpool.Pool
+	factory   *service.Factory
+	stopIndex context.CancelFunc
 )
 
 const defaultTestDB = "postgres@localhost/stash-box-test?sslmode=disable"
@@ -41,6 +42,12 @@ func pgDropAll(conn *pgxpool.Pool) {
 
 		_, _ = conn.Exec(context.TODO(), stmt)
 	}
+
+	// Standalone trigger functions and sequences survive DROP TABLE CASCADE.
+	if _, err := conn.Exec(context.TODO(), `DROP FUNCTION IF EXISTS enqueue_search_change(), notify_phash_change();
+		DROP SEQUENCE IF EXISTS phash_event_seq;`); err != nil {
+		panic(fmt.Sprintf("Could not reset search objects: %v", err))
+	}
 }
 
 func initPostgres(connString string) func() {
@@ -60,13 +67,18 @@ func initPostgres(connString string) func() {
 		panic(err)
 	}
 
-	// Create system users (root, StashBot, etc.) just like main.go does
+	ctx, cancel := context.WithCancel(context.Background())
+	stopIndex = cancel
+	if err := factory.InitializeFingerprintIndex(ctx); err != nil {
+		panic(err)
+	}
 	factory.User().CreateSystemUsers(context.TODO())
 
 	return teardownPostgres
 }
 
 func teardownPostgres() {
+	stopIndex()
 	factory.CloseSearch()
 	noDrop := os.Getenv("POSTGRES_NODROP")
 	if noDrop == "" {

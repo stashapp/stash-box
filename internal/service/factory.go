@@ -22,7 +22,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/email"
+	"github.com/stashapp/stash-box/internal/mihamming"
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/draft"
@@ -44,6 +46,7 @@ import (
 
 // Factory provides access to all services with centralized database connection management
 type Factory struct {
+	phash     *mihamming.Store
 	search    *search.Store
 	db        *pgxpool.Pool
 	searchTxn queries.WithTxnFunc
@@ -60,6 +63,7 @@ func NewFactory(pool *pgxpool.Pool, emailMgr *email.Manager) *Factory {
 		withTxn:   createWithTxnFunc(pool, nil),
 		searchTxn: createWithTxnFunc(pool, index.Committed),
 		emailMgr:  emailMgr,
+		phash:     mihamming.NewStore(pool, config.GetPHashDistance()),
 	}
 }
 
@@ -75,7 +79,7 @@ func (f *Factory) Performer() *performer.Performer {
 
 // Scene returns a SceneService instance
 func (f *Factory) Scene() *scene.Scene {
-	return scene.NewScene(queries.New(f.db), f.searchTxn, f.search)
+	return scene.NewScene(queries.New(f.db), f.searchTxn, f.search, f.phash)
 }
 
 // Studio returns a StudioService instance
@@ -134,7 +138,11 @@ func (f *Factory) ModAudit() *mod_audit.ModAuditService {
 
 // Fingerprint returns a Fingerprint clustering service instance
 func (f *Factory) Fingerprint() *fingerprint.Fingerprint {
-	return fingerprint.New(queries.New(f.db))
+	return fingerprint.New(queries.New(f.db), f.phash)
+}
+
+func (f *Factory) InitializeFingerprintIndex(ctx context.Context) error {
+	return f.phash.Listen(ctx)
 }
 
 func (f *Factory) InitializeSearch(ctx context.Context) error {

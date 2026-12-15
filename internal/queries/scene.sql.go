@@ -422,15 +422,10 @@ func (q *Queries) FindScenesByFingerprintsExactWithHash(ctx context.Context, has
 const findScenesByFullFingerprintsWithHash = `-- name: FindScenesByFullFingerprintsWithHash :many
 
 SELECT scenes.id, scenes.title, scenes.details, scenes.studio_id, scenes.created_at, scenes.updated_at, scenes.duration, scenes.director, scenes.deleted, scenes.code, scenes.date, scenes.production_date, matches.hash FROM (
-    -- Return the query phash from UNNEST so callers can route results back to
-    -- the input fingerprint when distance > 0 and the stored hash differs.
-    SELECT SFP.scene_id AS id, phash::BIGINT AS hash
-    FROM UNNEST($1::BIGINT[]) phash
-    JOIN fingerprints FP ON FP.hash <@ (phash, $2::INTEGER)
-        AND FP.algorithm = 'PHASH'
-    JOIN scene_fingerprints SFP ON SFP.fingerprint_id = FP.id
-    WHERE $1::BIGINT[] IS NOT NULL AND array_length($1::BIGINT[], 1) > 0
-    GROUP BY SFP.scene_id, phash
+    SELECT SFP.scene_id AS id, phash_matches.hash::bigint AS hash
+    FROM (SELECT unnest($1::int[]) AS id,
+                 unnest($2::bigint[]) AS hash) phash_matches
+    JOIN scene_fingerprints SFP ON SFP.fingerprint_id = phash_matches.id
 
     UNION
 
@@ -445,9 +440,9 @@ JOIN scenes ON scenes.id = matches.id AND scenes.deleted = FALSE
 `
 
 type FindScenesByFullFingerprintsWithHashParams struct {
-	Phashes  []int64 `db:"phashes" json:"phashes"`
-	Distance int     `db:"distance" json:"distance"`
-	Hashes   []int64 `db:"hashes" json:"hashes"`
+	FingerprintIds []int   `db:"fingerprint_ids" json:"fingerprint_ids"`
+	Targets        []int64 `db:"targets" json:"targets"`
+	Hashes         []int64 `db:"hashes" json:"hashes"`
 }
 
 type FindScenesByFullFingerprintsWithHashRow struct {
@@ -457,7 +452,7 @@ type FindScenesByFullFingerprintsWithHashRow struct {
 
 // Scene fingerprints (use fingerprint.sql for most fingerprint operations)
 func (q *Queries) FindScenesByFullFingerprintsWithHash(ctx context.Context, arg FindScenesByFullFingerprintsWithHashParams) ([]FindScenesByFullFingerprintsWithHashRow, error) {
-	rows, err := q.db.Query(ctx, findScenesByFullFingerprintsWithHash, arg.Phashes, arg.Distance, arg.Hashes)
+	rows, err := q.db.Query(ctx, findScenesByFullFingerprintsWithHash, arg.FingerprintIds, arg.Targets, arg.Hashes)
 	if err != nil {
 		return nil, err
 	}

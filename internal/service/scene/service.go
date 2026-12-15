@@ -11,6 +11,7 @@ import (
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/converter"
+	"github.com/stashapp/stash-box/internal/mihamming"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/search"
@@ -20,16 +21,18 @@ import (
 
 // Scene handles scene-related operations
 type Scene struct {
+	phash   *mihamming.Store
 	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewScene creates a new scene service
-func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store) *Scene {
+func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store, phash *mihamming.Store) *Scene {
 	return &Scene{
 		index:   index,
 		queries: queries,
+		phash:   phash,
 		withTxn: withTxn,
 	}
 }
@@ -87,11 +90,18 @@ func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerpr
 
 	var rows []queries.FindScenesByFullFingerprintsWithHashRow
 	var err error
-	if distance > 0 {
-		rows, err = s.queries.FindScenesByFullFingerprintsWithHash(ctx, queries.FindScenesByFullFingerprintsWithHashParams{
-			Phashes:  phashes,
-			Hashes:   hashes,
-			Distance: distance,
+	if len(phashes) > 0 {
+		err = s.phash.Read(ctx, func(q *queries.Queries, index mihamming.Snapshot) error {
+			args := queries.FindScenesByFullFingerprintsWithHashParams{Hashes: hashes}
+			err := index.Search(ctx, phashes, distance, func(target int64, match mihamming.Entry) {
+				args.FingerprintIds = append(args.FingerprintIds, match.ID)
+				args.Targets = append(args.Targets, target)
+			})
+			if err != nil {
+				return err
+			}
+			rows, err = q.FindScenesByFullFingerprintsWithHash(ctx, args)
+			return err
 		})
 	} else {
 		var exactRows []queries.FindScenesByFingerprintsExactWithHashRow
