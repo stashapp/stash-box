@@ -42,7 +42,7 @@ func generate() error {
 			return fmt.Errorf("invalid emoji data line %q", line)
 		}
 		var entry strings.Builder
-		for _, point := range strings.Fields(points) {
+		for point := range strings.FieldsSeq(points) {
 			cp, err := strconv.ParseInt(point, 16, 32)
 			if err != nil {
 				return err
