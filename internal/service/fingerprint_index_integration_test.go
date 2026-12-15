@@ -55,8 +55,8 @@ func TestFingerprintIndexLifecycle(t *testing.T) {
 		}
 		exec(string(data))
 	}
-	cache := mihamming.NewCache(db, 4)
-	if err := cache.Listen(ctx); err != nil {
+	store := mihamming.NewStore(db, 4)
+	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
 	}
 	check := func(want map[int]int64) {
@@ -64,7 +64,7 @@ func TestFingerprintIndexLifecycle(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			got := map[int]int64{}
-			err := cache.Read(ctx, func(_ *queries.Queries, s mihamming.Snapshot) error {
+			err := store.Read(ctx, func(_ *queries.Queries, s mihamming.Snapshot) error {
 				return s.Search(ctx, []int64{10, 20, 30, 40}, 0, func(_ int64, e mihamming.Entry) { got[e.ID] = e.Hash })
 			})
 			if err != nil {

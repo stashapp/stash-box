@@ -46,7 +46,7 @@ import (
 
 // Factory provides access to all services with centralized database connection management
 type Factory struct {
-	phash     *mihamming.Cache
+	phash     *mihamming.Store
 	search    *search.Store
 	db        *pgxpool.Pool
 	searchTxn queries.WithTxnFunc
@@ -63,7 +63,7 @@ func NewFactory(pool *pgxpool.Pool, emailMgr *email.Manager) *Factory {
 		withTxn:   createWithTxnFunc(pool, nil),
 		searchTxn: createWithTxnFunc(pool, index.Committed),
 		emailMgr:  emailMgr,
-		phash:     mihamming.NewCache(pool, config.GetPHashDistance()),
+		phash:     mihamming.NewStore(pool, config.GetPHashDistance()),
 	}
 }
 

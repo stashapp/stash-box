@@ -21,12 +21,12 @@ const (
 
 // Fingerprint is the cluster service.
 type Fingerprint struct {
-	phash   *mihamming.Cache
+	phash   *mihamming.Store
 	queries *queries.Queries
 }
 
 // New creates a new Fingerprint service.
-func New(q *queries.Queries, phash *mihamming.Cache) *Fingerprint {
+func New(q *queries.Queries, phash *mihamming.Store) *Fingerprint {
 	return &Fingerprint{queries: q, phash: phash}
 }
 

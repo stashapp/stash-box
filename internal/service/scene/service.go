@@ -21,14 +21,14 @@ import (
 
 // Scene handles scene-related operations
 type Scene struct {
-	phash   *mihamming.Cache
+	phash   *mihamming.Store
 	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewScene creates a new scene service
-func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store, phash *mihamming.Cache) *Scene {
+func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store, phash *mihamming.Store) *Scene {
 	return &Scene{
 		index:   index,
 		queries: queries,

@@ -14,7 +14,7 @@ import (
 )
 
 // Listen builds the startup snapshot and owns one connection until ctx ends.
-func (c *Cache) Listen(ctx context.Context) error {
+func (c *Store) Listen(ctx context.Context) error {
 	conn, err := c.subscribe(ctx)
 	if err != nil {
 		return err
@@ -44,7 +44,7 @@ func (c *Cache) Listen(ctx context.Context) error {
 	return nil
 }
 
-func (c *Cache) subscribe(ctx context.Context) (*pgx.Conn, error) {
+func (c *Store) subscribe(ctx context.Context) (*pgx.Conn, error) {
 	cfg := c.pool.Config().ConnConfig
 	cfg.RuntimeParams["application_name"] += "-phash-listener"
 	conn, err := pgx.ConnectConfig(ctx, cfg)
@@ -66,7 +66,7 @@ func (c *Cache) subscribe(ctx context.Context) (*pgx.Conn, error) {
 	return conn, nil
 }
 
-func (c *Cache) consume(ctx context.Context, conn *pgx.Conn) error {
+func (c *Store) consume(ctx context.Context, conn *pgx.Conn) error {
 	for {
 		first, err := conn.WaitForNotification(ctx)
 		if err != nil {

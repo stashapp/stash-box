@@ -48,7 +48,8 @@ func (s *publishedShard) Matches(dst []Entry, target int64, radius int) []Entry 
 	return dst
 }
 
-type Cache struct {
+// Store maintains an in-memory pHash index and publishes immutable snapshots for readers.
+type Store struct {
 	layout   layout
 	pool     *pgxpool.Pool
 	mu       sync.RWMutex
@@ -56,12 +57,12 @@ type Cache struct {
 	snapshot Snapshot
 }
 
-func NewCache(pool *pgxpool.Pool, distance int) *Cache {
-	return &Cache{pool: pool, layout: layoutForDistance(distance)}
+func NewStore(pool *pgxpool.Pool, distance int) *Store {
+	return &Store{pool: pool, layout: layoutForDistance(distance)}
 }
 
 // Initialize loads the authoritative rows before the server accepts requests.
-func (c *Cache) Initialize(ctx context.Context) error {
+func (c *Store) Initialize(ctx context.Context) error {
 	conn, err := c.pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -70,7 +71,7 @@ func (c *Cache) Initialize(ctx context.Context) error {
 	return c.load(ctx, conn)
 }
 
-func (c *Cache) load(ctx context.Context, conn interface {
+func (c *Store) load(ctx context.Context, conn interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }) error {
 	rows, err := conn.Query(ctx, "SELECT id,hash FROM fingerprints WHERE algorithm='PHASH' ORDER BY id")
@@ -109,7 +110,7 @@ func (c *Cache) load(ctx context.Context, conn interface {
 	return nil
 }
 
-func (c *Cache) publish() {
+func (c *Store) publish() {
 	result := make(Snapshot, 0, len(c.shards))
 	for _, k := range slices.Sorted(maps.Keys(c.shards)) {
 		s := c.shards[k]
@@ -122,7 +123,7 @@ func (c *Cache) publish() {
 	c.snapshot = result
 }
 
-func (c *Cache) apply(ids []int, live map[int]int64) {
+func (c *Store) apply(ids []int, live map[int]int64) {
 	grouped := make(map[int][]int)
 	for _, id := range ids {
 		key := id >> shardBits
@@ -180,7 +181,7 @@ func (c *Cache) apply(ids []int, live map[int]int64) {
 	c.publish()
 }
 
-func (c *Cache) Read(ctx context.Context, fn func(*queries.Queries, Snapshot) error) error {
+func (c *Store) Read(ctx context.Context, fn func(*queries.Queries, Snapshot) error) error {
 	conn, err := c.pool.Acquire(ctx)
 	if err != nil {
 		return err

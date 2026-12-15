@@ -3,19 +3,19 @@ package mihamming
 import "testing"
 
 func TestPublishedSnapshotsSurviveChangesAndCompaction(t *testing.T) {
-	cache := NewCache(nil, 4)
-	cache.shards = make(map[int]publishedShard)
+	store := NewStore(nil, 4)
+	store.shards = make(map[int]publishedShard)
 	live := make(map[int]int64)
 	var ids []int
 	for id := 1; id <= compactAfter; id++ {
 		ids = append(ids, id)
 		live[id] = int64(id)
 	}
-	cache.apply(ids, live)
-	base := cache.snapshot
-	cache.apply([]int{1, 2}, map[int]int64{2: 900})
-	updated := cache.snapshot
-	cache.apply(ids, nil)
+	store.apply(ids, live)
+	base := store.snapshot
+	store.apply([]int{1, 2}, map[int]int64{2: 900})
+	updated := store.snapshot
+	store.apply(ids, nil)
 	check := func(s Snapshot, hash int64, want int) {
 		t.Helper()
 		var count int
@@ -30,5 +30,5 @@ func TestPublishedSnapshotsSurviveChangesAndCompaction(t *testing.T) {
 	check(updated, 1, 0)
 	check(updated, 2, 0)
 	check(updated, 900, 1)
-	check(cache.snapshot, 900, 0)
+	check(store.snapshot, 900, 0)
 }
