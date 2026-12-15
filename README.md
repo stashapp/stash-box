@@ -19,8 +19,6 @@ You can find a `docker-compose` file for production deployment [here](docker/pro
 
 If you already have PostgreSQL installed, you can install stash-box on its own from [Docker Hub](https://hub.docker.com/r/stashapp/stash-box).
 
-For existing installations, back up the database and run migrations through version 80 with the old PostgreSQL image before switching to the stock image. The migrations remove the legacy search indexes and leave installed extensions in place. Check for other dependencies before removing unused `bktree` or `pg_search` extensions and any corresponding preload settings. Keep the same PostgreSQL major version and data directory unless you also perform a PostgreSQL upgrade.
-
 # Bare-metal install
 
 Stash-box supports macOS, Windows, and Linux. Releases for Windows and Linux can be found [here](https://github.com/stashapp/stash-box/releases).

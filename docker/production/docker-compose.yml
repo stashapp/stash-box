@@ -6,12 +6,11 @@ services:
     image: postgres:18
     restart: always
     environment:
-      PGDATA: /var/lib/postgresql/data
       POSTGRES_USER: <USER>
       POSTGRES_PASSWORD: <PASSWORD>
       POSTGRES_DB: <DATABASE>
     volumes:
-      - /pgdata:/var/lib/postgresql/data
+      - /pgdata:/var/lib/postgresql
 
   stash-box:
     container_name: stash-box
