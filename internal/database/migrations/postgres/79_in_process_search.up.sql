@@ -36,7 +36,6 @@ DROP FUNCTION IF EXISTS upsert_scene_search(sid UUID);
 DROP FUNCTION IF EXISTS upsert_studio_search(sid UUID);
 DROP FUNCTION IF EXISTS upsert_tag_search(tid UUID);
 DROP TABLE IF EXISTS scene_search, performer_search, studio_search, tag_search;
-DROP EXTENSION IF EXISTS pg_search;
 
 CREATE FUNCTION enqueue_search_change() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE

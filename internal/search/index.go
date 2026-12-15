@@ -337,24 +337,18 @@ func fuzzy(w, term string) bool {
 	return false
 }
 
-// Names and disambiguations accept individual words. An alias must contain the whole phrase.
-func performerPhrase(fields, words []string, phrase string) (float64, bool) {
-	if strings.Contains(fields[0], phrase) {
-		return 10, true
-	}
-	for _, word := range words {
-		for _, f := range fields[:2] {
-			if strings.Contains(f, " "+word+" ") {
-				return 0, true
-			}
-		}
+// A word found only in aliases counts toward coverage and weight only when
+// a single alias contains the entire query phrase.
+func performerWordMatches(fields []string, word, phrase string) bool {
+	if len(fields) <= 2 || strings.Contains(fields[0], word) || strings.Contains(fields[1], word) {
+		return true
 	}
 	for _, alias := range fields[2:] {
 		if strings.Contains(alias, phrase) {
-			return 0, true
+			return true
 		}
 	}
-	return 0, false
+	return false
 }
 
 func tagScore(fields, words []string) int {
@@ -407,6 +401,7 @@ func (x *index) ranked(kind Kind, term string, limit, offset int, gender *string
 		x.scratch.Put(buf)
 	}()
 	scores := buf.scores
+	checkAliases := kind == Performer && len(ws) > 1
 	seen := map[string]bool{}
 	for _, w := range ws {
 		if seen[w] {
@@ -432,7 +427,14 @@ func (x *index) ranked(kind Kind, term string, limit, offset int, gender *string
 		}
 		ps := x.posts[id]
 		idf := math.Log1p((float64(len(x.ids)-len(ps)) + .5) / (float64(len(ps)) + .5))
+		var paddedWord string
+		if checkAliases {
+			paddedWord = " " + w + " "
+		}
 		for _, p := range ps {
+			if checkAliases && !performerWordMatches(x.metadata[p.doc].phrases, paddedWord, phrase) {
+				continue
+			}
 			v := &scores[p.doc]
 			if v.coverage == 0 {
 				buf.touched = append(buf.touched, p.doc)
@@ -467,12 +469,8 @@ func (x *index) ranked(kind Kind, term string, limit, offset int, gender *string
 		if gender != nil && metadata.gender != *gender {
 			continue
 		}
-		if kind == Performer {
-			boost, match := performerPhrase(metadata.phrases, ws, phrase)
-			if !match {
-				continue
-			}
-			v.weight += boost
+		if kind == Performer && strings.Contains(metadata.phrases[0], phrase) {
+			v.weight += 10
 		}
 		if kind == Tag {
 			v.coverage = tagScore(metadata.phrases, ws)
