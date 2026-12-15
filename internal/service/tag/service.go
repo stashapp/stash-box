@@ -9,19 +9,22 @@ import (
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
 )
 
 // Service handles tag-related operations
 type Tag struct {
+	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewTag creates a new tag service
-func NewTag(queries *queries.Queries, withTxn queries.WithTxnFunc) *Tag {
+func NewTag(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store) *Tag {
 	return &Tag{
+		index:   index,
 		queries: queries,
 		withTxn: withTxn,
 	}
@@ -205,11 +208,23 @@ func (s *Tag) QueryCategories(ctx context.Context) (int, []models.TagCategory, e
 }
 
 func (s *Tag) SearchTags(ctx context.Context, term string, limit int) ([]models.Tag, error) {
-	tags, err := s.queries.SearchTags(ctx, queries.SearchTagsParams{
-		Term:  &term,
-		Limit: int32(limit),
-	})
-	return converter.TagsToModels(tags), err
+	r, err := s.index.Search(ctx, search.Tag, term, limit, 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	rows, errs := s.LoadIds(ctx, r.IDs)
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := make([]models.Tag, 0, len(rows))
+	for _, t := range rows {
+		if t != nil {
+			out = append(out, *t)
+		}
+	}
+	return out, nil
 }
 
 func createAliases(ctx context.Context, tx *queries.Queries, tagID uuid.UUID, aliases []string) error {

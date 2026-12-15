@@ -45,6 +45,10 @@ func main() {
 	if err := fac.InitializeFingerprintIndex(context.Background()); err != nil {
 		panic(err)
 	}
+	defer fac.CloseSearch()
+	if err := fac.InitializeSearch(context.Background()); err != nil {
+		panic(err)
+	}
 	fac.User().CreateSystemUsers(context.Background())
 	bootstrapAdminFromEnv(context.Background(), fac)
 	api.Start(*fac, frontend.FS)

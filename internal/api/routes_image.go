@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"time"
 
@@ -98,7 +97,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, readSpan := otel.Tracer(tracerName).Start(ctx, "image.Read")
-	reader, size, err := imageService.Read(*databaseImage)
+	reader, size, err := imageService.Read(ctx, *databaseImage)
 	tracing.RecordError(readSpan, err)
 	readSpan.End()
 	if err != nil {
@@ -195,9 +194,6 @@ func faviconContentType(data []byte) string {
 	return http.DetectContentType(data)
 }
 
-// Limit allowed sizes to prevent abuse
-var allowedSizes = []int{300, 600, 1280}
-
 func getImageSize(r *http.Request) (int, error) {
 	maxSize := 0
 	querySize := r.FormValue("size")
@@ -206,7 +202,7 @@ func getImageSize(r *http.Request) (int, error) {
 	// Skip resize
 	case querySize != "":
 		size, err := strconv.Atoi(querySize)
-		if err != nil || !slices.Contains(allowedSizes, size) {
+		if err != nil || !cache.IsAllowedSize(size) {
 			return 0, err
 		}
 		return size, err

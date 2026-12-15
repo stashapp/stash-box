@@ -42,6 +42,12 @@ func pgDropAll(conn *pgxpool.Pool) {
 
 		_, _ = conn.Exec(context.TODO(), stmt)
 	}
+
+	// Standalone trigger functions and sequences survive DROP TABLE CASCADE.
+	if _, err := conn.Exec(context.TODO(), `DROP FUNCTION IF EXISTS enqueue_search_change(), notify_phash_change();
+		DROP SEQUENCE IF EXISTS phash_event_seq;`); err != nil {
+		panic(fmt.Sprintf("Could not reset search objects: %v", err))
+	}
 }
 
 func initPostgres(connString string) func() {
@@ -57,7 +63,10 @@ func initPostgres(connString string) func() {
 	db = database.Initialize(connString)
 	factory = service.NewFactory(db, nil) // nil EmailManager is fine for tests
 
-	// Create system users (root, StashBot, etc.) just like main.go does
+	if err := factory.InitializeSearch(context.Background()); err != nil {
+		panic(err)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	stopIndex = cancel
 	if err := factory.InitializeFingerprintIndex(ctx); err != nil {
@@ -70,6 +79,7 @@ func initPostgres(connString string) func() {
 
 func teardownPostgres() {
 	stopIndex()
+	factory.CloseSearch()
 	noDrop := os.Getenv("POSTGRES_NODROP")
 	if noDrop == "" {
 		pgDropAll(db)
@@ -109,3 +119,6 @@ func TestWithDatabase(m *testing.M, populater DatabasePopulater) {
 func Factory() *service.Factory {
 	return factory
 }
+
+// Pool returns the database used by this integration test run.
+func Pool() *pgxpool.Pool { return db }

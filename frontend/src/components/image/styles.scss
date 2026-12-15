@@ -100,8 +100,7 @@ button.Image {
   }
 
   .modal-content {
-    backdrop-filter: blur(6px);
-    background-color: rgba(0 0 0 / 75%);
+    background-color: #101010;
   }
 
   .modal-body {
@@ -279,6 +278,17 @@ button.Image {
       position: absolute;
       right: 0.25rem;
     }
+  }
+
+  &-recrop {
+    font-size: inherit;
+    padding: 0;
+    vertical-align: baseline;
+  }
+
+  // Off-aspect is folded into this link rather than a second badge
+  &-recrop-off-aspect {
+    font-weight: bold;
   }
 }
 

@@ -223,7 +223,11 @@ func expandClosure(
 				scenes[sceneID] = struct{}{}
 			}
 			for _, c := range candidates {
-				acceptableIDs[c.id] = c.hash
+				// A pending delete notification can leave an orphan in the
+				// snapshot. Don't use it to connect otherwise unrelated scenes.
+				if len(scenesByFP[c.id]) > 0 {
+					acceptableIDs[c.id] = c.hash
+				}
 			}
 		}
 

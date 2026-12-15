@@ -19,6 +19,8 @@ You can find a `docker-compose` file for production deployment [here](docker/pro
 
 If you already have PostgreSQL installed, you can install stash-box on its own from [Docker Hub](https://hub.docker.com/r/stashapp/stash-box).
 
+For existing installations, back up the database and run migrations through version 80 with the old PostgreSQL image before switching to the stock image. The migrations remove the legacy search indexes and leave installed extensions in place. Check for other dependencies before removing unused `bktree` or `pg_search` extensions and any corresponding preload settings. Keep the same PostgreSQL major version and data directory unless you also perform a PostgreSQL upgrade.
+
 # Bare-metal install
 
 Stash-box supports macOS, Windows, and Linux. Releases for Windows and Linux can be found [here](https://github.com/stashapp/stash-box/releases).
@@ -30,14 +32,11 @@ To build stash-box on linux [libvips](https://www.libvips.org/) must be installe
 
 1. Run `make` to build the application.
 2. Stash-box requires access to a PostgreSQL database server. Suppose stash-box doesn't find a configuration file (defaults to `stash-box-config.yml` in the current directory). In that case, it will generate a default configuration file with a default PostgreSQL connection string (`postgres@localhost/stash-box?sslmode=disable`). You can adjust the connection string as needed.
-3. The database must be created and available. If the PostgreSQL user is not a superuser, run `CREATE EXTENSION pg_search CASCADE;` by a superuser before rerunning Stash-box. If the schema is not present, it will be created within the database.
+3. Create the database and grant the application user permission to create schema objects. No PostgreSQL extensions are required.
 4. The `sslmode` parameter is documented [here](https://godoc.org/github.com/lib/pq). Use `sslmode=disable` to not use SSL for the database connection. The default is `require`.
 5. After ensuring the database connection and availability, rerun Stash-box.
 
-The provided production PostgreSQL image includes ParadeDB and its pgvector dependency.
-For an independently managed PostgreSQL server, install both extensions, add
-`pg_search` to `shared_preload_libraries`, and restart PostgreSQL before starting
-Stash-box.
+Stash-box builds the text search and pHash indexes in memory at startup. It updates them asynchronously after database changes commit.
 
 #### Schema migrations and initial Admin user
 The second time that stash-box is run, stash-box will run the schema migrations to create the required tables. It will also generate a `root` user with a random password and an API key. These credentials are printed once to stdout and are not logged. The system will regenerate the root user on startup if it does not exist. You can force the system to create a new root user by deleting the root user row from the database and restarting Stash-box. You'll need to capture the console output with your Admin user on the first successful StashDB executable start. Otherwise, you will need to allow Postgres to re-create the database before it will re-post a new `root` user.
@@ -96,6 +95,9 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `image_backend` | (`file`) | Storage solution for images. Can be set to either `file` or `s3`. |
 | `image_jpeg_quality` | `75` | Quality setting when resizing JPEG images. Valid values are 0-100. |
 | `image_max_size` | (none) | Max size of image, if no size is specified. Omit to return full size. |
+| `image_retention_historical` | `-1` | Days to keep previously published images after removal. The default preserves them indefinitely. |
+| `image_retention_orphans` | `30` | Days to keep unpublished, unused images after the daily job first detects them. Use `-1` to keep indefinitely. A minimum of one day applies even at `0` to allow uploads awaiting submission. |
+| `image_retention_originals` | `30` | Days to keep a source after all its published crops are locked. Use `-1` to keep indefinitely or `0` to save only the crop on cropped uploads and expire eligible sources at the next daily check. |
 | `image_resizing.enabled` | false | Whether to resize images shown in the frontend. |
 | `image_resizing.cache_path` | (none) | Folder in which resized images will be saved for later requests. Recommended when resizing is enabled. |
 | `image_resizing.min_size` | (none) | Only resize images above a certain size |
@@ -122,6 +124,12 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `autocert.domain` | (none) | The domain to generate certificates for.|
 | `autocert.email` | (none) | A valid email. Will be submitted to Let's Encrypt, but otherwise not made public. |
 | `mod_audit_retention_days` | 30 | Number of days to retain audit logs of moderator actions. Set `0` to disable. |
+
+### Image retention
+
+The daily cleanup job protects images attached to performers, scenes or studios. Drafts and pending edits protect both the images they reference and their crop originals. Once those protections end, an image added or removed by any applied edit follows the historical policy, even if a crop still uses it. Rejected, cancelled and failed edits do not establish publication. Direct gallery changes without an applied edit leave no publication record once detached.
+
+The daily job keeps a source while any gallery crop using it is unlocked. The countdown starts at the first daily check after the last crop is locked and any pending submissions have cleared. Unlocking or recropping resets the timer. When an original expires, existing crops keep their own files and future crops use those files. If no crop remains in a gallery, an unpublished source follows the general orphan policy with a fresh grace period.
 
 ## SSL (HTTPS)
 

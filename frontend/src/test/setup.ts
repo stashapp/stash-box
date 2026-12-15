@@ -52,4 +52,24 @@ if (typeof window !== "undefined") {
   if (!Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = () => {};
   }
+
+  // A local file preview needs an object URL.
+  if (!window.URL.createObjectURL) {
+    window.URL.createObjectURL = () => "blob:stub";
+    window.URL.revokeObjectURL = () => {};
+  }
+
+  // A pointer drag needs capture to survive leaving the element
+  for (const method of [
+    "setPointerCapture",
+    "releasePointerCapture",
+    "hasPointerCapture",
+  ] as const) {
+    if (!Element.prototype[method]) {
+      Object.defineProperty(Element.prototype, method, {
+        value: () => false,
+        writable: true,
+      });
+    }
+  }
 }

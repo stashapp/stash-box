@@ -16,6 +16,8 @@ jobs:
         with:
           go-version: 1.27.x
       - run: mkdir frontend/build && touch frontend/build/dummy
+      - name: Generate emoji data
+        run: go generate ./internal/search
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

@@ -1,7 +1,21 @@
 -- name: CreateImage :one
-INSERT INTO images (id, url, width, height, checksum, date, organized, categorized_at, categorized_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO images (id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
+
+-- name: InsertImageFile :one
+INSERT INTO images (id, checksum, width, height) VALUES ($1, $2, $3, $4)
+ON CONFLICT (checksum) DO NOTHING
+RETURNING *;
+
+-- name: SetImageFileMetadata :one
+UPDATE images
+SET url = $2, date = $3, categorized_at = $4, categorized_by = $5, original_image_id = $6
+WHERE id = $1 RETURNING *;
+
+-- name: LockImageWrite :exec
+-- Synchronize ambiguous commit recovery only with the transaction staging this UUID.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(image_id)::uuid::text, 0));
 
 -- name: UpdateImage :one
 UPDATE images SET url = $2, date = $3, categorized_at = $4, categorized_by = $5 WHERE id = $1
@@ -46,8 +60,20 @@ DELETE FROM images WHERE id = $1;
 -- name: FindImage :one
 SELECT * FROM images WHERE id = $1;
 
--- name: FindImageByChecksum :one
-SELECT * FROM images WHERE checksum = $1;
+-- name: ReuseImageByChecksum :one
+-- Lock the match and its source while clearing their countdowns. If cleanup
+-- already deleted the match, the caller can store the upload as a new image.
+WITH matched AS (
+    SELECT i.* FROM images i WHERE i.checksum = $1 FOR KEY SHARE
+), original AS (
+    SELECT i.id FROM images i WHERE i.id = (SELECT original_image_id FROM matched)
+    FOR KEY SHARE
+), reset AS (
+    DELETE FROM image_orphans
+    WHERE image_id = (SELECT id FROM matched) OR image_id = (SELECT id FROM original)
+)
+SELECT * FROM matched
+WHERE original_image_id IS NULL OR EXISTS (SELECT 1 FROM original);
 
 -- name: FindEditsByImageID :many
 SELECT edits.*
@@ -70,49 +96,6 @@ WHERE studios.id = $1;
 
 -- name: FindImagesByIds :many
 SELECT * FROM images WHERE id = ANY($1::UUID[]);
-
--- name: FindUnusedImages :many
--- Missing added_images keys yield no rows.
-SELECT images.* from images
-LEFT JOIN scene_images ON scene_images.image_id = images.id
-LEFT JOIN performer_images ON performer_images.image_id = images.id
-LEFT JOIN studio_images ON studio_images.image_id = images.id
-LEFT JOIN (
-    SELECT (jsonb_array_elements(data#>'{new_data,added_images}')->>0)::uuid AS image_id
-    FROM edits
-    WHERE status = 'PENDING'
-) edit_images ON edit_images.image_id = images.id
-LEFT JOIN (
-    SELECT id, (data->>'image')::uuid AS image_id
-    FROM drafts
-) drafts ON images.id = drafts.image_id
-WHERE scene_images.scene_id IS NULL
-AND performer_images.performer_id IS NULL
-AND studio_images.studio_id IS NULL
-AND edit_images.image_id IS NULL
-AND drafts.id IS NULL
-LIMIT 1000;
-
--- name: IsImageUnused :one
-SELECT COUNT(*) > 0 AS unused from images
-LEFT JOIN scene_images ON scene_images.image_id = images.id
-LEFT JOIN performer_images ON performer_images.image_id = images.id
-LEFT JOIN studio_images ON studio_images.image_id = images.id
-LEFT JOIN (
-    SELECT (jsonb_array_elements(data#>'{new_data,added_images}')->>0)::uuid AS image_id
-    FROM edits
-    WHERE status = 'PENDING'
-) edit_images ON edit_images.image_id = images.id
-LEFT JOIN (
-    SELECT id, (data->>'image')::uuid AS image_id
-    FROM drafts
-) drafts ON images.id = drafts.image_id
-WHERE images.id = $1
-AND scene_images.scene_id IS NULL
-AND performer_images.performer_id IS NULL
-AND studio_images.studio_id IS NULL
-AND edit_images.image_id IS NULL
-AND drafts.id IS NULL;
 
 -- name: FindImageIdsBySceneIds :many
 SELECT scene_images.scene_id, scene_images.image_id

@@ -7,10 +7,7 @@ import (
 	"testing"
 
 	"github.com/gofrs/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/stashapp/stash-box/internal/models"
-	"github.com/stashapp/stash-box/internal/queries"
-	performerservice "github.com/stashapp/stash-box/internal/service/performer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -129,7 +126,7 @@ func TestPerformerSearchRankingRegressions(t *testing.T) {
 	}
 }
 
-func TestPerformerSearchWithGenericSessionPlan(t *testing.T) {
+func TestPerformerSearchPageCountAndFacets(t *testing.T) {
 	runner := createSearchTestRunner(t)
 	ids := make(map[models.GenderEnum]uuid.UUID)
 	for _, gender := range []models.GenderEnum{models.GenderEnumFemale, models.GenderEnumMale} {
@@ -146,28 +143,11 @@ func TestPerformerSearchWithGenericSessionPlan(t *testing.T) {
 		})
 	}
 
-	connString := os.Getenv("POSTGRES_DB")
-	if connString == "" {
-		connString = "postgres@localhost/stash-box-test?sslmode=disable"
-	}
-	conn, err := pgx.Connect(runner.ctx, "postgres://"+connString)
-	require.NoError(t, err)
-	defer conn.Close(runner.ctx)
-	_, err = conn.Exec(runner.ctx, "SET plan_cache_mode = force_generic_plan")
-	require.NoError(t, err)
-
-	// Keep all queries on one connection. The service must override generic
-	// planning inside each search transaction without changing the session.
-	search := performerservice.NewPerformer(queries.New(conn), func(fn func(*queries.Queries) error) error {
-		return pgx.BeginFunc(runner.ctx, conn, func(tx pgx.Tx) error {
-			return fn(queries.New(tx))
-		})
-	})
-	female, male := string(models.GenderEnumFemale), string(models.GenderEnumMale)
+	female, male := models.GenderEnumFemale, models.GenderEnumMale
 	for _, tc := range []struct {
 		name    string
 		term    string
-		gender  *string
+		gender  *models.GenderEnum
 		genders []models.GenderEnum
 	}{
 		{"unfiltered", "PlanProbePerformers", nil, []models.GenderEnum{models.GenderEnumFemale, models.GenderEnumMale}},
@@ -177,7 +157,7 @@ func TestPerformerSearchWithGenericSessionPlan(t *testing.T) {
 		{"no matches", "PlanProbeMissing398217", nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			params := &models.PerformerSearchParams{Term: tc.term, FilterGender: tc.gender, Limit: 25}
+			filter := &models.PerformerSearchFilter{Gender: tc.gender}
 			var expectedIDs []uuid.UUID
 			var expectedFacets []models.GenderFacet
 			for _, gender := range tc.genders {
@@ -185,23 +165,22 @@ func TestPerformerSearchWithGenericSessionPlan(t *testing.T) {
 				expectedFacets = append(expectedFacets, models.GenderFacet{Gender: gender, Count: 1})
 			}
 			for range 6 {
-				page, err := search.SearchPerformerPage(runner.ctx, params)
+				result, err := runner.resolver.Query().SearchPerformers(runner.ctx, tc.term, nil, nil, nil, filter)
+				require.NoError(t, err)
+				page, err := runner.resolver.QueryPerformersResultType().Performers(runner.ctx, result)
 				require.NoError(t, err)
 				var actualIDs []uuid.UUID
 				for _, p := range page {
 					actualIDs = append(actualIDs, p.ID)
 				}
 				assert.ElementsMatch(t, expectedIDs, actualIDs)
-				count, err := search.SearchPerformerCount(runner.ctx, params)
+				count, err := runner.resolver.QueryPerformersResultType().Count(runner.ctx, result)
 				require.NoError(t, err)
 				assert.Equal(t, len(expectedIDs), count)
-				facets, err := search.SearchPerformerFacets(runner.ctx, params)
+				facets, err := runner.resolver.QueryPerformersResultType().Facets(runner.ctx, result)
 				require.NoError(t, err)
 				assert.ElementsMatch(t, expectedFacets, facets.Genders)
 			}
-			var mode string
-			require.NoError(t, conn.QueryRow(runner.ctx, "SHOW plan_cache_mode").Scan(&mode))
-			assert.Equal(t, "force_generic_plan", mode)
 		})
 	}
 }

@@ -43,7 +43,14 @@ func Resize(reader io.Reader, max int, dbimage *models.Image, fileSize int64) ([
 func InitResizer() error { return nil }
 
 func resizeImage(srcReader io.Reader, maxDimension int64) ([]byte, error) {
-	srcImage, format, err := image.Decode(srcReader)
+	data, err := io.ReadAll(srcReader)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := RasterSize(data); err != nil {
+		return nil, err
+	}
+	srcImage, format, err := decodeOriented(data)
 	if err != nil {
 		return nil, err
 	}
