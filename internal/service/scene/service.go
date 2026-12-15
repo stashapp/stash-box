@@ -2,10 +2,8 @@ package scene
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,19 +13,22 @@ import (
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
 )
 
 // Scene handles scene-related operations
 type Scene struct {
+	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewScene creates a new scene service
-func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc) *Scene {
+func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store) *Scene {
 	return &Scene{
+		index:   index,
 		queries: queries,
 		withTxn: withTxn,
 	}
@@ -135,29 +136,17 @@ func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerpr
 }
 
 func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit int, offset int) (*models.SceneQuery, error) {
-	// Tokenize on whitespace; each token is scored independently by SearchScenes.
-	tokens := strings.Fields(term)
-	if len(tokens) == 0 {
-		return &models.SceneQuery{
-			SearchResults: &models.SceneSearchResults{Scenes: []models.Scene{}, Count: 0},
-		}, nil
-	}
-
-	rows, err := s.queries.SearchScenes(ctx, queries.SearchScenesParams{
-		Tokens: tokens,
-		Limit:  int32(limit),
-		Offset: int32(offset),
-	})
+	result, err := s.index.Search(ctx, search.Scene, term, limit, offset, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	ids := make([]uuid.UUID, len(rows))
-	for i, row := range rows {
-		ids[i] = row.SceneID
+	ids := result.IDs
+	scenePtrs, errs := s.LoadIds(ctx, ids)
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
 	}
-
-	scenePtrs, _ := s.LoadIds(ctx, ids)
 	scenes := make([]models.Scene, 0, len(scenePtrs))
 	for _, scene := range scenePtrs {
 		if scene != nil {
@@ -165,36 +154,12 @@ func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit in
 		}
 	}
 
-	count := 0
-	if len(rows) > 0 {
-		count = parseParadeDBCount(rows[0].TotalCount)
-	}
-
 	return &models.SceneQuery{
 		SearchResults: &models.SceneSearchResults{
 			Scenes: scenes,
-			Count:  count,
+			Count:  result.Count,
 		},
 	}, nil
-}
-
-type paradeDBCountResult struct {
-	Value float64 `json:"value"`
-}
-
-func parseParadeDBCount(raw any) int {
-	if raw == nil {
-		return 0
-	}
-	jsonBytes, err := json.Marshal(raw)
-	if err != nil {
-		return 0
-	}
-	var result paradeDBCountResult
-	if err := json.Unmarshal(jsonBytes, &result); err != nil {
-		return 0
-	}
-	return int(result.Value)
 }
 
 func (s *Scene) CountByPerformer(ctx context.Context, performerID uuid.UUID) (int, error) {

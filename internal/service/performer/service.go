@@ -1,9 +1,10 @@
 package performer
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gofrs/uuid"
@@ -11,19 +12,22 @@ import (
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
 )
 
 // Performer handles performer-related operations
 type Performer struct {
+	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewPerformer creates a new performer service
-func NewPerformer(queries *queries.Queries, withTxn queries.WithTxnFunc) *Performer {
+func NewPerformer(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store) *Performer {
 	return &Performer{
+		index:   index,
 		queries: queries,
 		withTxn: withTxn,
 	}
@@ -416,130 +420,44 @@ func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int
 		}
 	}
 
-	return &models.PerformerQuery{
-		Search: &models.PerformerSearchParams{
-			Term:         trimmedQuery,
-			FilterGender: filterGender,
-			Limit:        searchLimit,
-			Offset:       searchOffset,
-		},
-	}, nil
-}
-
-// bm25Search wraps a ParadeDB BM25 query in a tx with plan_cache_mode=
-// force_custom_plan. ParadeDB 0.26.4 still fails to extract this search query
-// under generic plans: result pages fail to evaluate pdb.score(), and counts
-// and facets fail to evaluate pdb.agg().
-func (s *Performer) bm25Search[T any](ctx context.Context, fn func(*queries.Queries) (T, error)) (T, error) {
-	var out T
-	err := s.withTxn(func(q *queries.Queries) error {
-		if _, err := q.DB().Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
-			return err
-		}
-		var err error
-		out, err = fn(q)
-		return err
-	})
-	return out, err
-}
-
-func (s *Performer) SearchPerformerPage(ctx context.Context, params *models.PerformerSearchParams) ([]models.Performer, error) {
-	ids, err := s.bm25Search(ctx, func(q *queries.Queries) ([]uuid.UUID, error) {
-		return q.SearchPerformers(ctx, queries.SearchPerformersParams{
-			Term:         params.Term,
-			FilterGender: params.FilterGender,
-			Limit:        int32(params.Limit),
-			Offset:       int32(params.Offset),
-		})
-	})
+	r, err := s.index.Search(ctx, search.Performer, trimmedQuery, searchLimit, searchOffset, filterGender)
 	if err != nil {
 		return nil, err
 	}
-
-	performerPtrs, _ := s.LoadIds(ctx, ids)
-	performers := make([]models.Performer, 0, len(performerPtrs))
-	for _, p := range performerPtrs {
-		if p != nil {
-			performers = append(performers, *p)
-		}
-	}
-	return performers, nil
-}
-
-func (s *Performer) SearchPerformerCount(ctx context.Context, params *models.PerformerSearchParams) (int, error) {
-	raw, err := s.bm25Search(ctx, func(q *queries.Queries) (any, error) {
-		return q.CountPerformerSearchMatches(ctx, queries.CountPerformerSearchMatchesParams{
-			Term:         params.Term,
-			FilterGender: params.FilterGender,
-		})
-	})
-	if err != nil {
-		return 0, err
-	}
-	return parseParadeDBCount(raw), nil
-}
-
-func (s *Performer) SearchPerformerFacets(ctx context.Context, params *models.PerformerSearchParams) (*models.PerformerSearchFacets, error) {
-	raw, err := s.bm25Search(ctx, func(q *queries.Queries) (any, error) {
-		return q.GetPerformerSearchFacets(ctx, queries.GetPerformerSearchFacetsParams{
-			Term:         params.Term,
-			FilterGender: params.FilterGender,
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return parsePerformerFacets(raw), nil
-}
-
-type paradeDBCountResult struct {
-	Value float64 `json:"value"`
-}
-
-func parseParadeDBCount(raw any) int {
-	if raw == nil {
-		return 0
-	}
-	jsonBytes, err := json.Marshal(raw)
-	if err != nil {
-		return 0
-	}
-	var result paradeDBCountResult
-	if err := json.Unmarshal(jsonBytes, &result); err != nil {
-		return 0
-	}
-	return int(result.Value)
-}
-
-type paradeDBFacetResult struct {
-	Buckets []paradeDBBucket `json:"buckets"`
-}
-
-type paradeDBBucket struct {
-	Key      string `json:"key"`
-	DocCount int    `json:"doc_count"`
-}
-
-func parsePerformerFacets(genderFacetsRaw any) *models.PerformerSearchFacets {
 	facets := &models.PerformerSearchFacets{}
-
-	if genderFacetsRaw != nil {
-		if genderBytes, err := json.Marshal(genderFacetsRaw); err == nil {
-			var genderResult paradeDBFacetResult
-			if err := json.Unmarshal(genderBytes, &genderResult); err == nil {
-				for _, bucket := range genderResult.Buckets {
-					if gender := models.GenderEnum(bucket.Key); gender.IsValid() {
-						facets.Genders = append(facets.Genders, models.GenderFacet{
-							Gender: gender,
-							Count:  bucket.DocCount,
-						})
-					}
-				}
-			}
+	for _, g := range models.AllGenderEnum {
+		if count := r.Genders[string(g)]; count > 0 {
+			facets.Genders = append(facets.Genders, models.GenderFacet{Gender: g, Count: count})
 		}
 	}
+	slices.SortFunc(facets.Genders, func(a, b models.GenderFacet) int {
+		if n := cmp.Compare(b.Count, a.Count); n != 0 {
+			return n
+		}
+		return cmp.Compare(a.Gender, b.Gender)
+	})
+	return &models.PerformerQuery{SearchResults: &models.PerformerSearchResults{IDs: r.IDs, Count: r.Count, Facets: facets}}, nil
+}
 
-	return facets
+// SearchPage hydrates the selected IDs only when the GraphQL page is requested.
+func (s *Performer) SearchPage(ctx context.Context, result *models.PerformerSearchResults) ([]models.Performer, error) {
+	if result.IDs == nil {
+		return result.Performers, nil
+	}
+	ids := result.IDs
+	rows, errs := s.LoadIds(ctx, ids)
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := make([]models.Performer, 0, len(rows))
+	for _, p := range rows {
+		if p != nil {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
 }
 
 func (s *Performer) LoadIsFavorite(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]bool, []error) {
