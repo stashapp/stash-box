@@ -48,13 +48,17 @@ func TestFingerprintIndexLifecycle(t *testing.T) {
  INSERT INTO fingerprints VALUES(1,10,'PHASH');
  INSERT INTO scenes VALUES(1);
  INSERT INTO scene_fingerprints VALUES(1,1)`)
-	for _, file := range []string{"62_cleanup_orphan_fingerprints", "80_notify_phash_changes"} {
+	migration := func(file string) string {
+		t.Helper()
 		data, err := os.ReadFile("../database/migrations/postgres/" + file + ".up.sql")
 		if err != nil {
 			t.Fatal(err)
 		}
-		exec(string(data))
+		return string(data)
 	}
+	exec(migration("62_cleanup_orphan_fingerprints"))
+	notify := migration("80_notify_phash_changes")
+	exec(notify)
 	store := mihamming.NewStore(db, 4)
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
@@ -80,6 +84,13 @@ func TestFingerprintIndexLifecycle(t *testing.T) {
 		}
 	}
 	check(map[int]int64{1: 10})
+	// Deliver foreign changes before a local insert. Seeing the local row
+	// confirms that the listener has processed any earlier notifications.
+	other := schema + "_other"
+	exec("CREATE SCHEMA " + other)
+	defer exec("DROP SCHEMA " + other + " CASCADE")
+	exec("BEGIN; SET LOCAL search_path = " + other + "; CREATE TABLE fingerprints (id int PRIMARY KEY, hash bigint NOT NULL, algorithm text NOT NULL);" + notify + "COMMIT")
+	exec("TRUNCATE " + other + ".fingerprints; INSERT INTO " + other + ".fingerprints VALUES(2,20,'PHASH')")
 	exec("BEGIN; INSERT INTO fingerprints VALUES(2,20,'PHASH'); ROLLBACK")
 	exec("BEGIN; INSERT INTO fingerprints VALUES(3,30,'PHASH'); UPDATE fingerprints SET hash=40 WHERE id=3; UPDATE fingerprints SET hash=30 WHERE id=3; COMMIT")
 	check(map[int]int64{1: 10, 3: 30})

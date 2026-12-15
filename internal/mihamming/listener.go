@@ -54,7 +54,15 @@ func (c *Store) subscribe(ctx context.Context) (*pgx.Conn, error) {
 	// The table lock prevents a write from committing between the snapshot and
 	// activation of LISTEN. It is only held during startup or reconnection.
 	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "LOCK TABLE fingerprints IN SHARE MODE; LISTEN phash_change"); err != nil {
+		if _, err := tx.Exec(ctx, "LOCK TABLE fingerprints IN SHARE MODE"); err != nil {
+			return err
+		}
+		// Resolve the same table as the snapshot query, even with a multi-schema search path.
+		var channel string
+		if err := tx.QueryRow(ctx, "SELECT 'phash_change_' || 'fingerprints'::regclass::oid").Scan(&channel); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "LISTEN "+pgx.Identifier{channel}.Sanitize()); err != nil {
 			return err
 		}
 		return c.load(ctx, tx)
