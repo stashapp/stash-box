@@ -15,7 +15,6 @@ vi.mock("src/components/searchField", () => ({
   SearchType: { Performer: "performer" },
 }));
 vi.mock("src/components/studioSelect", () => ({ default: () => null }));
-vi.mock("src/components/list", () => ({ List: () => null }));
 
 const showSearch = (search = "") =>
   render(
@@ -33,6 +32,94 @@ describe("performer search validation", () => {
     query.mockReturnValue({
       loading: false,
       data: { queryPerformers: { count: 0, performers: [] } },
+    });
+  });
+
+  it.each([
+    "abc",
+    "0",
+    "-1",
+    "1.5",
+    "99999999",
+    "Infinity",
+  ])("falls back to page one for page=%s", (page) => {
+    showSearch(`?page=${page}`);
+    expect(query.mock.lastCall?.[0].input.page).toBe(1);
+  });
+
+  it("keeps draft filters separate from result options until Search", () => {
+    query.mockReturnValue({
+      loading: false,
+      data: { queryPerformers: { count: 75, performers: [] } },
+    });
+    showSearch("?height=165");
+    const height = screen.getByLabelText("height");
+    fireEvent.change(height, { target: { value: "170" } });
+    fireEvent.change(screen.getByLabelText("Sort performers"), {
+      target: { value: "BIRTHDATE" },
+    });
+    fireEvent.click(screen.getByLabelText("Sort descending"));
+    fireEvent.click(screen.getByLabelText("Only favorites"));
+    fireEvent.click(screen.getAllByText("2")[0]);
+    expect(height).toHaveValue(170);
+    const options = { sort: "BIRTHDATE", direction: "DESC", is_favorite: true };
+    expect(query.mock.lastCall?.[0].input).toMatchObject({
+      ...options,
+      page: 2,
+      height: { value: 165 },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(query.mock.lastCall?.[0].input).toMatchObject({
+      ...options,
+      page: 1,
+      height: { value: 170 },
+    });
+  });
+
+  it("hides the old count and pagination on failure but keeps the controls", () => {
+    query.mockReturnValue({
+      loading: false,
+      data: { queryPerformers: { count: 75, performers: [] } },
+    });
+    showSearch();
+    expect(screen.getByText("75 results")).toBeInTheDocument();
+    query.mockReturnValue({ loading: false, error: new Error("Query failed") });
+    fireEvent.click(screen.getByLabelText("Only favorites"));
+    expect(screen.queryByText("75 results")).not.toBeInTheDocument();
+    expect(screen.queryByText("2")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Only favorites")).toBeChecked();
+  });
+
+  it.each([
+    ["Eye color", "eye_color", "BLUE"],
+    ["Hair color", "hair_color", "BLONDE"],
+    ["Breast type", "breast_type", "NATURAL"],
+  ])("disables %s for populated and unpopulated comparisons", (label, field, value) => {
+    showSearch(`?${field}=${value}`);
+    const select = screen.getByLabelText(label);
+    expect(select).toHaveValue(value);
+    fireEvent.click(screen.getByLabelText(`${label} comparison: equals`));
+    fireEvent.click(
+      screen.getByText("unpopulated", {
+        selector: ".dropdown-menu.show .dropdown-item",
+      }),
+    );
+    expect(select).toBeDisabled();
+    expect(select).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(query.mock.lastCall?.[0].input[field]).toEqual({
+      modifier: "IS_NULL",
+    });
+    fireEvent.click(screen.getByLabelText(`${label} comparison: unpopulated`));
+    fireEvent.click(
+      screen.getByText("populated", {
+        selector: ".dropdown-menu.show .dropdown-item",
+      }),
+    );
+    expect(select).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(query.mock.lastCall?.[0].input[field]).toEqual({
+      modifier: "NOT_NULL",
     });
   });
 

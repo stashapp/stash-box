@@ -17,7 +17,10 @@ func (s *Performer) Query(ctx context.Context, input models.PerformerQueryInput)
 	user := auth.GetCurrentUser(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, false)
+	query, err := s.buildPerformerQuery(psql, input, user.ID, false)
+	if err != nil {
+		return nil, err
+	}
 
 	// Apply sort
 	query = s.applyPerformerSort(query, input)
@@ -50,12 +53,15 @@ func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryI
 	user := auth.GetCurrentUser(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, true)
+	query, err := s.buildPerformerQuery(psql, input, user.ID, true)
+	if err != nil {
+		return 0, err
+	}
 
 	return queryhelper.ExecuteCountCustomPlan(ctx, query, s.queries.DB(), "QueryPerformersCount")
 }
 
-func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input models.PerformerQueryInput, userID uuid.UUID, forCount bool) sq.SelectBuilder {
+func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input models.PerformerQueryInput, userID uuid.UUID, forCount bool) (sq.SelectBuilder, error) {
 	var query sq.SelectBuilder
 	needsStudioJoin := input.StudioID != nil
 
@@ -113,14 +119,13 @@ func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input mode
 		query = queryhelper.ApplyIntCriterion(query, "EXTRACT(YEAR FROM to_date(performers.birthdate, 'YYYY-MM-DD'))::int", input.BirthYear)
 	}
 
-	// Filter by birthdate
-	if input.Birthdate != nil {
-		query = queryhelper.ApplyDateCriterion(query, "performers.birthdate", input.Birthdate)
+	query, err := queryhelper.ApplyDateCriterion(query, "performers.birthdate", input.Birthdate)
+	if err != nil {
+		return query, err
 	}
-
-	// Filter by deathdate
-	if input.Deathdate != nil {
-		query = queryhelper.ApplyDateCriterion(query, "performers.deathdate", input.Deathdate)
+	query, err = queryhelper.ApplyDateCriterion(query, "performers.deathdate", input.Deathdate)
+	if err != nil {
+		return query, err
 	}
 
 	// Filter by age
@@ -245,7 +250,7 @@ func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input mode
 	// Only non-deleted performers. Inlined to ensure correct index is used.
 	query = query.Where("deleted = false")
 
-	return query
+	return query, nil
 }
 
 func enumCriterionStringValue(value interface{ String() string }) *string {

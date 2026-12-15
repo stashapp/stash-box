@@ -11,7 +11,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import Countries from "i18n-iso-countries";
 import english from "i18n-iso-countries/langs/en.json";
-import { sortBy } from "lodash-es";
+import { pick, sortBy } from "lodash-es";
 import { type FC, type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Button,
@@ -55,12 +55,15 @@ import { PerformerSort } from "./components";
 import {
   dateFilterError,
   hasInvalidFilters,
+  isNullModifier,
+  MAX_FILTER_INTEGER,
   numericFilterError,
   numericFilterMax,
   numericFilterMin,
 } from "./searchValidation";
 
 const PER_PAGE = 25;
+const RESULT_OPTIONS = ["sort", "direction", "is_favorite"];
 type Values = Record<string, string>;
 
 Countries.registerLocale(english);
@@ -177,9 +180,7 @@ const CriterionField: FC<CriterionFieldProps> = ({
 }) => {
   const modifier =
     (values[`${name}_modifier`] as CriterionModifier) || modifiers[0];
-  const noValue =
-    modifier === CriterionModifier.IS_NULL ||
-    modifier === CriterionModifier.NOT_NULL;
+  const noValue = isNullModifier(modifier);
   const error =
     type === "number"
       ? numericFilterError(
@@ -231,9 +232,7 @@ const toCriterion = (
 ): { value: never; modifier: CriterionModifier } | undefined => {
   const modifier =
     (values[`${name}_modifier`] as CriterionModifier) || defaultModifier;
-  const isNull =
-    modifier === CriterionModifier.IS_NULL ||
-    modifier === CriterionModifier.NOT_NULL;
+  const isNull = isNullModifier(modifier);
   if (!isNull && !values[name]) return undefined;
   if (
     numeric &&
@@ -258,14 +257,18 @@ const toEnumCriterion = (values: Values, name: string) => {
   const modifier =
     (values[`${name}_modifier`] as CriterionModifier) ||
     CriterionModifier.EQUALS;
-  const isNull =
-    modifier === CriterionModifier.IS_NULL ||
-    modifier === CriterionModifier.NOT_NULL;
-  if (!isNull && !values[name]) return undefined;
-  return { value: values[name] || undefined, modifier };
+  if (isNullModifier(modifier)) return { modifier };
+  if (!values[name]) return undefined;
+  return { value: values[name], modifier };
 };
 
 const buildInput = (values: Values): PerformerQueryInput => {
+  const page = Number(values.page);
+  // The API stores the row offset as a signed 32-bit integer.
+  const validPage =
+    Number.isInteger(page) &&
+    page > 0 &&
+    (page - 1) * PER_PAGE <= MAX_FILTER_INTEGER;
   return {
     names: values.names || undefined,
     performed_with: values.performed_with || undefined,
@@ -310,7 +313,7 @@ const buildInput = (values: Values): PerformerQueryInput => {
       values.is_favorite === "" || values.is_favorite === undefined
         ? undefined
         : values.is_favorite === "true",
-    page: Number(values.page || 1),
+    page: validPage ? page : 1,
     per_page: PER_PAGE,
     sort:
       values.sort === PerformerSortEnum.SHARED_SCENE_COUNT &&
@@ -324,17 +327,12 @@ const buildInput = (values: Values): PerformerQueryInput => {
 const serializeValues = (values: Values) =>
   Object.fromEntries(
     Object.entries(values).filter(([key, value]) => {
-      if (key === "page" || !value) return false;
-
+      if (!value) return false;
       if (key.endsWith("_modifier")) {
         const fieldName = key.slice(0, -"_modifier".length);
-        const isValueFree =
-          value === CriterionModifier.IS_NULL ||
-          value === CriterionModifier.NOT_NULL;
-        if (!isValueFree && !values[fieldName]) return false;
+        return isNullModifier(value) || !!values[fieldName];
       }
-
-      return true;
+      return !isNullModifier(values[`${key}_modifier`]);
     }),
   );
 
@@ -384,16 +382,24 @@ const StudioFilter: FC<{
 
 const PerformerSearch: FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const paramsString = searchParams.toString();
   const urlValues = useMemo(
-    () => Object.fromEntries(new URLSearchParams(paramsString)),
-    [paramsString],
+    () => Object.fromEntries(searchParams),
+    [searchParams],
   );
-  const [values, setValues] = useState<Values>(urlValues);
+  // Only changes to applied filters should replace an unfinished form.
+  const filters = new URLSearchParams(searchParams);
+  filters.delete("page");
+  for (const option of RESULT_OPTIONS) filters.delete(option);
+  const filterString = filters.toString();
+  const appliedFilters = useMemo(
+    () => Object.fromEntries(new URLSearchParams(filterString)),
+    [filterString],
+  );
+  const [values, setValues] = useState<Values>(appliedFilters);
   const input = useMemo(() => buildInput(urlValues), [urlValues]);
   const page = input.page ?? 1;
 
-  useEffect(() => setValues(urlValues), [urlValues]);
+  useEffect(() => setValues(appliedFilters), [appliedFilters]);
 
   const setPage = (pageNumber: number) => {
     const next = new URLSearchParams(searchParams);
@@ -410,7 +416,10 @@ const PerformerSearch: FC = () => {
   const applyFilters = (event: FormEvent) => {
     event.preventDefault();
     if (hasInvalidFilters(values)) return;
-    setSearchParams(serializeValues(values));
+    setSearchParams({
+      ...serializeValues(values),
+      ...pick(urlValues, RESULT_OPTIONS),
+    });
   };
 
   const clearFilters = () => {
@@ -648,7 +657,13 @@ const PerformerSearch: FC = () => {
                       }
                     />
                     <Form.Select
-                      value={values[name] ?? ""}
+                      aria-label={label}
+                      disabled={isNullModifier(values[`${name}_modifier`])}
+                      value={
+                        isNullModifier(values[`${name}_modifier`])
+                          ? ""
+                          : (values[name] ?? "")
+                      }
                       onChange={(e) => setValue(name, e.currentTarget.value)}
                     >
                       <option value="">Any</option>
@@ -679,28 +694,29 @@ const PerformerSearch: FC = () => {
       {error && (
         <ErrorMessage error="Failed to load performers. Update the filters or try again." />
       )}
-      <List
-        entityName="performers"
-        page={page}
-        filters={resultControls}
-        setPage={setPage}
-        perPage={PER_PAGE}
-        loading={loading}
-        listCount={
-          !invalidInput && !error ? data?.queryPerformers.count : undefined
-        }
-      >
-        <Row>
-          {(!invalidInput && !error
-            ? (data?.queryPerformers.performers ?? [])
-            : []
-          ).map((performer) => (
-            <Col xs="auto" key={performer.id}>
-              <PerformerCard performer={performer} />
-            </Col>
-          ))}
-        </Row>
-      </List>
+      {invalidInput || error ? (
+        <div className="d-flex mt-2 align-items-start flex-wrap">
+          {resultControls}
+        </div>
+      ) : (
+        <List
+          entityName="performers"
+          page={page}
+          filters={resultControls}
+          setPage={setPage}
+          perPage={PER_PAGE}
+          loading={loading}
+          listCount={data?.queryPerformers.count}
+        >
+          <Row>
+            {data?.queryPerformers.performers.map((performer) => (
+              <Col xs="auto" key={performer.id}>
+                <PerformerCard performer={performer} />
+              </Col>
+            ))}
+          </Row>
+        </List>
+      )}
     </div>
   );
 };

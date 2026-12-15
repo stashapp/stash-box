@@ -2,6 +2,10 @@ import { CriterionModifier } from "src/graphql";
 import { isValidDate, PARTIAL_DATE } from "src/utils/date";
 
 export const MAX_FILTER_INTEGER = 2147483647;
+export const isNullModifier = (modifier: string | undefined) =>
+  modifier === CriterionModifier.IS_NULL ||
+  modifier === CriterionModifier.NOT_NULL;
+
 export const numericFilterFields = [
   "age",
   "band_size",
@@ -23,12 +27,7 @@ export const numericFilterError = (
   minimum = 0,
   maximum = MAX_FILTER_INTEGER,
 ): string | undefined => {
-  if (
-    !value ||
-    modifier === CriterionModifier.IS_NULL ||
-    modifier === CriterionModifier.NOT_NULL
-  )
-    return undefined;
+  if (!value || isNullModifier(modifier)) return undefined;
 
   const number = Number(value);
   if (
@@ -55,12 +54,7 @@ export const dateFilterError = (
   value: string | undefined,
   modifier: string | undefined,
 ): string | undefined => {
-  if (
-    !value ||
-    modifier === CriterionModifier.IS_NULL ||
-    modifier === CriterionModifier.NOT_NULL
-  )
-    return undefined;
+  if (!value || isNullModifier(modifier)) return undefined;
   if (!PARTIAL_DATE.test(value))
     return "Enter a date as YYYY, YYYY-MM, or YYYY-MM-DD.";
   if (!isValidDate(value)) return "Enter a valid date.";

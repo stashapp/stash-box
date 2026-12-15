@@ -150,7 +150,11 @@ func ApplyStringValueCriterion(query sq.SelectBuilder, field string, value *stri
 // ApplyDateCriterion compares dates at their shared precision. A partial date
 // represents its entire year or month: overlapping periods match EQUALS, while
 // LESS_THAN and GREATER_THAN only match periods that are definitely before or after.
-func ApplyDateCriterion(query sq.SelectBuilder, field string, criterion *models.DateCriterionInput) sq.SelectBuilder {
+func ApplyDateCriterion(query sq.SelectBuilder, field string, criterion *models.DateCriterionInput) (sq.SelectBuilder, error) {
+	if criterion == nil {
+		return query, nil
+	}
+
 	var operator string
 	switch criterion.Modifier {
 	case models.CriterionModifierEquals:
@@ -162,11 +166,15 @@ func ApplyDateCriterion(query sq.SelectBuilder, field string, criterion *models.
 	case models.CriterionModifierLessThan:
 		operator = "<"
 	case models.CriterionModifierIsNull:
-		return query.Where(field + " IS NULL")
+		return query.Where(field + " IS NULL"), nil
 	case models.CriterionModifierNotNull:
-		return query.Where(field + " IS NOT NULL")
+		return query.Where(field + " IS NOT NULL"), nil
 	default:
-		return query
+		return query, nil
+	}
+
+	if err := models.ValidateFuzzyString(&criterion.Value); err != nil {
+		return query, fmt.Errorf("%s: %w", field, err)
 	}
 
 	// Truncate both operands to the shorter date's precision. This preserves
@@ -174,5 +182,5 @@ func ApplyDateCriterion(query sq.SelectBuilder, field string, criterion *models.
 	return query.Where(sq.Expr(
 		fmt.Sprintf("LEFT(%s, LENGTH(?)) %s LEFT(?, LENGTH(%s))", field, operator, field),
 		criterion.Value, criterion.Value,
-	))
+	)), nil
 }

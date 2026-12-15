@@ -70,3 +70,22 @@ func TestQueryPerformersPartialDates(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryPerformersInvalidDates(t *testing.T) {
+	s := createPerformerTestRunner(t)
+	for _, field := range []string{"birthdate", "deathdate"} {
+		for _, value := range []string{"", "199", "1990-13", "2001-02-29"} {
+			t.Run(field+"/"+value, func(t *testing.T) {
+				criterion := &models.DateCriterionInput{Value: value, Modifier: models.CriterionModifierEquals}
+				input := models.PerformerQueryInput{Page: 1, PerPage: 25, Sort: models.PerformerSortEnumName, Direction: models.SortDirectionEnumAsc}
+				if field == "birthdate" {
+					input.Birthdate = criterion
+				} else {
+					input.Deathdate = criterion
+				}
+				_, err := s.client.queryPerformers(input)
+				require.ErrorContains(t, err, "invalid fuzzy date")
+			})
+		}
+	}
+}
