@@ -414,51 +414,6 @@ func (q *Queries) GetTagAliases(ctx context.Context, tagID uuid.UUID) ([]string,
 	return items, nil
 }
 
-const searchTags = `-- name: SearchTags :many
-SELECT t.id, t.name, t.description, t.created_at, t.updated_at, t.deleted, t.category_id FROM tags T
-JOIN tag_search TS ON TS.tag_id = T.id
-WHERE TS.tag_id @@@ paradedb.boolean(should => ARRAY[
-    paradedb.match(field => 'name', value => $1::TEXT, distance => 1, prefix => true, conjunction_mode => true),
-    paradedb.match(field => 'aliases', value => $1::TEXT, distance => 1, prefix => true, conjunction_mode => true)
-])
-AND T.deleted = FALSE
-ORDER BY pdb.score(TS.tag_id) DESC
-LIMIT $2
-`
-
-type SearchTagsParams struct {
-	Term  *string `db:"term" json:"term"`
-	Limit int32   `db:"limit" json:"limit"`
-}
-
-func (q *Queries) SearchTags(ctx context.Context, arg SearchTagsParams) ([]Tag, error) {
-	rows, err := q.db.Query(ctx, searchTags, arg.Term, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Tag{}
-	for rows.Next() {
-		var i Tag
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Description,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Deleted,
-			&i.CategoryID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const softDeleteTag = `-- name: SoftDeleteTag :one
 UPDATE tags SET deleted = true, updated_at = NOW() WHERE id = $1
 RETURNING id, name, description, created_at, updated_at, deleted, category_id

@@ -14,7 +14,7 @@ import MultiSelect from "src/components/multiSelect";
 import StudioSelect from "src/components/studioSelect";
 import URLInput from "src/components/urlInput";
 import {
-  type ImageFragment,
+  type CroppableImageFragment,
   type StudioFragment as Studio,
   type StudioEditDetailsInput,
   ValidSiteTypeEnum,
@@ -60,7 +60,6 @@ const StudioForm: FC<StudioProps> = ({
 
   const lens = useLens({ control });
 
-  const [file, setFile] = useState<File | undefined>();
   const fieldData = watch();
   const [oldStudioChanges, newStudioChanges] = useMemo(
     () =>
@@ -174,27 +173,12 @@ const StudioForm: FC<StudioProps> = ({
 
         <Tab eventKey="images" title="Images" className="col-xl-6">
           <EditImages
-            lens={lens.focus("images").cast<ImageFragment[]>()}
+            lens={lens.focus("images").cast<CroppableImageFragment[]>()}
             maxImages={1}
-            file={file}
-            setFile={(f) => setFile(f)}
             allowLossless
           />
 
-          <NavButtons
-            onNext={() => setActiveTab("confirm")}
-            disabled={!!file}
-          />
-
-          <div className="d-flex">
-            {/* dummy element for feedback */}
-            <div className="ms-auto">
-              <span className={file ? "is-invalid" : ""} />
-              <Form.Control.Feedback type="invalid">
-                Upload or remove image to continue.
-              </Form.Control.Feedback>
-            </div>
-          </div>
+          <NavButtons onNext={() => setActiveTab("confirm")} />
         </Tab>
 
         <Tab eventKey="confirm" title="Confirm" className="mt-3 col-xl-9">
@@ -221,7 +205,7 @@ const StudioForm: FC<StudioProps> = ({
             </div>
           )}
 
-          <SubmitButtons disabled={!!file || saving} />
+          <SubmitButtons disabled={saving} />
         </Tab>
       </Tabs>
     </Form>

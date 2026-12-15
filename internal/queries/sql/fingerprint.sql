@@ -125,17 +125,6 @@ JOIN fingerprints FP ON FP.id = SFP.fingerprint_id
 WHERE SFP.scene_id = $1
   AND FP.algorithm = 'PHASH';
 
--- name: ExpandPhashNeighbors :many
--- The pg-spgist_hamming custom-scan hook turns this UNNEST + <@ into a single
--- batch BK-tree traversal when ≤64 hashes are supplied; caller must chunk.
--- The scene_id join is intentionally NOT here: the planner overestimates the
--- customscan's row count and picks a hash-join + seq scan of scene_fingerprints.
-SELECT DISTINCT FP.id, FP.hash
-FROM UNNEST(sqlc.arg('hashes')::BIGINT[]) phash
-JOIN fingerprints FP
-  ON FP.hash <@ (phash, sqlc.arg('distance')::INTEGER)
-  AND FP.algorithm = 'PHASH';
-
 -- name: GetSceneFingerprintScenes :many
 SELECT fingerprint_id, scene_id
 FROM scene_fingerprints
