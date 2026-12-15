@@ -1,6 +1,6 @@
 #import "../fragments/PerformerFragment.gql"
 #import "../fragments/StudioFragment.gql"
-#import "../fragments/ImageFragment.gql"
+#import "../fragments/CroppableImage.gql"
 #import "../fragments/SceneFragment.gql"
 #import "../fragments/TagFragment.gql"
 #import "../fragments/CommentFragment.gql"
@@ -105,10 +105,10 @@ fragment EditFragment on Edit {
         description
       }
       added_images {
-        ...ImageFragment
+        ...CroppableImage
       }
       removed_images {
-        ...ImageFragment
+        ...CroppableImage
       }
       draft_id
     }
@@ -126,10 +126,10 @@ fragment EditFragment on Edit {
         ...StudioFragment
       }
       added_images {
-        ...ImageFragment
+        ...CroppableImage
       }
       removed_images {
-        ...ImageFragment
+        ...CroppableImage
       }
     }
     ... on SceneEdit {
@@ -165,10 +165,10 @@ fragment EditFragment on Edit {
         ...TagFragment
       }
       added_images {
-        ...ImageFragment
+        ...CroppableImage
       }
       removed_images {
-        ...ImageFragment
+        ...CroppableImage
       }
       added_fingerprints {
         ...FingerprintFragment
@@ -249,10 +249,10 @@ fragment EditFragment on Edit {
         ...TagFragment
       }
       added_images {
-        ...ImageFragment
+        ...CroppableImage
       }
       removed_images {
-        ...ImageFragment
+        ...CroppableImage
       }
       added_fingerprints {
         ...FingerprintFragment

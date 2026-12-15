@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	CancelUserEdits(ctx context.Context, userID uuid.NullUUID) error
 	ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error
+	CompleteImageFileDeletions(ctx context.Context, dollar_1 []uuid.UUID) error
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
 	CountScenesByPerformer(ctx context.Context, performerID uuid.UUID) (int64, error)
 	CountScenesByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]CountScenesByPerformerIdsRow, error)
@@ -104,6 +105,9 @@ type Querier interface {
 	DeleteEdit(ctx context.Context, id uuid.UUID) error
 	DeleteExpiredDrafts(ctx context.Context, dollar_1 interface{}) error
 	DeleteExpiredImageAudits(ctx context.Context, dollar_1 interface{}) error
+	// Recheck only the locked batch. Aggregating matching edits lets Postgres
+	// use the two JSON indexes from migration 77 even for images with no history.
+	DeleteExpiredImages(ctx context.Context, dollar_1 []uuid.UUID) (int64, error)
 	DeleteExpiredModAudits(ctx context.Context, dollar_1 interface{}) error
 	DeleteExpiredUserTokens(ctx context.Context) error
 	DeleteImage(ctx context.Context, id uuid.UUID) error
@@ -174,7 +178,6 @@ type Querier interface {
 	FindExistingPerformers(ctx context.Context, arg FindExistingPerformersParams) ([]Performer, error)
 	FindExistingScenes(ctx context.Context, arg FindExistingScenesParams) ([]Scene, error)
 	FindImage(ctx context.Context, id uuid.UUID) (Image, error)
-	FindImageByChecksum(ctx context.Context, checksum string) (Image, error)
 	FindImageIdsByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]PerformerImage, error)
 	FindImageIdsBySceneIds(ctx context.Context, dollar_1 []uuid.UUID) ([]SceneImage, error)
 	FindImageIdsByStudioIds(ctx context.Context, dollar_1 []uuid.UUID) ([]StudioImage, error)
@@ -246,8 +249,6 @@ type Querier interface {
 	FindTagsByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Tag, error)
 	FindTagsBySceneID(ctx context.Context, sceneID uuid.UUID) ([]Tag, error)
 	FindUnreadNotificationsByUser(ctx context.Context, arg FindUnreadNotificationsByUserParams) ([]Notification, error)
-	// Missing added_images keys yield no rows.
-	FindUnusedImages(ctx context.Context) ([]Image, error)
 	FindUser(ctx context.Context, id uuid.UUID) (User, error)
 	FindUserByEmail(ctx context.Context, upper interface{}) (User, error)
 	FindUserByName(ctx context.Context, name string) (User, error)
@@ -333,13 +334,18 @@ type Querier interface {
 	GetUserRoles(ctx context.Context, userID uuid.UUID) ([]string, error)
 	GetUserRolesByUserIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]UserRole, error)
 	GetUsers(ctx context.Context, dollar_1 []uuid.UUID) ([]User, error)
+	InsertImageFile(ctx context.Context, arg InsertImageFileParams) (Image, error)
 	InviteKeyUsed(ctx context.Context, id uuid.UUID) (*int, error)
-	IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error)
 	LoadClusterSubmissions(ctx context.Context, fingerprintIds []int) ([]LoadClusterSubmissionsRow, error)
 	LoadLinkedOshashSubmissions(ctx context.Context, phashFingerprintIds []int) ([]LoadLinkedOshashSubmissionsRow, error)
+	// Lock the parent rows before rechecking references in a fresh snapshot.
+	LockExpiredImages(ctx context.Context, arg LockExpiredImagesParams) ([]uuid.UUID, error)
+	// Synchronize ambiguous commit recovery only with the transaction staging this UUID.
+	LockImageWrite(ctx context.Context, imageID uuid.UUID) error
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	MoveSceneFingerprintSubmissions(ctx context.Context, arg MoveSceneFingerprintSubmissionsParams) ([]uuid.UUID, error)
+	PendingImageFileDeletions(ctx context.Context, imageID uuid.UUID) ([]uuid.UUID, error)
 	// Prepare a fingerprint move by dropping reports and dupe fingerprint submissions
 	PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSceneFingerprintsForMoveParams) ([]PruneSceneFingerprintsForMoveRow, error)
 	QueryModAudits(ctx context.Context, arg QueryModAuditsParams) ([]ModAudit, error)
@@ -350,11 +356,19 @@ type Querier interface {
 	ReassignStudioFavorites(ctx context.Context, arg ReassignStudioFavoritesParams) error
 	// Reassign to the sentinel user only the deleted user's scene fingerprints that are unique
 	ReassignUniqueSceneFingerprints(ctx context.Context, arg ReassignUniqueSceneFingerprintsParams) error
+	// Read applied edits once for the daily scan. DeleteExpiredImages rechecks
+	// only the locked IDs using the edit indexes.
+	RefreshImageOrphans(ctx context.Context, arg RefreshImageOrphansParams) (int64, error)
+	ResetImageRetention(ctx context.Context, dollar_1 []uuid.UUID) error
 	ResetVotes(ctx context.Context, editID uuid.UUID) error
 	// Resolves a set of UUIDs to the type of entity they belong to, used to turn
 	// bare UUIDs in comments into links.
 	ResolveEntityTypes(ctx context.Context, ids []uuid.UUID) ([]ResolveEntityTypesRow, error)
+	// Lock the match and its source while clearing their countdowns. If cleanup
+	// already deleted the match, the caller can store the upload as a new image.
+	ReuseImageByChecksum(ctx context.Context, checksum string) (ReuseImageByChecksumRow, error)
 	SetEditCommentHidden(ctx context.Context, arg SetEditCommentHiddenParams) (EditComment, error)
+	SetImageFileMetadata(ctx context.Context, arg SetImageFileMetadataParams) (Image, error)
 	SetImageOrganized(ctx context.Context, arg SetImageOrganizedParams) (Image, error)
 	// Enabling
 	// Takes the complete set of disabled keys, so a group absent from the list is

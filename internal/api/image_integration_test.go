@@ -91,12 +91,14 @@ func TestImageCreateDedupPreservesExistingCategorization(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
+	unusedDate := "invalid and ignored on a checksum match"
 	second, err := s.resolver.Mutation().ImageCreate(s.ctx, models.ImageCreateInput{
 		File: &graphql.Upload{
 			File:     bytes.NewReader(bytesA),
 			Size:     int64(len(bytesA)),
 			Filename: "dedup-again.png",
 		},
+		Date:  &unusedDate,
 		Types: []models.ImageTypeEnum{models.ImageTypeEnumShotCandid},
 	})
 	assert.NoError(t, err)

@@ -107,3 +107,6 @@ func TestWithDatabase(m *testing.M, populater DatabasePopulater) {
 func Factory() *service.Factory {
 	return factory
 }
+
+// Pool returns the database used by this integration test run.
+func Pool() *pgxpool.Pool { return db }
