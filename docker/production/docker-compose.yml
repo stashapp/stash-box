@@ -3,14 +3,14 @@ version: '3.8'
 services:
   postgres:
     container_name: postgres
-    build: ./postgres
+    image: postgres:18
     restart: always
     environment:
       POSTGRES_USER: <USER>
       POSTGRES_PASSWORD: <PASSWORD>
       POSTGRES_DB: <DATABASE>
     volumes:
-      - /pgdata:/var/lib/postgresql/data
+      - /pgdata:/var/lib/postgresql
 
   stash-box:
     container_name: stash-box

@@ -1,12 +1,16 @@
 import type { FC } from "react";
 import { Col, Row } from "react-bootstrap";
+import {
+  CropSizeWarning,
+  judgedCropSizeVerdict,
+} from "src/components/cropFrame";
+import { CroppedIndicator, DeletedImage } from "src/components/fragments";
 import ImageComponent from "src/components/image";
+import type { CroppableImageFragment } from "src/graphql";
 
-type Image = {
-  height: number;
-  id: string;
-  url: string;
-  width: number;
+type Image = Pick<CroppableImageFragment, "id" | "url" | "width" | "height"> & {
+  types?: readonly string[];
+  originalImage?: CroppableImageFragment["originalImage"];
 };
 
 const CLASSNAME = "ImageChangeRow";
@@ -28,19 +32,31 @@ const Images: FC<{
       {(images ?? []).map((image, i) =>
         image === null ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: Image is deleted, no other key
-          <img className={CLASSNAME_IMAGE} alt="Deleted" key={`deleted-${i}`} />
+          <DeletedImage key={`deleted-${i}`} />
         ) : (
           <div key={image.id} className={CLASSNAME_IMAGE}>
             <ImageComponent
               images={image}
               alt=""
-              size="full"
               lightboxImages={lightboxImages}
-              lightboxShowTags
+              lightboxProps={{ showTags: true }}
+              size={300}
+              loading="lazy"
             />
             <div className="text-center">
               {image.width} x {image.height}
             </div>
+            <CroppedIndicator
+              original={image.originalImage}
+              className="d-block text-center text-muted"
+            />
+            <CropSizeWarning
+              verdict={judgedCropSizeVerdict(
+                image,
+                image.originalImage ?? undefined,
+                image.types ?? [],
+              )}
+            />
           </div>
         ),
       )}

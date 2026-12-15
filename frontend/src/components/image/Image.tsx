@@ -4,20 +4,15 @@ import {
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import cx from "classnames";
-import { type FC, useState } from "react";
+import { type FC, type ReactNode, useState } from "react";
 import { Icon, LoadingIndicator } from "src/components/fragments";
-import ImageLightbox from "./ImageLightbox";
+import ImageLightbox, {
+  type LightboxImage as Image,
+  type ImageLightboxProps,
+} from "./ImageLightbox";
 import ImageTags from "./ImageTags";
 
 const CLASSNAME = "Image";
-
-type Image = {
-  id: string;
-  url: string;
-  width: number;
-  height: number;
-  organized?: boolean;
-};
 
 type ImageSize = 1280 | 600 | 300 | "full";
 
@@ -27,6 +22,8 @@ interface ImageProps {
   size?: ImageSize;
   alt?: string;
   showTags?: boolean;
+  loading?: "eager" | "lazy";
+  onImageLoad?: (element: HTMLImageElement) => void;
 }
 
 const ImageComponent: FC<ImageProps> = ({
@@ -35,6 +32,8 @@ const ImageComponent: FC<ImageProps> = ({
   size,
   alt,
   showTags = false,
+  loading,
+  onImageLoad,
 }) => {
   const [imageState, setImageState] = useState<"loading" | "error" | "done">(
     "loading",
@@ -64,8 +63,12 @@ const ImageComponent: FC<ImageProps> = ({
       <img
         alt={alt ?? ""}
         src={`${image.url}${sizeQuery}`}
+        loading={loading}
         className={`${CLASSNAME}-image`}
-        onLoad={() => setImageState("done")}
+        onLoad={({ currentTarget }) => {
+          setImageState("done");
+          onImageLoad?.(currentTarget);
+        }}
         onError={() => setImageState("error")}
       />
       {showTags && <ImageTags imageId={image.id} />}
@@ -73,18 +76,26 @@ const ImageComponent: FC<ImageProps> = ({
   );
 };
 
+export type LightboxProps = Omit<
+  ImageLightboxProps,
+  "images" | "defaultIndex" | "onClose"
+>;
+
 interface ContainerProps {
   images: Image[] | Image | undefined;
   emptyMessage?: string;
   size?: ImageSize;
   alt?: string;
   showTags?: boolean;
+  loading?: "eager" | "lazy";
+  onImageLoad?: (element: HTMLImageElement) => void;
   className?: string;
   lightbox?: boolean;
   // Show these in the lightbox instead, opened on the displayed image
   lightboxImages?: Image[];
-  showCategorization?: boolean;
-  lightboxShowTags?: boolean;
+  // Inside the aspect-sized frame, so a corner lands on the image and not on letterboxing
+  overlay?: ReactNode;
+  lightboxProps?: LightboxProps;
 }
 
 const ImageContainer: FC<ContainerProps> = ({
@@ -92,8 +103,8 @@ const ImageContainer: FC<ContainerProps> = ({
   images,
   lightbox,
   lightboxImages,
-  showCategorization = false,
-  lightboxShowTags = showCategorization,
+  overlay,
+  lightboxProps,
   ...props
 }) => {
   const [showLightbox, setShowLightbox] = useState(false);
@@ -108,6 +119,7 @@ const ImageContainer: FC<ContainerProps> = ({
     return (
       <div className={cx(CLASSNAME, className)} style={{ aspectRatio }}>
         <ImageComponent {...props} image={image} />
+        {overlay}
       </div>
     );
 
@@ -133,8 +145,7 @@ const ImageContainer: FC<ContainerProps> = ({
       {showLightbox && (
         <ImageLightbox
           images={galleryImages}
-          showCategorization={showCategorization}
-          showTags={lightboxShowTags}
+          {...lightboxProps}
           defaultIndex={Math.max(
             0,
             galleryImages.findIndex((i) => i.id === image.id),

@@ -40,3 +40,8 @@ queries:
     term: "allsex"
     expect: alias_tag
     max_rank: 0
+
+  - name: "prefix of a tag name"
+    term: "spitro"
+    expect: fuzzy_tag
+    max_rank: 0
