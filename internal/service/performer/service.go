@@ -369,7 +369,7 @@ func (s *Performer) FindExistingPerformers(ctx context.Context, input models.Que
 }
 
 func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int, page *int, perPage *int, filter *models.PerformerSearchFilter) (*models.PerformerQuery, error) {
-	trimmedQuery := strings.TrimSpace(strings.ToLower(term))
+	trimmedQuery := strings.TrimSpace(term)
 	performerID, err := uuid.FromString(trimmedQuery)
 	if err == nil {
 		var performers []models.Performer
@@ -398,9 +398,9 @@ func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int
 		searchOffset = (*page - 1) * searchLimit
 	}
 
-	if strings.HasPrefix(trimmedQuery, "https://") || strings.HasPrefix(trimmedQuery, "http://") {
+	if url := strings.ToLower(trimmedQuery); strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
 		rows, err := s.queries.FindPerformersByURL(ctx, queries.FindPerformersByURLParams{
-			Url:   &trimmedQuery,
+			Url:   &url,
 			Limit: int32(searchLimit),
 		})
 		performers := converter.PerformersToModels(rows)

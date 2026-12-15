@@ -31,6 +31,12 @@ performers:
     name: "Halford Grimm"
     aliases:
       - "Calder Westbrook"
+  - id: partial_alias
+    name: "Calder"
+    aliases:
+      - "Westbrook Marlowe"
+  - id: dotted_capital_i
+    name: "İpek"
 
   # Single-token query group ("Zorin" — the regression we caught after enabling
   # the phrase boost).
@@ -54,6 +60,22 @@ performers:
       - "Zorin Grimwald"
 
 queries:
+  - name: partial_alias_does_not_boost_name_match
+    term: "Calder Westbrook Marlowe"
+    expect: two_token_name
+    max_rank: 0
+    outranks: [partial_alias]
+
+  - name: partial_alias_preserves_name_match
+    term: "Calder Westbrook Marlowe"
+    expect: partial_alias
+    max_rank: 1
+
+  - name: exact_name_with_dotted_capital_i
+    term: "İpek"
+    expect: dotted_capital_i
+    max_rank: 0
+
   - name: multi_token_name_beats_scattered_aliases
     term: "Calder Westbrook"
     expect: two_token_name
