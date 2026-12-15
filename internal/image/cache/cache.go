@@ -1,10 +1,12 @@
 package cache
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/gofrs/uuid"
@@ -58,19 +60,24 @@ func (c *cacheManager) Write(id uuid.UUID, size int, data []byte) error {
 	return os.WriteFile(filePath, data, 0644)
 }
 
-func (c *cacheManager) Delete(id uuid.UUID) error {
-	globPath := filepath.Join(c.path, fmt.Sprintf("%s_*", id.String()))
-	files, err := filepath.Glob(globPath)
-	if err != nil {
-		return err
-	}
+// The route accepts only these explicit sizes. A configured default can
+// also generate a cached variant when the request omits the size.
+var allowedSizes = []int{300, 600, 1280}
 
-	for _, f := range files {
-		if err := os.Remove(f); err != nil {
+func IsAllowedSize(size int) bool {
+	return slices.Contains(allowedSizes, size)
+}
+
+func (c *cacheManager) Delete(id uuid.UUID) error {
+	// Look up exact paths instead of scanning the whole directory per image.
+	sizes := allowedSizes
+	if size := config.GetImageMaxSize(); size != nil && !IsAllowedSize(*size) {
+		sizes = append(sizes, *size)
+	}
+	for _, size := range sizes {
+		if err := os.Remove(c.getItemPath(id, size)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		logger.Debugf("deleted cached image: %s", f)
 	}
-
 	return nil
 }

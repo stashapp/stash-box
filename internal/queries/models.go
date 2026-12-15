@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -158,15 +159,16 @@ type Fingerprint struct {
 }
 
 type Image struct {
-	ID            uuid.UUID     `db:"id" json:"id"`
-	Url           *string       `db:"url" json:"url"`
-	Width         int           `db:"width" json:"width"`
-	Height        int           `db:"height" json:"height"`
-	Checksum      string        `db:"checksum" json:"checksum"`
-	Date          *string       `db:"date" json:"date"`
-	Organized     bool          `db:"organized" json:"organized"`
-	CategorizedAt *time.Time    `db:"categorized_at" json:"categorized_at"`
-	CategorizedBy uuid.NullUUID `db:"categorized_by" json:"categorized_by"`
+	ID              uuid.UUID     `db:"id" json:"id"`
+	Url             *string       `db:"url" json:"url"`
+	Width           int           `db:"width" json:"width"`
+	Height          int           `db:"height" json:"height"`
+	Checksum        string        `db:"checksum" json:"checksum"`
+	Date            *string       `db:"date" json:"date"`
+	Organized       bool          `db:"organized" json:"organized"`
+	CategorizedAt   *time.Time    `db:"categorized_at" json:"categorized_at"`
+	CategorizedBy   uuid.NullUUID `db:"categorized_by" json:"categorized_by"`
+	OriginalImageID uuid.NullUUID `db:"original_image_id" json:"original_image_id"`
 }
 
 type ImageAudit struct {
@@ -176,6 +178,16 @@ type ImageAudit struct {
 	ImageID   uuid.UUID       `db:"image_id" json:"image_id"`
 	Data      json.RawMessage `db:"data" json:"data"`
 	CreatedAt time.Time       `db:"created_at" json:"created_at"`
+}
+
+type ImageFileDeletion struct {
+	ImageID uuid.UUID `db:"image_id" json:"image_id"`
+}
+
+type ImageOrphan struct {
+	ImageID        uuid.UUID          `db:"image_id" json:"image_id"`
+	RetentionClass string             `db:"retention_class" json:"retention_class"`
+	OrphanedAt     pgtype.Timestamptz `db:"orphaned_at" json:"orphaned_at"`
 }
 
 type ImageType struct {
@@ -311,6 +323,11 @@ type PerformerUrl struct {
 	PerformerID uuid.UUID `db:"performer_id" json:"performer_id"`
 	Url         string    `db:"url" json:"url"`
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
+}
+
+type PublishedCrop struct {
+	OriginalImageID uuid.NullUUID `db:"original_image_id" json:"original_image_id"`
+	Organized       bool          `db:"organized" json:"organized"`
 }
 
 type Scene struct {
@@ -499,6 +516,10 @@ type TagSearch struct {
 	TagID   uuid.UUID `db:"tag_id" json:"tag_id"`
 	Name    *string   `db:"name" json:"name"`
 	Aliases []string  `db:"aliases" json:"aliases"`
+}
+
+type UnreferencedImage struct {
+	ID uuid.UUID `db:"id" json:"id"`
 }
 
 type User struct {

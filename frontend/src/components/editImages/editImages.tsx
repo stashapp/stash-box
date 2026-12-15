@@ -1,42 +1,42 @@
-import { faImages } from "@fortawesome/free-solid-svg-icons";
 import type { Lens } from "@hookform/lenses";
-import cx from "classnames";
-import { type ChangeEvent, type FC, useState } from "react";
-import { Button, Col, Form, Row } from "react-bootstrap";
+import { type FC, useState } from "react";
+import { Button, Col, Row } from "react-bootstrap";
 import { useFieldArray } from "react-hook-form";
 import { Image as ImageInput } from "src/components/form";
-import { Icon, LoadingIndicator } from "src/components/fragments";
-import { type ImageFragment as Image, useAddImage } from "src/graphql";
+import type { LightboxProps } from "src/components/image";
+import type { ImageCategorization } from "src/components/image/types";
+import {
+  type CroppableImageFragment as Image,
+  ImageTypeGroupEnum,
+  type ImageTypeScopeEnum,
+  useImageTypeGroups,
+} from "src/graphql";
 import { errorMessage } from "src/utils";
+import ImageEditorModal from "./ImageEditorModal";
+import ImageFileInput from "./ImageFileInput";
+import type { ImageSource } from "./types";
 
 const CLASSNAME = "EditImages";
 const CLASSNAME_IMAGES = `${CLASSNAME}-images`;
 const CLASSNAME_INPUT = `${CLASSNAME}-input`;
-const CLASSNAME_INPUT_CONTAINER = `${CLASSNAME_INPUT}-container`;
-const CLASSNAME_DROP = `${CLASSNAME}-drop`;
-const CLASSNAME_PLACEHOLDER = `${CLASSNAME}-placeholder`;
-const CLASSNAME_IMAGE = `${CLASSNAME}-image`;
-const CLASSNAME_UPLOADING = `${CLASSNAME_IMAGE}-uploading`;
 
 interface EditImagesProps {
   lens: Lens<Image[]>;
-  file: File | undefined;
-  setFile: (f: File | undefined) => void;
   maxImages?: number;
   /** Whether to allow svg/png image input */
   allowLossless?: boolean;
   original?: Image[] | undefined;
   showCategorization?: boolean;
+  target?: ImageTypeScopeEnum;
 }
 
 const EditImages: FC<EditImagesProps> = ({
   lens,
   maxImages,
-  file,
-  setFile,
   allowLossless = false,
   original,
   showCategorization = false,
+  target,
 }) => {
   const interop = lens.interop();
   const {
@@ -44,130 +44,126 @@ const EditImages: FC<EditImagesProps> = ({
     append,
     remove,
     replace,
+    update,
   } = useFieldArray({
     control: interop.control,
     name: interop.name,
     keyName: "key",
   });
 
-  const [imageData, setImageData] = useState<string>("");
-  const [uploading, setUploading] = useState(false);
-  const [addImage] = useAddImage();
-  const [error, setError] = useState<string>();
-
-  const handleAddImage = () => {
-    setError("");
-    setUploading(true);
-    addImage({
-      variables: {
-        imageData: { file },
-      },
-    })
-      .then((i) => {
-        if (i.data?.imageCreate?.id) {
-          if (!images.some((image) => image.id === i.data?.imageCreate?.id)) {
-            append(i.data.imageCreate);
-          }
-          setFile(undefined);
-          setImageData("");
-        }
-      })
-      .catch((error: unknown) => setError(errorMessage(error)))
-      .finally(() => {
-        setUploading(false);
-      });
+  const [source, setSource] = useState<ImageSource>();
+  const [notice, setNotice] = useState("");
+  const roomForAnother = maxImages === undefined || images.length < maxImages;
+  const { data, loading, error } = useImageTypeGroups(
+    { target, includeDisabled: true },
+    target === undefined,
+  );
+  const groups = data?.imageTypeGroups ?? [];
+  const canCrop =
+    !!target &&
+    groups.some(
+      (group) =>
+        group.key === ImageTypeGroupEnum.CROP &&
+        group.enabled &&
+        group.types.some((type) => type.enabled && type.crop_template),
+    );
+  const openEditor = (source: ImageSource) => {
+    setNotice("");
+    setSource(source);
   };
-
-  const removeImage = () => {
-    setFile(undefined);
-    setError("");
-    setImageData("");
-  };
-
-  const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (event.target.validity.valid && event.target.files?.[0]) {
-      setFile(event.target.files[0]);
-
-      const reader = new FileReader();
-      reader.onload = (e) =>
-        e.target?.result && setImageData(e.target.result as string);
-      reader.onerror = () => setImageData("");
-      reader.onabort = () => setImageData("");
-      reader.readAsDataURL(event.target.files[0]);
+  const closeEditor = () => setSource(undefined);
+  const saveImage = (
+    image: Image,
+    requested: ImageCategorization,
+    addCopy = false,
+  ) => {
+    if (!source) return;
+    const alreadyPresent = images.some((entry) => entry.id === image.id);
+    if (source.kind === "upload" || addCopy) {
+      if (alreadyPresent) setNotice("This photo is already in the gallery.");
+      else if (roomForAnother) append(image);
+    } else if (source.image.id !== image.id) {
+      const index = images.findIndex((entry) => entry.id === source.image.id);
+      if (index >= 0) {
+        if (alreadyPresent) remove(index);
+        else update(index, image);
+      }
     }
+    const labelsDiffer =
+      image.types.length !== requested.types.length ||
+      image.types.some((type) => !requested.types.includes(type));
+    if (
+      target &&
+      (labelsDiffer || (image.date ?? null) !== (requested.date ?? null))
+    ) {
+      setNotice(
+        "An identical photo already exists. Its labels and date were kept.",
+      );
+    }
+    closeEditor();
   };
-
-  const isDisabled = maxImages !== undefined && images.length >= maxImages;
-
+  const getEditAction: LightboxProps["getEditAction"] = (image, saved) => {
+    const original = image.originalImage ?? image;
+    const organized = saved?.organized ?? image.organized;
+    if (!canCrop || original.width <= 0 || original.height <= 0 || organized)
+      return;
+    return () => {
+      const entry = images.find((item) => item.id === image.id);
+      if (entry)
+        openEditor({
+          kind: "crop",
+          image: { ...entry, ...saved },
+        });
+    };
+  };
   return (
     <Row className={`${CLASSNAME} w-100`}>
-      <Col xs={7} className={CLASSNAME_IMAGES}>
+      <Col xs={12} md={7} className={CLASSNAME_IMAGES}>
         {images.map((i, index) => (
           <ImageInput
+            key={i.id}
             image={i}
             lightboxImages={images}
             onRemove={() => remove(index)}
-            showCategorization={showCategorization}
-            key={i.id}
+            lightboxProps={{ showCategorization, getEditAction }}
           />
         ))}
       </Col>
-      <Col xs={5} className={CLASSNAME_INPUT}>
-        <div className={CLASSNAME_INPUT_CONTAINER}>
-          {file ? (
-            <div
-              className={cx(CLASSNAME_IMAGE, {
-                [CLASSNAME_UPLOADING]: uploading,
-              })}
-            >
-              <img src={imageData} alt="" />
-              <LoadingIndicator message="Uploading image..." />
-            </div>
-          ) : (
-            !isDisabled && (
-              <div className={CLASSNAME_DROP}>
-                <Form.Control
-                  type="file"
-                  onChange={onFileChange}
-                  accept={[
-                    ".jpg",
-                    ".jpeg",
-                    ".webp",
-                    ".jfif",
-                    ...(allowLossless ? [".svg", ".png"] : []),
-                  ].join(",")}
-                />
-                <div className={CLASSNAME_PLACEHOLDER}>
-                  <Icon icon={faImages} />
-                  <span>Add image</span>
-                </div>
-              </div>
-            )
-          )}
-        </div>
-        {error && <div className="text-danger text-end">Error: {error}</div>}
+      <Col xs={12} md={5} className={CLASSNAME_INPUT}>
+        {roomForAnother && (
+          <ImageFileInput
+            allowLossless={allowLossless}
+            onSelect={(file) => openEditor({ kind: "upload", file })}
+          />
+        )}
+        {notice && (
+          <p className="mt-2" role="status">
+            {notice}
+          </p>
+        )}
+        {source && (
+          <ImageEditorModal
+            source={source}
+            groups={groups}
+            loading={loading && !data}
+            loadError={error && errorMessage(error)}
+            allowCrop={canCrop}
+            onClose={closeEditor}
+            onSaved={saveImage}
+            onCopy={
+              roomForAnother
+                ? (image, labels) => saveImage(image, labels, true)
+                : undefined
+            }
+          />
+        )}
         <div className="mt-4 d-flex">
-          {file && (
-            <>
-              <Button
-                variant="danger"
-                onClick={() => removeImage()}
-                disabled={!file || uploading}
-              >
-                Remove
-              </Button>
-              <Button
-                onClick={() => handleAddImage()}
-                disabled={!file || uploading}
-                className="ms-2"
-              >
-                Upload
-              </Button>
-            </>
-          )}
           <Button
             variant="danger"
-            onClick={() => original && replace(original)}
+            onClick={() => {
+              if (original) replace(original);
+              setNotice("");
+            }}
             disabled={original === undefined}
             className="ms-auto mt-auto"
           >
