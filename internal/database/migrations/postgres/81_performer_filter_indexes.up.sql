@@ -2,7 +2,6 @@ CREATE INDEX performers_height_idx ON performers (height) WHERE NOT deleted;
 CREATE INDEX performers_band_size_idx ON performers (band_size) WHERE NOT deleted;
 CREATE INDEX performers_waist_size_idx ON performers (waist_size) WHERE NOT deleted;
 CREATE INDEX performers_hip_size_idx ON performers (hip_size) WHERE NOT deleted;
-CREATE INDEX performers_career_start_year_idx ON performers (career_start_year) WHERE NOT deleted;
 CREATE INDEX performers_career_end_year_idx ON performers (career_end_year) WHERE NOT deleted;
 CREATE INDEX performers_eye_color_idx ON performers (eye_color) WHERE NOT deleted;
 CREATE INDEX performers_hair_color_idx ON performers (hair_color) WHERE NOT deleted;
@@ -11,8 +10,15 @@ CREATE INDEX performers_breast_type_idx ON performers (breast_type) WHERE NOT de
 CREATE INDEX performers_gender_idx ON performers (gender) WHERE NOT deleted;
 CREATE INDEX performers_ethnicity_idx ON performers (ethnicity) WHERE NOT deleted;
 CREATE INDEX performers_country_idx ON performers (country) WHERE NOT deleted;
-CREATE INDEX performers_birthdate_idx ON performers (birthdate) WHERE NOT deleted;
-CREATE INDEX performers_deathdate_idx ON performers (deathdate) WHERE NOT deleted;
+
+-- The ID breaks ties for pagination. A backward scan reverses null placement,
+-- so keeping missing dates last in both directions needs both orderings.
+CREATE INDEX performers_birthdate_idx ON performers (birthdate, id) WHERE NOT deleted;
+CREATE INDEX performers_birthdate_desc_idx ON performers (birthdate DESC NULLS LAST, id DESC) WHERE NOT deleted;
+CREATE INDEX performers_deathdate_idx ON performers (deathdate, id) WHERE NOT deleted;
+CREATE INDEX performers_deathdate_desc_idx ON performers (deathdate DESC NULLS LAST, id DESC) WHERE NOT deleted;
+CREATE INDEX performers_career_start_year_idx ON performers (career_start_year, id) WHERE NOT deleted;
+CREATE INDEX performers_career_start_year_desc_idx ON performers (career_start_year DESC NULLS LAST, id DESC) WHERE NOT deleted;
 
 -- Equality and ordered cup-size comparisons use different expressions in
 -- queryPerformers, so both expression indexes are required.
