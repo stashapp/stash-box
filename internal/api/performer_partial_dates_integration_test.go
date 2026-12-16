@@ -35,8 +35,15 @@ func TestQueryPerformersPartialDates(t *testing.T) {
 		{"overlapping dates", "1990-01-01", models.CriterionModifierEquals, []string{"1990", "1990-01", "1990-01-01"}},
 		{"nonoverlapping dates", "1990-01-01", models.CriterionModifierNotEquals, []string{"1989-12-31", "1990-01-02", "1990-02", "1991", "2000-02", "2000-02-29", "2000-03-01"}},
 		{"whole year", "1990", models.CriterionModifierEquals, []string{"1990", "1990-01", "1990-01-01", "1990-01-02", "1990-02"}},
+		{"before whole year", "1990", models.CriterionModifierLessThan, []string{"1989-12-31"}},
 		{"after whole year", "1990", models.CriterionModifierGreaterThan, []string{"1991", "2000-02", "2000-02-29", "2000-03-01"}},
+		{"last day of year", "1989", models.CriterionModifierEquals, []string{"1989-12-31"}},
+		{"whole month including year only", "1990-01", models.CriterionModifierEquals, []string{"1990", "1990-01", "1990-01-01", "1990-01-02"}},
+		{"outside whole month", "1990-01", models.CriterionModifierNotEquals, []string{"1989-12-31", "1990-02", "1991", "2000-02", "2000-02-29", "2000-03-01"}},
 		{"before whole month", "1990-02", models.CriterionModifierLessThan, []string{"1989-12-31", "1990-01", "1990-01-01", "1990-01-02"}},
+		{"before day excludes its year and month", "1990-01-02", models.CriterionModifierLessThan, []string{"1989-12-31", "1990-01-01"}},
+		{"whole leap month", "2000-02", models.CriterionModifierEquals, []string{"2000-02", "2000-02-29"}},
+		{"after leap month", "2000-02", models.CriterionModifierGreaterThan, []string{"2000-03-01"}},
 		{"leap day", "2000-02-29", models.CriterionModifierEquals, []string{"2000-02", "2000-02-29"}},
 		{"after leap day", "2000-02-29", models.CriterionModifierGreaterThan, []string{"2000-03-01"}},
 		{"unpopulated", "", models.CriterionModifierIsNull, nil},
@@ -54,6 +61,7 @@ func TestQueryPerformersPartialDates(t *testing.T) {
 				}
 				result, err := s.client.queryPerformers(input)
 				require.NoError(t, err)
+				require.Equal(t, len(result.Performers), result.Count)
 				found := make(map[string]bool)
 				for _, p := range result.Performers {
 					found[p.ID] = true

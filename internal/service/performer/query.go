@@ -325,7 +325,7 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 				GROUP BY performer_id
 			) D ON performers.id = D.performer_id`)
 		}
-		return query.OrderBy(fmt.Sprintf("debut %s NULLS LAST, name %s", sortDir, sortDir))
+		query = query.OrderBy(fmt.Sprintf("debut %s NULLS LAST, name %s", sortDir, sortDir))
 	case models.PerformerSortEnumLastScene:
 		if !needsStudioJoin {
 			query = query.LeftJoin(`(
@@ -335,7 +335,7 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 				GROUP BY performer_id
 			) D ON performers.id = D.performer_id`)
 		}
-		return query.OrderBy(fmt.Sprintf("last_scene %s NULLS LAST, name %s", sortDir, sortDir))
+		query = query.OrderBy(fmt.Sprintf("last_scene %s NULLS LAST, name %s", sortDir, sortDir))
 	case models.PerformerSortEnumSharedSceneCount:
 		if input.PerformedWith != nil {
 			query = query.LeftJoin(`(
@@ -345,7 +345,8 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 				JOIN scenes ON scenes.id = SP.scene_id AND scenes.deleted = false
 				GROUP BY SP.performer_id
 			) SS ON performers.id = SS.performer_id`, input.PerformedWith)
-			return query.OrderBy(fmt.Sprintf("COALESCE(shared_scene_count, 0) %s, name %s", sortDir, sortDir))
+			query = query.OrderBy(fmt.Sprintf("COALESCE(shared_scene_count, 0) %s, name %s", sortDir, sortDir))
+			break
 		}
 		fallthrough
 	case models.PerformerSortEnumSceneCount:
@@ -356,14 +357,19 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 				GROUP BY performer_id
 			) D ON performers.id = D.performer_id`)
 		}
-		return query.OrderBy(fmt.Sprintf("COALESCE(scene_count, 0) %s, name %s", sortDir, sortDir))
+		query = query.OrderBy(fmt.Sprintf("COALESCE(scene_count, 0) %s, name %s", sortDir, sortDir))
 	case models.PerformerSortEnumPopularity:
 		query = query.LeftJoin("performer_popularity_all_time ON performers.id = performer_popularity_all_time.performer_id")
-		return query.OrderBy(fmt.Sprintf("COALESCE(performer_popularity_all_time.user_count, 0) %s, name %s", sortDir, sortDir))
+		query = query.OrderBy(fmt.Sprintf("COALESCE(performer_popularity_all_time.user_count, 0) %s, name %s", sortDir, sortDir))
+	case models.PerformerSortEnumBirthdate, models.PerformerSortEnumDeathdate, models.PerformerSortEnumCareerStartYear:
+		query = query.OrderBy(fmt.Sprintf("performers.%s %s NULLS LAST", strings.ToLower(input.Sort.String()), sortDir))
 	default:
 		if input.Sort != "" {
 			sortField = strings.ToLower(input.Sort.String())
 		}
-		return query.OrderBy(fmt.Sprintf("%s %s", sortField, sortDir))
+		query = query.OrderBy(fmt.Sprintf("%s %s", sortField, sortDir))
 	}
+
+	// A unique final key keeps tied rows in the same order across pages.
+	return query.OrderBy("performers.id " + sortDir)
 }
