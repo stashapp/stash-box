@@ -102,7 +102,6 @@ const URLInput: FC<URLInputProps> = ({
       const updatedURL = cleanURL(site.regex, url);
       if (updatedURL) {
         inputRef.current.value = updatedURL;
-        setPendingURL(updatedURL);
         return true;
       }
     }
@@ -113,6 +112,7 @@ const URLInput: FC<URLInputProps> = ({
     const match = handleInput(e.clipboardData.getData("text/plain"));
     if (match) {
       e.preventDefault();
+      setPendingURL(e.currentTarget.value);
     }
   };
 
