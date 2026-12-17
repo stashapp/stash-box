@@ -1,10 +1,10 @@
-#import "../fragments/ImageFragment.gql"
+#import "../fragments/CroppableImage.gql"
 
 query UnorganizedImages($input: UnorganizedImagesQueryInput!) {
   queryUnorganizedImages(input: $input) {
     count
     images {
-      ...ImageFragment
+      ...CroppableImage
       categorized_at
       categorized_by {
         id

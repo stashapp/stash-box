@@ -124,6 +124,16 @@ func (c Cron) refreshPopularityAllTime() {
 	}
 }
 
+func (c Cron) cleanImages() {
+	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.cleanImages")
+	defer span.End()
+
+	if err := c.fac.Image().CleanExpiredImages(ctx); err != nil {
+		tracing.RecordError(span, err)
+		logger.Errorf("Error cleaning expired images: %s", err)
+	}
+}
+
 func (c Cron) cleanImageAudits() {
 	retentionDays := config.GetImageAuditRetentionDays()
 	if retentionDays <= 0 {
@@ -181,6 +191,11 @@ func Init(fac service.Factory) {
 	}
 
 	_, err = c.AddFunc("@every 12h", cronJobs.cleanModAudits)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	_, err = c.AddFunc("@daily", cronJobs.cleanImages)
 	if err != nil {
 		panic(err.Error())
 	}

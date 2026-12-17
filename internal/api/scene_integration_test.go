@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/config"
@@ -1240,6 +1241,22 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsPhashFuzzy() {
 		queryPhash ^ 0x70, // 3 bits off
 	}
 
+	queryFingerprints := [][]models.FingerprintQueryInput{
+		{
+			{
+				Algorithm: models.FingerprintAlgorithmPhash,
+				Hash:      queryPhash,
+			},
+		},
+	}
+
+	// Warm the process-wide index before inserting the near matches.
+	before, err := s.client.findScenesBySceneFingerprints(queryFingerprints)
+	if !assert.NoError(s.t, err) || !assert.Len(s.t, before, 1) {
+		return
+	}
+	assert.Empty(s.t, before[0])
+
 	createdIDs := make(map[string]bool, len(storedHashes))
 	for i, h := range storedHashes {
 		title := fmt.Sprintf("Phash fuzzy scene %d", i)
@@ -1260,20 +1277,13 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsPhashFuzzy() {
 		createdIDs[created.ID] = true
 	}
 
-	queryFingerprints := [][]models.FingerprintQueryInput{
-		{
-			{
-				Algorithm: models.FingerprintAlgorithmPhash,
-				Hash:      queryPhash,
-			},
-		},
+	results := before
+	if !assert.Eventually(s.t, func() bool {
+		results, err = s.client.findScenesBySceneFingerprints(queryFingerprints)
+		return err == nil && len(results) == 1 && len(results[0]) == len(storedHashes)
+	}, time.Second, 5*time.Millisecond, "all three committed PHASHes should become searchable") {
+		return
 	}
-
-	results, err := s.client.findScenesBySceneFingerprints(queryFingerprints)
-	assert.NoError(s.t, err)
-
-	assert.Equal(s.t, 1, len(results), "Should return one result set")
-	assert.Equal(s.t, len(storedHashes), len(results[0]), "All scenes within phash distance should be returned, none deduped away")
 
 	seen := make(map[string]int)
 	for _, sc := range results[0] {
@@ -1281,6 +1291,13 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsPhashFuzzy() {
 	}
 	for id := range createdIDs {
 		assert.Equal(s.t, 1, seen[id], "Each matching scene should appear exactly once")
+	}
+	// The three hashes are connected through the first (one-bit) variant.
+	if len(results[0]) > 0 {
+		clusters, err := s.resolver.Query().FingerprintClusters(s.ctx, models.FingerprintClustersInput{SceneID: results[0][0].UUID(), Distance: 4})
+		if assert.NoError(s.t, err) && assert.Len(s.t, clusters.Clusters, 1) {
+			assert.Len(s.t, clusters.Clusters[0].Members, len(storedHashes))
+		}
 	}
 }
 

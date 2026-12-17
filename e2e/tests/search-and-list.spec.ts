@@ -13,7 +13,7 @@ test("global search returns a seeded performer", async ({ adminPage }) => {
   // SearchAll only renders the top 10 ranked results. Many previous test runs
   // leave `Searchable-*` performers in the DB, so a "Searchable-" prefix
   // search may not include the newly-seeded one. Search by the unique random
-  // suffix from uniq() — paradedb.match tokenises on `-` so the suffix is its
+  // suffix from uniq() — scene search tokenises on `-` so the suffix is its
   // own token and only matches this performer.
   const uniqueToken = target.name.split("-").pop() ?? target.name;
 

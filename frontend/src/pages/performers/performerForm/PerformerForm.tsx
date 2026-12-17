@@ -25,11 +25,12 @@ import URLInput from "src/components/urlInput";
 import { GenderTypes } from "src/constants";
 import {
   BreastTypeEnum,
+  type CroppableImageFragment,
   EthnicityEnum,
   EyeColorEnum,
   GenderEnum,
   HairColorEnum,
-  type ImageFragment,
+  ImageTypeScopeEnum,
   type PerformerFragment as Performer,
   type PerformerEditDetailsInput,
   type PerformerEditOptionsInput,
@@ -196,7 +197,6 @@ const PerformerForm: FC<PerformerProps> = ({
   const [updateAliases, setUpdateAliases] = useState<boolean>(
     options?.set_modify_aliases ?? true,
   );
-  const [file, setFile] = useState<File | undefined>();
 
   const fieldData = watch();
   const [oldChanges, newChanges] = useMemo(
@@ -697,27 +697,13 @@ const PerformerForm: FC<PerformerProps> = ({
 
         <Tab eventKey="images" title="Images">
           <EditImages
-            lens={lens.focus("images").cast<ImageFragment[]>()}
-            file={file}
-            setFile={(f) => setFile(f)}
+            lens={lens.focus("images").cast<CroppableImageFragment[]>()}
             original={performer?.images}
             showCategorization
+            target={ImageTypeScopeEnum.PERFORMER}
           />
 
-          <NavButtons
-            onNext={() => setActiveTab("confirm")}
-            disabled={!!file}
-          />
-
-          <div className="d-flex">
-            {/* dummy element for feedback */}
-            <div className="ms-auto">
-              <span className={file ? "is-invalid" : ""} />
-              <Form.Control.Feedback type="invalid">
-                Upload or remove image to continue.
-              </Form.Control.Feedback>
-            </div>
-          </div>
+          <NavButtons onNext={() => setActiveTab("confirm")} />
         </Tab>
 
         <Tab eventKey="confirm" title="Confirm" className="mt-3 col-xl-9">
@@ -749,7 +735,7 @@ const PerformerForm: FC<PerformerProps> = ({
             </div>
           )}
 
-          <SubmitButtons disabled={!!file || saving} />
+          <SubmitButtons disabled={saving} />
         </Tab>
       </Tabs>
     </Form>

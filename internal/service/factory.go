@@ -18,9 +18,15 @@
 package service
 
 import (
+	"context"
+
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/email"
+	"github.com/stashapp/stash-box/internal/mihamming"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/draft"
 	"github.com/stashapp/stash-box/internal/service/edit"
 	"github.com/stashapp/stash-box/internal/service/fingerprint"
@@ -40,38 +46,45 @@ import (
 
 // Factory provides access to all services with centralized database connection management
 type Factory struct {
-	db       *pgxpool.Pool
-	withTxn  queries.WithTxnFunc
-	emailMgr *email.Manager
+	phash     *mihamming.Store
+	search    *search.Store
+	db        *pgxpool.Pool
+	searchTxn queries.WithTxnFunc
+	withTxn   queries.WithTxnFunc
+	emailMgr  *email.Manager
 }
 
 // NewFactory creates a new service factory with the given database pool and email manager
 func NewFactory(pool *pgxpool.Pool, emailMgr *email.Manager) *Factory {
+	index := search.New(pool)
 	return &Factory{
-		db:       pool,
-		withTxn:  createWithTxnFunc(pool),
-		emailMgr: emailMgr,
+		search:    index,
+		db:        pool,
+		withTxn:   createWithTxnFunc(pool, nil),
+		searchTxn: createWithTxnFunc(pool, index.Committed),
+		emailMgr:  emailMgr,
+		phash:     mihamming.NewStore(pool, config.GetPHashDistance()),
 	}
 }
 
 // Tag returns a TagService instance
 func (f *Factory) Tag() *tag.Tag {
-	return tag.NewTag(queries.New(f.db), f.withTxn)
+	return tag.NewTag(queries.New(f.db), f.searchTxn, f.search)
 }
 
 // Performer returns a PerformerService instance
 func (f *Factory) Performer() *performer.Performer {
-	return performer.NewPerformer(queries.New(f.db), f.withTxn)
+	return performer.NewPerformer(queries.New(f.db), f.searchTxn, f.search)
 }
 
 // Scene returns a SceneService instance
 func (f *Factory) Scene() *scene.Scene {
-	return scene.NewScene(queries.New(f.db), f.withTxn)
+	return scene.NewScene(queries.New(f.db), f.searchTxn, f.search, f.phash)
 }
 
 // Studio returns a StudioService instance
 func (f *Factory) Studio() *studio.Studio {
-	return studio.NewStudio(queries.New(f.db), f.withTxn)
+	return studio.NewStudio(queries.New(f.db), f.searchTxn, f.search)
 }
 
 // User returns a UserService instance
@@ -91,7 +104,7 @@ func (f *Factory) Site() *site.Site {
 
 // Edit returns an EditService instance
 func (f *Factory) Edit() *edit.Edit {
-	return edit.NewEdit(queries.New(f.db), f.withTxn)
+	return edit.NewEdit(queries.New(f.db), f.searchTxn)
 }
 
 // Image returns an ImageService instance
@@ -125,5 +138,14 @@ func (f *Factory) ModAudit() *mod_audit.ModAuditService {
 
 // Fingerprint returns a Fingerprint clustering service instance
 func (f *Factory) Fingerprint() *fingerprint.Fingerprint {
-	return fingerprint.New(queries.New(f.db))
+	return fingerprint.New(queries.New(f.db), f.phash)
 }
+
+func (f *Factory) InitializeFingerprintIndex(ctx context.Context) error {
+	return f.phash.Listen(ctx)
+}
+
+func (f *Factory) InitializeSearch(ctx context.Context) error {
+	return f.search.Initialize(ctx)
+}
+func (f *Factory) CloseSearch() { f.search.Close() }

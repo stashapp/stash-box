@@ -17,7 +17,10 @@ func (s *Performer) Query(ctx context.Context, input models.PerformerQueryInput)
 	user := auth.GetCurrentUser(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, false)
+	query, err := s.buildPerformerQuery(psql, input, user.ID, false)
+	if err != nil {
+		return nil, err
+	}
 
 	// Apply sort
 	query = s.applyPerformerSort(query, input)
@@ -50,7 +53,10 @@ func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryI
 	user := auth.GetCurrentUser(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query := s.buildPerformerQuery(psql, input, user.ID, true)
+	query, err := s.buildPerformerQuery(psql, input, user.ID, true)
+	if err != nil {
+		return 0, err
+	}
 	if performerSceneStatsSortColumn(input) != "" {
 		query = query.Join(performerSceneStatsJoin)
 	}
@@ -58,7 +64,7 @@ func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryI
 	return queryhelper.ExecuteCountCustomPlan(ctx, query, s.queries.DB(), "QueryPerformersCount")
 }
 
-func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input models.PerformerQueryInput, userID uuid.UUID, forCount bool) sq.SelectBuilder {
+func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input models.PerformerQueryInput, userID uuid.UUID, forCount bool) (sq.SelectBuilder, error) {
 	columns := "performers.id"
 	if forCount {
 		columns = "COUNT(*)"
@@ -77,9 +83,11 @@ func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input mode
 
 	// Filter by URL
 	if input.URL != nil && *input.URL != "" {
-		query = query.
-			Join("performer_urls ON performers.id = performer_urls.performer_id").
-			Where(sq.Eq{"performer_urls.url": *input.URL})
+		query = query.Where(sq.Expr(`EXISTS (
+			SELECT 1 FROM performer_urls
+			WHERE performer_urls.performer_id = performers.id
+			AND LOWER(performer_urls.url) = LOWER(?)
+		)`, *input.URL))
 	}
 
 	// Filter by name only
@@ -102,14 +110,13 @@ func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input mode
 		query = queryhelper.ApplyIntCriterion(query, "EXTRACT(YEAR FROM to_date(performers.birthdate, 'YYYY-MM-DD'))::int", input.BirthYear)
 	}
 
-	// Filter by birthdate
-	if input.Birthdate != nil {
-		query = queryhelper.ApplyDateCriterion(query, "performers.birthdate", input.Birthdate)
+	query, err := queryhelper.ApplyDateCriterion(query, "performers.birthdate", input.Birthdate)
+	if err != nil {
+		return query, err
 	}
-
-	// Filter by deathdate
-	if input.Deathdate != nil {
-		query = queryhelper.ApplyDateCriterion(query, "performers.deathdate", input.Deathdate)
+	query, err = queryhelper.ApplyDateCriterion(query, "performers.deathdate", input.Deathdate)
+	if err != nil {
+		return query, err
 	}
 
 	// Filter by age
@@ -234,7 +241,7 @@ func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input mode
 	// Only non-deleted performers. Inlined to ensure correct index is used.
 	query = query.Where("deleted = false")
 
-	return query
+	return query, nil
 }
 
 func enumCriterionStringValue(value interface{ String() string }) *string {
@@ -317,22 +324,20 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 		sortDir = strings.ToUpper(input.Direction.String())
 	}
 
-	if field := performerSceneStatsSortColumn(input); field != "" {
+	field := performerSceneStatsSortColumn(input)
+	switch {
+	case field != "":
 		nulls := ""
 		if input.Sort == models.PerformerSortEnumDebut || input.Sort == models.PerformerSortEnumLastScene {
 			nulls = " NULLS LAST"
 		}
-		return query.Join(performerSceneStatsJoin).
-			OrderBy(fmt.Sprintf("stats.%s %s%s, stats.performer_name %s, stats.performer_id %s", field, sortDir, nulls, sortDir, sortDir))
-	}
-
-	if input.Sort == models.PerformerSortEnumPopularity {
-		return query.LeftJoin("performer_popularity_all_time popularity ON popularity.performer_id = performers.id").
-			OrderBy(fmt.Sprintf("COALESCE(popularity.user_count, 0) %s, performers.name %s, performers.id %s", sortDir, sortDir, sortDir))
-	}
-
-	if input.Sort == models.PerformerSortEnumSharedSceneCount {
-		return query.LeftJoin(`(
+		query = query.Join(performerSceneStatsJoin).
+			OrderBy(fmt.Sprintf("stats.%s %s%s, stats.performer_name %s", field, sortDir, nulls, sortDir))
+	case input.Sort == models.PerformerSortEnumPopularity:
+		query = query.LeftJoin("performer_popularity_all_time popularity ON popularity.performer_id = performers.id").
+			OrderBy(fmt.Sprintf("COALESCE(popularity.user_count, 0) %s, performers.name %s", sortDir, sortDir))
+	case input.Sort == models.PerformerSortEnumSharedSceneCount:
+		query = query.LeftJoin(`(
 			SELECT SP.performer_id, COUNT(*) as shared_scene_count
 			FROM scene_performers SP
 			JOIN scene_performers SPP ON SPP.scene_id = SP.scene_id AND SPP.performer_id = ?
@@ -340,9 +345,15 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 			GROUP BY SP.performer_id
 		) SS ON performers.id = SS.performer_id`, input.PerformedWith).
 			OrderBy(fmt.Sprintf("COALESCE(shared_scene_count, 0) %s, name %s", sortDir, sortDir))
+	case input.Sort == models.PerformerSortEnumBirthdate, input.Sort == models.PerformerSortEnumDeathdate, input.Sort == models.PerformerSortEnumCareerStartYear:
+		query = query.OrderBy(fmt.Sprintf("performers.%s %s NULLS LAST", strings.ToLower(input.Sort.String()), sortDir))
+	default:
+		if input.Sort != "" {
+			sortField = strings.ToLower(input.Sort.String())
+		}
+		query = query.OrderBy(fmt.Sprintf("%s %s", sortField, sortDir))
 	}
-	if input.Sort != "" {
-		sortField = strings.ToLower(input.Sort.String())
-	}
-	return query.OrderBy(fmt.Sprintf("%s %s", sortField, sortDir))
+
+	// A unique final key keeps tied rows in the same order across pages.
+	return query.OrderBy("performers.id " + sortDir)
 }

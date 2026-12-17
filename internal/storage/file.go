@@ -1,9 +1,13 @@
 package storage
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/gofrs/uuid"
 
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
@@ -12,7 +16,10 @@ import (
 
 type FileBackend struct{}
 
-func (s *FileBackend) WriteFile(file []byte, image *models.Image) error {
+func (s *FileBackend) WriteFile(ctx context.Context, file []byte, image *models.Image) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := config.ValidateImageLocation(); err != nil {
 		return err
 	}
@@ -36,11 +43,29 @@ func (s *FileBackend) WriteFile(file []byte, image *models.Image) error {
 	return nil
 }
 
-func (s *FileBackend) DestroyFile(image *models.Image) error {
+func (s *FileBackend) DestroyFile(ctx context.Context, image *models.Image) error {
+	if err := config.ValidateImageLocation(); err != nil {
+		return err
+	}
 	return os.Remove(GetImagePath(config.GetImageLocation(), image.ID.String()))
 }
 
-func (s *FileBackend) ReadFile(image models.Image) (io.ReadCloser, int64, error) {
+func (s *FileBackend) DestroyFiles(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]error, error) {
+	results := make(map[uuid.UUID]error, len(ids))
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		err := s.DestroyFile(ctx, &models.Image{ID: id})
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		results[id] = err
+	}
+	return results, nil
+}
+
+func (s *FileBackend) ReadFile(ctx context.Context, image models.Image) (io.ReadCloser, int64, error) {
 	fileDir := config.GetImageLocation()
 	path := GetImagePath(fileDir, image.ID.String())
 	file, err := os.Open(path)

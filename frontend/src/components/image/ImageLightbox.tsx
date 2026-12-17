@@ -14,7 +14,22 @@ import {
 } from "react";
 import { Button, Modal, Nav } from "react-bootstrap";
 import { Link, useNavigate } from "react-router-dom";
-import { Icon } from "src/components/fragments";
+import {
+  FittedOverlay,
+  GuideToggle,
+  matchesAspect,
+} from "src/components/cropFrame";
+import { CroppedIndicator, Icon } from "src/components/fragments";
+import type {
+  CroppableImageFragment,
+  ImageCategorizationFragment,
+} from "src/graphql";
+import {
+  useCropGuides,
+  useDisplayedImageSize,
+  useImageCategorizationFragment,
+  useImageTypeNames,
+} from "src/hooks";
 import { imageHref } from "src/utils/route";
 import Image from "./Image";
 import ImageCategorization, {
@@ -22,21 +37,27 @@ import ImageCategorization, {
 } from "./ImageCategorization";
 import ImageOrganizedIndicator from "./ImageOrganizedIndicator";
 import ImageTags from "./ImageTags";
+import type { ImageCategorization as Categorization } from "./types";
 
-type LightboxImage = {
-  id: string;
-  url: string;
-  width: number;
-  height: number;
+export type LightboxImage = Pick<
+  CroppableImageFragment,
+  "id" | "url" | "width" | "height"
+> & {
+  originalImage?: CroppableImageFragment["originalImage"];
   organized?: boolean;
+  types?: readonly string[];
 };
 
-interface ImageLightboxProps {
+export interface ImageLightboxProps {
   images: LightboxImage[];
   defaultIndex?: number;
   onClose: () => void;
   showCategorization?: boolean;
   showTags?: boolean;
+  getEditAction?: (
+    image: LightboxImage,
+    saved?: ImageCategorizationFragment,
+  ) => (() => void) | undefined;
 }
 
 const ImageLightbox: FC<ImageLightboxProps> = ({
@@ -44,15 +65,24 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
   defaultIndex = 0,
   onClose,
   showCategorization = false,
-  showTags = false,
+  showTags = showCategorization,
+  getEditAction,
 }) => {
   const categorizationEditor = useRef<CategorizationEditor>(null);
   const [index, setIndex] = useState(defaultIndex);
   const [sideTab, setSideTab] = useState<"images" | "categorization">("images");
   const navigate = useNavigate();
+  const { showGuides, toggleGuides } = useCropGuides();
+  const { templateFor } = useImageTypeNames();
 
   const focused = images[Math.min(index, images.length - 1)];
 
+  const { size, onImageLoad } = useDisplayedImageSize(focused);
+  const displayed = size ?? focused;
+
+  // Saved labels come from the cache, since the caller's snapshot goes stale on save
+  const saved = useImageCategorizationFragment(focused?.id ?? "");
+  const [pending, setPending] = useState<Categorization | null>(null);
   // Every way focus can move away from the focused image funnels through here, so the guard is written once
   const leave = useCallback((proceed: () => void) => {
     if (categorizationEditor.current)
@@ -66,6 +96,14 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
     [leave, index],
   );
   const handleClose = () => leave(onClose);
+
+  const template = templateFor(
+    pending?.types ?? saved?.types ?? focused?.types ?? [],
+  );
+  const edit = getEditAction?.(focused, saved);
+  const offAspect =
+    template !== undefined &&
+    !matchesAspect(displayed.width, displayed.height, template.aspect_ratio);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -137,14 +175,26 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
   );
 
   return (
-    <Modal show fullscreen onHide={handleClose} dialogClassName="ImageLightbox">
+    <Modal
+      show
+      fullscreen
+      aria-label="Image viewer"
+      onHide={handleClose}
+      dialogClassName="ImageLightbox"
+    >
       <Modal.Body onClick={closeOnBackgroundClick}>
         <div className="ImageLightbox-main">
           <Image
             images={focused}
             key={focused.url}
             size="full"
+            onImageLoad={onImageLoad}
             showTags={showTags && sideTab !== "categorization"}
+            overlay={
+              showGuides ? (
+                <FittedOverlay template={template} image={displayed} />
+              ) : undefined
+            }
           />
           <div className="ImageLightbox-caption">
             {images.length > 1 && (
@@ -153,7 +203,7 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
               </>
             )}
             <span>
-              {focused.width}&times;{focused.height}
+              {displayed.width}&times;{displayed.height}
             </span>{" "}
             &middot;{" "}
             <Link
@@ -173,6 +223,44 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
             >
               Details
             </Link>
+            {focused.originalImage && (
+              <>
+                {" "}
+                &middot; <CroppedIndicator original={focused.originalImage} />
+              </>
+            )}
+            {template && (
+              <>
+                {" "}
+                &middot;{" "}
+                <GuideToggle shown={showGuides} onToggle={toggleGuides} />
+              </>
+            )}
+            {edit && (
+              <>
+                {" "}
+                &middot;{" "}
+                <Button
+                  className={cx("ImageLightbox-recrop minimal", {
+                    "ImageLightbox-recrop-off-aspect": offAspect,
+                  })}
+                  variant="link"
+                  title={
+                    offAspect
+                      ? "These proportions do not match the crop this image is labelled with"
+                      : undefined
+                  }
+                  onClick={() =>
+                    leave(() => {
+                      onClose();
+                      edit();
+                    })
+                  }
+                >
+                  Crop image
+                </Button>
+              </>
+            )}
           </div>
         </div>
         {showCategorization ? (
@@ -227,6 +315,7 @@ const ImageLightbox: FC<ImageLightboxProps> = ({
                     key={focused.id}
                     ref={categorizationEditor}
                     imageId={focused.id}
+                    onPendingChange={setPending}
                   />
                 </div>
               </>
