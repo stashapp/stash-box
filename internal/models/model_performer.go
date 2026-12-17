@@ -51,6 +51,7 @@ type PerformerSearchFacets struct {
 }
 
 type PerformerSearchResults struct {
+	IDs        []uuid.UUID
 	Performers []Performer
 	Count      int
 	Facets     *PerformerSearchFacets

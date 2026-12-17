@@ -12,6 +12,9 @@ import {
   AddSceneDocument,
   type AddSceneMutation,
   type AddSceneMutationVariables,
+  AddSiteCategoryDocument,
+  type AddSiteCategoryMutation,
+  type AddSiteCategoryMutationVariables,
   AddSiteDocument,
   type AddSiteMutation,
   type AddSiteMutationVariables,
@@ -51,6 +54,9 @@ import {
   DeleteSceneDocument,
   type DeleteSceneMutation,
   type DeleteSceneMutationVariables,
+  DeleteSiteCategoryDocument,
+  type DeleteSiteCategoryMutation,
+  type DeleteSiteCategoryMutationVariables,
   DeleteSiteDocument,
   type DeleteSiteMutation,
   type DeleteSiteMutationVariables,
@@ -78,6 +84,9 @@ import {
   GrantInviteDocument,
   type GrantInviteMutation,
   type GrantInviteMutationVariables,
+  HideEditCommentDocument,
+  type HideEditCommentMutation,
+  type HideEditCommentMutationVariables,
   MarkNotificationReadDocument,
   type MarkNotificationReadMutationVariables,
   MarkNotificationsReadDocument,
@@ -88,12 +97,16 @@ import {
   NewUserDocument,
   type NewUserMutation,
   type NewUserMutationVariables,
+  NotificationEnum,
   PerformerEditDocument,
   type PerformerEditMutation,
   type PerformerEditMutationVariables,
   PerformerEditUpdateDocument,
   type PerformerEditUpdateMutation,
   type PerformerEditUpdateMutationVariables,
+  RecropImageDocument,
+  type RecropImageMutation,
+  type RecropImageMutationVariables,
   RegenerateApiKeyDocument,
   type RegenerateApiKeyMutation,
   type RegenerateApiKeyMutationVariables,
@@ -106,6 +119,9 @@ import {
   ResetPasswordDocument,
   type ResetPasswordMutation,
   type ResetPasswordMutationVariables,
+  RevertImageCategorizationDocument,
+  type RevertImageCategorizationMutation,
+  type RevertImageCategorizationMutationVariables,
   RevokeInviteDocument,
   type RevokeInviteMutation,
   type RevokeInviteMutationVariables,
@@ -115,6 +131,12 @@ import {
   SceneEditUpdateDocument,
   type SceneEditUpdateMutation,
   type SceneEditUpdateMutationVariables,
+  SetImageOrganizedDocument,
+  type SetImageOrganizedMutation,
+  type SetImageOrganizedMutationVariables,
+  SetImageTypeEnabledDocument,
+  type SetImageTypeEnabledMutation,
+  type SetImageTypeEnabledMutationVariables,
   StudioEditDocument,
   type StudioEditMutation,
   type StudioEditMutationVariables,
@@ -130,12 +152,27 @@ import {
   UnmatchFingerprintDocument,
   type UnmatchFingerprintMutation,
   type UnmatchFingerprintMutationVariables,
+  UpdateEditCommentDocument,
+  type UpdateEditCommentMutation,
+  type UpdateEditCommentMutationVariables,
+  UpdateImageDocument,
+  type UpdateImageMutation,
+  type UpdateImageMutationVariables,
+  UpdateImageTypeOrderDocument,
+  type UpdateImageTypeOrderMutation,
+  type UpdateImageTypeOrderMutationVariables,
+  UpdateImageTypePreferencesDocument,
+  type UpdateImageTypePreferencesMutation,
+  type UpdateImageTypePreferencesMutationVariables,
   UpdateNotificationSubscriptionsDocument,
   type UpdateNotificationSubscriptionsMutation,
   type UpdateNotificationSubscriptionsMutationVariables,
   UpdateSceneDocument,
   type UpdateSceneMutation,
   type UpdateSceneMutationVariables,
+  UpdateSiteCategoryDocument,
+  type UpdateSiteCategoryMutation,
+  type UpdateSiteCategoryMutationVariables,
   UpdateSiteDocument,
   type UpdateSiteMutation,
   type UpdateSiteMutationVariables,
@@ -209,6 +246,20 @@ export const useUpdateCategory = (
 export const useAddImage = (
   options?: useMutation.Options<AddImageMutation, AddImageMutationVariables>,
 ) => useMutation(AddImageDocument, options);
+
+export const useUpdateImage = (
+  options?: useMutation.Options<
+    UpdateImageMutation,
+    UpdateImageMutationVariables
+  >,
+) => useMutation(UpdateImageDocument, options);
+
+export const useRecropImage = (
+  options?: useMutation.Options<
+    RecropImageMutation,
+    RecropImageMutationVariables
+  >,
+) => useMutation(RecropImageDocument, options);
 
 export const usePerformerEdit = (
   options?: useMutation.Options<
@@ -377,6 +428,20 @@ export const useEditComment = (
   >,
 ) => useMutation(EditCommentDocument, options);
 
+export const useUpdateEditComment = (
+  options?: useMutation.Options<
+    UpdateEditCommentMutation,
+    UpdateEditCommentMutationVariables
+  >,
+) => useMutation(UpdateEditCommentDocument, options);
+
+export const useHideEditComment = (
+  options?: useMutation.Options<
+    HideEditCommentMutation,
+    HideEditCommentMutationVariables
+  >,
+) => useMutation(HideEditCommentDocument, options);
+
 export const useVote = (
   options?: useMutation.Options<VoteMutation, VoteMutationVariables>,
 ) => useMutation(VoteDocument, options);
@@ -391,6 +456,27 @@ export const useDeleteSite = (
     DeleteSiteMutationVariables
   >,
 ) => useMutation(DeleteSiteDocument, options);
+
+export const useAddSiteCategory = (
+  options?: useMutation.Options<
+    AddSiteCategoryMutation,
+    AddSiteCategoryMutationVariables
+  >,
+) => useMutation(AddSiteCategoryDocument, options);
+
+export const useDeleteSiteCategory = (
+  options?: useMutation.Options<
+    DeleteSiteCategoryMutation,
+    DeleteSiteCategoryMutationVariables
+  >,
+) => useMutation(DeleteSiteCategoryDocument, options);
+
+export const useUpdateSiteCategory = (
+  options?: useMutation.Options<
+    UpdateSiteCategoryMutation,
+    UpdateSiteCategoryMutationVariables
+  >,
+) => useMutation(UpdateSiteCategoryDocument, options);
 
 export const useUpdateSite = (
   options?: useMutation.Options<
@@ -409,8 +495,14 @@ export const useSetFavorite = <T extends "performer" | "studio">(
       ? FavoritePerformerMutationVariables
       : FavoriteStudioMutationVariables
   >(type === "performer" ? FavoritePerformerDocument : FavoriteStudioDocument, {
-    update: (cache, { errors }) => {
-      if (errors === undefined) {
+    optimisticResponse: (vars) =>
+      (type === "performer"
+        ? { favoritePerformer: vars.favorite }
+        : { favoriteStudio: vars.favorite }) as T extends "performer"
+        ? FavoritePerformerMutation
+        : FavoriteStudioMutation,
+    update: (cache, { errors }, { variables }) => {
+      if (errors === undefined && variables) {
         const identity = cache.identify({
           __typename: type === "performer" ? "Performer" : "Studio",
           id,
@@ -418,7 +510,7 @@ export const useSetFavorite = <T extends "performer" | "studio">(
         cache.modify({
           id: identity,
           fields: {
-            is_favorite: (prevState) => !prevState,
+            is_favorite: () => variables.favorite,
           },
         });
       }
@@ -555,6 +647,22 @@ type CachedQueryNotifications = {
   notifications: CachedNotification[];
 };
 
+type CachedUnreadNotificationCount = {
+  __typename?: string;
+  total: number;
+  urgent: number;
+};
+
+// Mirror of internal/service/notification/service.go LevelFor — keep in sync.
+const URGENT_NOTIFICATION_TYPES: ReadonlySet<NotificationEnum> = new Set([
+  NotificationEnum.COMMENT_OWN_EDIT,
+  NotificationEnum.DOWNVOTE_OWN_EDIT,
+  NotificationEnum.FAILED_OWN_EDIT,
+  NotificationEnum.COMMENT_COMMENTED_EDIT,
+  NotificationEnum.COMMENT_VOTED_EDIT,
+  NotificationEnum.UPDATED_EDIT,
+]);
+
 const notificationTypenameFromEnum = (type: string) =>
   type
     .toLowerCase()
@@ -567,19 +675,22 @@ export const useMarkNotificationsRead = () =>
       cache.modify({
         fields: {
           queryNotifications(
-            existing: CachedQueryNotifications | Reference | undefined,
+            value: CachedQueryNotifications | Reference | undefined,
           ) {
-            if (!existing || isReference(existing) || !existing.notifications)
-              return existing;
+            if (!value || isReference(value) || !value.notifications)
+              return value;
             return {
-              ...existing,
-              notifications: existing.notifications.map((n) =>
+              ...value,
+              notifications: value.notifications.map((n) =>
                 n.read ? n : { ...n, read: true },
               ),
             };
           },
-          getUnreadNotificationCount() {
-            return 0;
+          getUnreadNotificationCount(
+            existing: CachedUnreadNotificationCount | Reference,
+          ) {
+            if (isReference(existing)) return existing;
+            return { ...existing, total: 0, urgent: 0 };
           },
         },
       });
@@ -595,16 +706,17 @@ export const useMarkNotificationRead = (
       if (!data?.markNotificationsRead) return;
       const { type, id } = variables.notification;
       const targetTypename = notificationTypenameFromEnum(type);
+      const isUrgent = URGENT_NOTIFICATION_TYPES.has(type);
       cache.modify({
         fields: {
           queryNotifications(
-            existing: CachedQueryNotifications | Reference | undefined,
+            value: CachedQueryNotifications | Reference | undefined,
           ) {
-            if (!existing || isReference(existing) || !existing.notifications)
-              return existing;
+            if (!value || isReference(value) || !value.notifications)
+              return value;
             return {
-              ...existing,
-              notifications: existing.notifications.map((n) => {
+              ...value,
+              notifications: value.notifications.map((n) => {
                 if (n.read || n.data?.__typename !== targetTypename) return n;
                 const innerRef =
                   n.data.comment?.__ref ??
@@ -617,10 +729,78 @@ export const useMarkNotificationRead = (
               }),
             };
           },
-          getUnreadNotificationCount(existing: number | undefined) {
-            return Math.max(0, (existing ?? 0) - 1);
+          getUnreadNotificationCount(
+            existing: CachedUnreadNotificationCount | Reference,
+          ) {
+            if (isReference(existing)) return existing;
+            return {
+              ...existing,
+              total: Math.max(0, (existing?.total ?? 0) - 1),
+              urgent: isUrgent
+                ? Math.max(0, (existing?.urgent ?? 0) - 1)
+                : (existing?.urgent ?? 0),
+            };
           },
         },
       });
     },
   });
+
+export const useUpdateImageTypeOrder = (
+  options?: useMutation.Options<
+    UpdateImageTypeOrderMutation,
+    UpdateImageTypeOrderMutationVariables
+  >,
+) =>
+  useMutation(UpdateImageTypeOrderDocument, {
+    ...options,
+    update(cache, result, context) {
+      options?.update?.(cache, result, context);
+      if (!result.data) return;
+      // Evict every argument variant, including inactive cached views. Active
+      // consumers refetch below; inactive views fetch when next opened.
+      cache.evict({ fieldName: "imageTypeGroups" });
+    },
+    onQueryUpdated: (query) => query.refetch(),
+    awaitRefetchQueries: true,
+  });
+
+export const useSetImageTypeEnabled = (
+  options?: useMutation.Options<
+    SetImageTypeEnabledMutation,
+    SetImageTypeEnabledMutationVariables
+  >,
+) =>
+  useMutation(SetImageTypeEnabledDocument, {
+    ...options,
+    update(cache, result, context) {
+      options?.update?.(cache, result, context);
+      if (!result.data) return;
+      // Evict every argument variant, including inactive cached views. Active
+      // consumers refetch below; inactive views fetch when next opened.
+      cache.evict({ fieldName: "imageTypeGroups" });
+    },
+    onQueryUpdated: (query) => query.refetch(),
+    awaitRefetchQueries: true,
+  });
+
+export const useSetImageOrganized = (
+  options?: useMutation.Options<
+    SetImageOrganizedMutation,
+    SetImageOrganizedMutationVariables
+  >,
+) => useMutation(SetImageOrganizedDocument, options);
+
+export const useRevertImageCategorization = (
+  options?: useMutation.Options<
+    RevertImageCategorizationMutation,
+    RevertImageCategorizationMutationVariables
+  >,
+) => useMutation(RevertImageCategorizationDocument, options);
+
+export const useUpdateImageTypePreferences = (
+  options?: useMutation.Options<
+    UpdateImageTypePreferencesMutation,
+    UpdateImageTypePreferencesMutationVariables
+  >,
+) => useMutation(UpdateImageTypePreferencesDocument, options);

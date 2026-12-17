@@ -42,6 +42,11 @@ type AutocertConfig struct {
 	CacheDir string `mapstructure:"cache_dir"`
 }
 
+type FrontendConfig struct {
+	Path   string `mapstructure:"path"`   // directory holding the build (index.html + assets/)
+	Prefix string `mapstructure:"prefix"` // URL mount point, e.g. "/v2"
+}
+
 type config struct {
 	Host         string `mapstructure:"host"`
 	Port         int    `mapstructure:"port"`
@@ -129,10 +134,20 @@ type config struct {
 
 	Title string `mapstructure:"title"`
 
+	// Additional on-disk frontend builds mounted at their own prefixes,
+	// served alongside the embedded UI at /.
+	Frontends []FrontendConfig `mapstructure:"frontends"`
+
 	DraftTimeLimit int `mapstructure:"draft_time_limit"`
 
 	// Number of days to retain mod audit logs (0 to disable logging)
 	ModAuditRetentionDays int `mapstructure:"mod_audit_retention_days"`
+	// Number of days to retain image audit logs (0 to disable logging)
+	ImageAuditRetentionDays int `mapstructure:"image_audit_retention_days"`
+	// Days since first observed unused. Negative values disable expiry.
+	ImageRetentionHistorical int `mapstructure:"image_retention_historical"`
+	ImageRetentionOrphans    int `mapstructure:"image_retention_orphans"`
+	ImageRetentionOriginals  int `mapstructure:"image_retention_originals"`
 
 	CSP string `mapstructure:"csp"`
 }
@@ -167,6 +182,10 @@ var C = &config{
 	RequireSceneDraft:          false,
 	RequireTagRole:             false,
 	ModAuditRetentionDays:      30,
+	ImageAuditRetentionDays:    30,
+	ImageRetentionHistorical:   -1,
+	ImageRetentionOrphans:      30,
+	ImageRetentionOriginals:    30,
 }
 
 func GetDatabasePath() string {
@@ -257,8 +276,8 @@ func GetEmailFrom() string {
 }
 
 // GetEmailTLSMode returns the configured STARTTLS policy for the SMTP client.
-// Recognised values: "mandatory" (default), "opportunistic", "none". Anything
-// else falls back to "mandatory" to preserve secure-by-default behaviour.
+// Recognized values: "mandatory" (default), "opportunistic", "none". Anything
+// else falls back to "mandatory" to preserve secure-by-default behavior.
 func GetEmailTLSMode() string {
 	switch C.EmailTLSMode {
 	case "opportunistic", "none":
@@ -481,6 +500,10 @@ func GetTitle() string {
 	return C.Title
 }
 
+func GetFrontends() []FrontendConfig {
+	return C.Frontends
+}
+
 func GetFaviconPath() (*string, error) {
 	if len(C.FaviconPath) == 0 {
 		return nil, errors.New("favicon_path not set")
@@ -494,6 +517,22 @@ func GetDraftTimeLimit() int {
 
 func GetModAuditRetentionDays() int {
 	return C.ModAuditRetentionDays
+}
+
+func GetImageAuditRetentionDays() int {
+	return C.ImageAuditRetentionDays
+}
+
+func GetImageRetentionHistorical() int {
+	return C.ImageRetentionHistorical
+}
+
+func GetImageRetentionOrphans() int {
+	return C.ImageRetentionOrphans
+}
+
+func GetImageRetentionOriginals() int {
+	return C.ImageRetentionOriginals
 }
 
 func GetMaxOpenConns() int {
@@ -511,7 +550,10 @@ func GetMaxIdleConns() int {
 }
 
 func GetConnMaxLifetime() int {
-	return C.Postgres.MaxIdleConns
+	if C.Postgres.ConnMaxLifetime <= 0 {
+		return 60
+	}
+	return C.Postgres.ConnMaxLifetime
 }
 
 func GetCSP() string {

@@ -205,8 +205,8 @@ type SceneEdit {
   removed_performers: [PerformerAppearance!]
   added_tags: [Tag!]
   removed_tags: [Tag!]
-  added_images: [Image!]
-  removed_images: [Image!]
+  added_images: [Image]
+  removed_images: [Image]
   added_fingerprints: [Fingerprint!]
   removed_fingerprints: [Fingerprint!]
   duration: Int
@@ -229,6 +229,7 @@ type QueryScenesResultType {
 enum SceneSortEnum {
   TITLE
   DATE
+  DURATION
   TRENDING
   POPULARITY
   CREATED_AT
@@ -236,12 +237,13 @@ enum SceneSortEnum {
 }
 
 input SceneQueryInput {
-  """Filter to search title and details - assumes like query unless quoted"""
-  text: String
+  text: String @deprecated(reason: "Use `title` instead.")
   """Filter to search title - assumes like query unless quoted"""
   title: String
   """Filter to search urls - assumes like query unless quoted"""
   url: String
+  """Filter by scene code"""
+  code: StringCriterionInput
   """Filter by date"""
   date: DateCriterionInput
   """Filter by production date"""

@@ -5,11 +5,12 @@ import { Link } from "react-router-dom";
 import {
   FavoriteStar,
   GenderIcon,
+  HighlightedLinks,
   Icon,
   PerformerName,
   Tooltip,
 } from "src/components/fragments";
-import ImageCarousel from "src/components/imageCarousel";
+import Image from "src/components/image";
 import {
   BreastTypes,
   EthnicityTypes,
@@ -17,6 +18,7 @@ import {
   HairColorTypes,
 } from "src/constants";
 import {
+  ROUTE_IMAGE_REVIEW,
   ROUTE_PERFORMER,
   ROUTE_PERFORMER_DELETE,
   ROUTE_PERFORMER_EDIT,
@@ -44,7 +46,7 @@ interface Props {
 }
 
 const Actions: FC<Props> = ({ performer }) => {
-  const { isEditor } = useCurrentUser();
+  const { isEditor, isModerator } = useCurrentUser();
 
   if (!isEditor || performer.deleted) return null;
 
@@ -75,6 +77,14 @@ const Actions: FC<Props> = ({ performer }) => {
           >
             <Button variant="danger">Delete</Button>
           </Link>
+          {isModerator && (
+            <Link
+              to={`${ROUTE_IMAGE_REVIEW}?performer=${performer.id}`}
+              className="ms-2"
+            >
+              <Button variant="secondary">Review Images</Button>
+            </Link>
+          )}
         </div>
       </Col>
     </Row>
@@ -217,21 +227,16 @@ export const PerformerInfo: FC<Props> = ({ performer }) => {
               </Table>
             </Card.Body>
           </Card>
-          <div className="float-end">
-            {performer.urls.map((u) => (
-              <a
-                href={u.url}
-                target="_blank"
-                rel="noreferrer noopener"
-                key={u.url}
-              >
-                <img src={u.site.icon} alt="" className="SiteLink-icon" />
-              </a>
-            ))}
-          </div>
+          <HighlightedLinks urls={performer.urls} />
         </Col>
         <Col xs={6} className="performer-photo">
-          <ImageCarousel images={performer.images} orientation="portrait" />
+          <Image
+            images={performer.images}
+            size={600}
+            alt="Performer"
+            lightbox
+            lightboxProps={{ showCategorization: true }}
+          />
         </Col>
       </Row>
     </div>

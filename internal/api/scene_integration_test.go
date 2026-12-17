@@ -3,11 +3,14 @@
 package api_test
 
 import (
+	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/config"
+	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
 )
@@ -593,6 +596,96 @@ func (s *sceneTestRunner) testQueryScenesByStudio() {
 	s.verifyInvalidModifier(filter)
 }
 
+func (s *sceneTestRunner) testQueryScenesByFingerprint() {
+	prefix := "testQueryScenesByFingerprint_"
+	scene1Title := prefix + "scene1Title"
+	scene2Title := prefix + "scene2Title"
+	scene3Title := prefix + "scene3Title"
+	// A scene with no fingerprints at all, which excludes must still return.
+	scene4Title := prefix + "scene4Title"
+
+	fpA := s.generateSceneFingerprint(nil)
+	fpB := s.generateSceneFingerprint(nil)
+
+	scene1, err := s.createTestScene(&models.SceneCreateInput{
+		Title:        &scene1Title,
+		Date:         "2020-03-02",
+		Fingerprints: []models.FingerprintEditInput{fpA},
+	})
+	assert.NoError(s.t, err)
+
+	scene2, err := s.createTestScene(&models.SceneCreateInput{
+		Title:        &scene2Title,
+		Date:         "2020-03-02",
+		Fingerprints: []models.FingerprintEditInput{fpB},
+	})
+	assert.NoError(s.t, err)
+
+	scene3, err := s.createTestScene(&models.SceneCreateInput{
+		Title:        &scene3Title,
+		Date:         "2020-03-02",
+		Fingerprints: []models.FingerprintEditInput{fpA, fpB},
+	})
+	assert.NoError(s.t, err)
+
+	scene4, err := s.createTestScene(&models.SceneCreateInput{
+		Title:        &scene4Title,
+		Date:         "2020-03-02",
+		Fingerprints: []models.FingerprintEditInput{},
+	})
+	assert.NoError(s.t, err)
+
+	scene1ID := scene1.UUID()
+	scene2ID := scene2.UUID()
+	scene3ID := scene3.UUID()
+	scene4ID := scene4.UUID()
+
+	hashA := fpA.Hash.Hex()
+	hashB := fpB.Hash.Hex()
+
+	// Scope every query to these three scenes, since the modifiers below match
+	// against the whole database.
+	filter := models.SceneQueryInput{
+		Title: &prefix,
+		Fingerprints: &models.MultiStringCriterionInput{
+			Value:    []string{hashA},
+			Modifier: models.CriterionModifierIncludes,
+		},
+	}
+
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene1ID, scene3ID})
+
+	filter.Fingerprints.Value = []string{hashA, hashB}
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene1ID, scene2ID, scene3ID})
+
+	filter.Fingerprints.Modifier = models.CriterionModifierExcludes
+	filter.Fingerprints.Value = []string{hashA}
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene2ID, scene4ID})
+
+	filter.Fingerprints.Value = []string{hashA, hashB}
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene4ID})
+
+	filter.Fingerprints.Modifier = models.CriterionModifierIncludesAll
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene3ID})
+
+	filter.Fingerprints.Value = []string{hashB}
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene2ID, scene3ID})
+
+	// test invalid modifiers
+	filter.Fingerprints.Value = []string{hashA}
+	filter.Fingerprints.Modifier = models.CriterionModifierEquals
+	s.verifyInvalidModifier(filter)
+
+	filter.Fingerprints.Modifier = models.CriterionModifierNotEquals
+	s.verifyInvalidModifier(filter)
+
+	filter.Fingerprints.Modifier = models.CriterionModifierIsNull
+	s.verifyInvalidModifier(filter)
+
+	filter.Fingerprints.Modifier = models.CriterionModifierGreaterThan
+	s.verifyInvalidModifier(filter)
+}
+
 func (s *sceneTestRunner) testQueryScenesByPerformer() {
 	performer1, _ := s.createTestPerformer(nil)
 	performer2, _ := s.createTestPerformer(nil)
@@ -650,6 +743,13 @@ func (s *sceneTestRunner) testQueryScenesByPerformer() {
 
 	filter.Performers.Modifier = models.CriterionModifierIncludesAll
 	filter.Performers.Value = append(filter.Performers.Value, performer2ID)
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene3ID})
+
+	// a repeated id must behave as if it were given once
+	filter.Performers.Value = []uuid.UUID{performer1ID, performer1ID}
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene1ID, scene3ID})
+
+	filter.Performers.Value = []uuid.UUID{performer1ID, performer1ID, performer2ID}
 	s.verifyQueryScenesResult(filter, []uuid.UUID{scene3ID})
 
 	// test INCLUDES with multiple performers - scene3 has both performers and should appear only once
@@ -732,6 +832,13 @@ func (s *sceneTestRunner) testQueryScenesByTag() {
 	filter.Tags.Value = append(filter.Tags.Value, tag2ID)
 	s.verifyQueryScenesResult(filter, []uuid.UUID{scene3ID})
 
+	// a repeated id must behave as if it were given once
+	filter.Tags.Value = []uuid.UUID{tag1ID, tag1ID}
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene1ID, scene3ID})
+
+	filter.Tags.Value = []uuid.UUID{tag1ID, tag1ID, tag2ID}
+	s.verifyQueryScenesResult(filter, []uuid.UUID{scene3ID})
+
 	// test INCLUDES with multiple tags - scene3 has both tags and should appear only once
 	filter.Tags.Modifier = models.CriterionModifierIncludes
 	filter.Tags.Value = []uuid.UUID{tag1ID, tag2ID}
@@ -757,9 +864,110 @@ func (s *sceneTestRunner) testQueryScenesByTag() {
 	s.verifyInvalidModifier(filter)
 }
 
+func (s *sceneTestRunner) testQueryScenesByCode() {
+	prefix := "testQueryScenesByCode_"
+
+	code1 := "ABC-001"
+	code2 := "ABC-002"
+	code3 := "XYZ-001"
+	title1 := prefix + "scene1"
+	title2 := prefix + "scene2"
+	title3 := prefix + "scene3"
+	title4 := prefix + "scene4"
+
+	scene1, err := s.createTestScene(&models.SceneCreateInput{Title: &title1, Code: &code1, Date: "2020-01-01"})
+	assert.NoError(s.t, err)
+	scene2, err := s.createTestScene(&models.SceneCreateInput{Title: &title2, Code: &code2, Date: "2020-01-02"})
+	assert.NoError(s.t, err)
+	scene3, err := s.createTestScene(&models.SceneCreateInput{Title: &title3, Code: &code3, Date: "2020-01-03"})
+	assert.NoError(s.t, err)
+	scene4, err := s.createTestScene(&models.SceneCreateInput{Title: &title4, Date: "2020-01-04"})
+	assert.NoError(s.t, err)
+
+	scene1ID := scene1.UUID()
+	scene2ID := scene2.UUID()
+	scene3ID := scene3.UUID()
+	scene4ID := scene4.UUID()
+
+	titleSearch := prefix
+
+	// EQUALS - exact match
+	s.verifyQueryScenesResult(models.SceneQueryInput{
+		Code:  &models.StringCriterionInput{Value: code1, Modifier: models.CriterionModifierEquals},
+		Title: &titleSearch,
+	}, []uuid.UUID{scene1ID})
+
+	// NOT_EQUALS
+	s.verifyQueryScenesResult(models.SceneQueryInput{
+		Code:  &models.StringCriterionInput{Value: code1, Modifier: models.CriterionModifierNotEquals},
+		Title: &titleSearch,
+	}, []uuid.UUID{scene2ID, scene3ID})
+
+	// INCLUDES - partial match on "ABC" returns scene1 and scene2
+	s.verifyQueryScenesResult(models.SceneQueryInput{
+		Code:  &models.StringCriterionInput{Value: "ABC", Modifier: models.CriterionModifierIncludes},
+		Title: &titleSearch,
+	}, []uuid.UUID{scene1ID, scene2ID})
+
+	// INCLUDES - partial match on "001" returns scene1 and scene3
+	s.verifyQueryScenesResult(models.SceneQueryInput{
+		Code:  &models.StringCriterionInput{Value: "001", Modifier: models.CriterionModifierIncludes},
+		Title: &titleSearch,
+	}, []uuid.UUID{scene1ID, scene3ID})
+
+	// IS_NULL - only scene without code
+	s.verifyQueryScenesResult(models.SceneQueryInput{
+		Code:  &models.StringCriterionInput{Modifier: models.CriterionModifierIsNull},
+		Title: &titleSearch,
+	}, []uuid.UUID{scene4ID})
+
+	// NOT_NULL - all scenes with a code
+	s.verifyQueryScenesResult(models.SceneQueryInput{
+		Code:  &models.StringCriterionInput{Modifier: models.CriterionModifierNotNull},
+		Title: &titleSearch,
+	}, []uuid.UUID{scene1ID, scene2ID, scene3ID})
+}
+
+func (s *sceneTestRunner) testQueryScenesByText() {
+	title1 := "Midnight Express Rendezvous"
+	title2 := "Midnight Garden Party"
+	title3 := "Autumn Harvest Festival"
+
+	scene1, err := s.createTestScene(&models.SceneCreateInput{Title: &title1, Date: "2020-01-01"})
+	assert.NoError(s.t, err)
+	scene2, err := s.createTestScene(&models.SceneCreateInput{Title: &title2, Date: "2020-01-02"})
+	assert.NoError(s.t, err)
+	_, err = s.createTestScene(&models.SceneCreateInput{Title: &title3, Date: "2020-01-03"})
+	assert.NoError(s.t, err)
+
+	scene1ID := scene1.UUID()
+	scene2ID := scene2.UUID()
+
+	// Single token matches every scene carrying it
+	shared := "Midnight"
+	s.verifyQueryScenesResult(models.SceneQueryInput{Text: &shared}, []uuid.UUID{scene1ID, scene2ID})
+
+	// All tokens must be present
+	full := title1
+	s.verifyQueryScenesResult(models.SceneQueryInput{Text: &full}, []uuid.UUID{scene1ID})
+
+	// Tokens match regardless of order or adjacency
+	reordered := "Rendezvous Midnight"
+	s.verifyQueryScenesResult(models.SceneQueryInput{Text: &reordered}, []uuid.UUID{scene1ID})
+
+	// A token absent from the title excludes the scene
+	stray := "Midnight Express Submarine"
+	s.verifyQueryScenesResult(models.SceneQueryInput{Text: &stray}, []uuid.UUID{})
+}
+
 func TestCreateScene(t *testing.T) {
 	pt := createSceneTestRunner(t)
 	pt.testCreateScene()
+}
+
+func TestQueryScenesByText(t *testing.T) {
+	pt := createSceneTestRunner(t)
+	pt.testQueryScenesByText()
 }
 
 func TestFindSceneById(t *testing.T) {
@@ -785,6 +993,11 @@ func TestQueryScenesByStudio(t *testing.T) {
 	pt.testQueryScenesByStudio()
 }
 
+func TestQueryScenesByFingerprint(t *testing.T) {
+	pt := createSceneTestRunner(t)
+	pt.testQueryScenesByFingerprint()
+}
+
 func TestQueryScenesByPerformer(t *testing.T) {
 	pt := createSceneTestRunner(t)
 	pt.testQueryScenesByPerformer()
@@ -793,6 +1006,11 @@ func TestQueryScenesByPerformer(t *testing.T) {
 func TestQueryScenesByTag(t *testing.T) {
 	pt := createSceneTestRunner(t)
 	pt.testQueryScenesByTag()
+}
+
+func TestQueryScenesByCode(t *testing.T) {
+	pt := createSceneTestRunner(t)
+	pt.testQueryScenesByCode()
 }
 
 func TestSubmitFingerprint(t *testing.T) {
@@ -924,7 +1142,7 @@ func (s *sceneTestRunner) testSubmitFingerprintsBatchMaxLimit() {
 	assert.NoError(s.t, err)
 
 	submissions := make([]models.FingerprintBatchSubmission, 1001)
-	for i := 0; i < 1001; i++ {
+	for i := range 1001 {
 		fp := s.generateSceneFingerprint(nil)
 		submissions[i] = models.FingerprintBatchSubmission{
 			SceneID:   scene.UUID(),
@@ -1005,6 +1223,87 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprints() {
 func TestFindScenesBySceneFingerprints(t *testing.T) {
 	pt := createSceneTestRunner(t)
 	pt.testFindScenesBySceneFingerprints()
+}
+
+func (s *sceneTestRunner) testFindScenesBySceneFingerprintsPhashFuzzy() {
+	originalPHashDistance := config.GetPHashDistance()
+	config.C.PHashDistance = 4
+	defer func() {
+		config.C.PHashDistance = originalPHashDistance
+	}()
+
+	// Three scenes whose stored phashes all sit within Hamming distance 4 of the
+	// query hash but at distinct values (1, 2, and 3 bit differences).
+	queryPhash := models.FingerprintHash(0x1122334455667788)
+	storedHashes := []models.FingerprintHash{
+		queryPhash ^ 0x1,  // 1 bit off
+		queryPhash ^ 0x6,  // 2 bits off
+		queryPhash ^ 0x70, // 3 bits off
+	}
+
+	queryFingerprints := [][]models.FingerprintQueryInput{
+		{
+			{
+				Algorithm: models.FingerprintAlgorithmPhash,
+				Hash:      queryPhash,
+			},
+		},
+	}
+
+	// Warm the process-wide index before inserting the near matches.
+	before, err := s.client.findScenesBySceneFingerprints(queryFingerprints)
+	if !assert.NoError(s.t, err) || !assert.Len(s.t, before, 1) {
+		return
+	}
+	assert.Empty(s.t, before[0])
+
+	createdIDs := make(map[string]bool, len(storedHashes))
+	for i, h := range storedHashes {
+		title := fmt.Sprintf("Phash fuzzy scene %d", i)
+		input := models.SceneCreateInput{
+			Title: &title,
+			Date:  "2020-03-02",
+			Fingerprints: []models.FingerprintEditInput{
+				{
+					Algorithm: models.FingerprintAlgorithmPhash,
+					Hash:      h,
+					Duration:  1234 + i,
+					UserIds:   []uuid.UUID{},
+				},
+			},
+		}
+		created, err := s.createTestScene(&input)
+		assert.NoError(s.t, err)
+		createdIDs[created.ID] = true
+	}
+
+	results := before
+	if !assert.Eventually(s.t, func() bool {
+		results, err = s.client.findScenesBySceneFingerprints(queryFingerprints)
+		return err == nil && len(results) == 1 && len(results[0]) == len(storedHashes)
+	}, time.Second, 5*time.Millisecond, "all three committed PHASHes should become searchable") {
+		return
+	}
+
+	seen := make(map[string]int)
+	for _, sc := range results[0] {
+		seen[sc.ID]++
+	}
+	for id := range createdIDs {
+		assert.Equal(s.t, 1, seen[id], "Each matching scene should appear exactly once")
+	}
+	// The three hashes are connected through the first (one-bit) variant.
+	if len(results[0]) > 0 {
+		clusters, err := s.resolver.Query().FingerprintClusters(s.ctx, models.FingerprintClustersInput{SceneID: results[0][0].UUID(), Distance: 4})
+		if assert.NoError(s.t, err) && assert.Len(s.t, clusters.Clusters, 1) {
+			assert.Len(s.t, clusters.Clusters[0].Members, len(storedHashes))
+		}
+	}
+}
+
+func TestFindScenesBySceneFingerprintsPhashFuzzy(t *testing.T) {
+	pt := createSceneTestRunner(t)
+	pt.testFindScenesBySceneFingerprintsPhashFuzzy()
 }
 
 func (s *sceneTestRunner) testMoveFingerprintSubmissions() {
@@ -1412,4 +1711,59 @@ func (s *sceneTestRunner) testSubmitFingerprintsBatchFiltersMD5() {
 func TestSubmitFingerprintsBatchFiltersMD5(t *testing.T) {
 	pt := createSceneTestRunner(t)
 	pt.testSubmitFingerprintsBatchFiltersMD5()
+}
+
+// testSceneEditsBatched resolves edits for several scenes at once, covering the
+// batched load and the no-edits case that the query omits.
+func (s *sceneTestRunner) testSceneEditsBatched() {
+	want := []int{0, 1, 2}
+	scenes := make([]*models.Scene, len(want))
+	wantIDs := make([]map[uuid.UUID]bool, len(want))
+
+	for i, count := range want {
+		scene, err := s.resolver.Mutation().SceneCreate(s.ctx, models.SceneCreateInput{
+			Date: "2020-01-01",
+		})
+		assert.NoError(s.t, err)
+		scenes[i] = scene
+		wantIDs[i] = make(map[uuid.UUID]bool, count)
+
+		for range count {
+			sceneID := scene.ID
+			edit, err := s.createTestSceneEdit(models.OperationEnumModify, nil, &models.EditInput{
+				Operation: models.OperationEnumModify,
+				ID:        &sceneID,
+			})
+			assert.NoError(s.t, err)
+			wantIDs[i][edit.ID] = true
+		}
+	}
+
+	s.newRequest()
+
+	// Resolve as one batch, the way gqlgen resolves sibling scenes. Loading
+	// sequentially would give each scene a batch of one and never exercise the
+	// grouping. The resolver reads below are served from the loader cache.
+	sceneIDs := make([]uuid.UUID, len(scenes))
+	for i, scene := range scenes {
+		sceneIDs[i] = scene.ID
+	}
+	_, errs := dataloader.For(s.ctx).SceneEditsByID.LoadAll(sceneIDs)
+	assert.NoError(s.t, errors.Join(errs...))
+
+	for i, scene := range scenes {
+		edits, err := s.resolver.Scene().Edits(s.ctx, scene)
+		assert.NoError(s.t, err)
+		assert.Len(s.t, edits, want[i])
+
+		// Each scene must get back its own edits, not another scene's
+		for _, edit := range edits {
+			assert.True(s.t, wantIDs[i][edit.ID], "Edit %s does not belong to scene %s", edit.ID, scene.ID)
+		}
+	}
+}
+
+func TestSceneEditsBatched(t *testing.T) {
+	pt := createSceneTestRunner(t)
+	pt.testSceneEditsBatched()
 }

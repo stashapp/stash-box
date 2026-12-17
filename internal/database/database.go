@@ -21,7 +21,7 @@ import (
 
 const (
 	postgresDriver = "postgres"
-	schemaVersion  = 61
+	schemaVersion  = 82
 )
 
 //go:embed migrations/postgres/*.sql
@@ -60,8 +60,8 @@ func Initialize(databasePath string) *pgxpool.Pool {
 
 	// Add otelpgx tracing with custom span name function to use sqlc query names
 	poolConfig.ConnConfig.Tracer = otelpgx.NewTracer(
-		otelpgx.WithTrimSQLInSpanName(),
 		otelpgx.WithSpanNameFunc(extractSQLCQueryName),
+		otelpgx.WithDisableAcquireTracer(),
 	)
 
 	// Create connection pool

@@ -1,0 +1,11 @@
+#import "../fragments/CroppableImage.gql"
+#import "../fragments/PerformerFragment.gql"
+
+query FindPerformers($ids: [ID!]!) {
+  findPerformers(ids: $ids) {
+    ...PerformerFragment
+    images {
+      ...CroppableImage
+    }
+  }
+}

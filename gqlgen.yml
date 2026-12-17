@@ -23,6 +23,19 @@ models:
     fields:
       url:
         resolver: true
+      categorized_by:
+        resolver: true
+      edits:
+        resolver: true
+  ImageRecropInput:
+    fields:
+      date:
+        omittable: true
+  ImageType:
+    # Resolved from the embedded templates rather than carried on the model
+    fields:
+      crop_template:
+        resolver: true
   URLInput:
     model: github.com/stashapp/stash-box/internal/models.URL
   QueryPerformersResultType:
@@ -33,5 +46,12 @@ models:
     model: github.com/stashapp/stash-box/internal/models.SceneQuery
   QueryModAuditsResultType:
     model: github.com/stashapp/stash-box/internal/models.ModAuditQuery
+  QueryUnorganizedImagesResultType:
+    model: github.com/stashapp/stash-box/internal/models.UnorganizedImagesQuery
+  ClusterSceneSubmission:
+    model: github.com/stashapp/stash-box/internal/models.ClusterSceneSubmission
+    fields:
+      scene:
+        resolver: true
 
 omit_slice_element_pointers: true

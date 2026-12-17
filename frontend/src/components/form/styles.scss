@@ -42,23 +42,36 @@
 .ImageInput {
   margin: 0.5rem;
   position: relative;
-  max-height: 200px;
 
   &-image {
     border-radius: 3px;
     height: 200px;
   }
 
-  &-remove {
-    z-index: 2;
-    left: 5px;
+  &-thumbnail {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+
+    .ImageOrganizedIndicator {
+      pointer-events: none;
+      z-index: 3;
+    }
+  }
+
+  &-remove, &-recrop {
+    // Above the Image-magnify hover overlay
+    z-index: 3;
     opacity: 0.6;
     padding: 0 5px;
     position: absolute;
     top: 5px;
   }
 
-  &:hover &-remove {
+  &-remove { left: 5px; }
+  &-recrop { right: 5px; }
+
+  &:hover &-remove, &:hover &-recrop, &-recrop:focus-visible {
     opacity: 1;
   }
 }

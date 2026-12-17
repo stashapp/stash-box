@@ -1,8 +1,6 @@
+#import "../fragments/CroppableImage.gql"
 mutation AddImage($imageData: ImageCreateInput!) {
   imageCreate(input: $imageData) {
-    id
-    url
-    width
-    height
+    ...CroppableImage
   }
 }

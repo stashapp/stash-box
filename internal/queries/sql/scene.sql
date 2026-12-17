@@ -56,42 +56,23 @@ WHERE LOWER(SU.url) = LOWER(sqlc.narg('url'))
 AND S.deleted = FALSE
 LIMIT sqlc.arg('limit');
 
--- name: SearchScenes :many
-SELECT
-    scene_id,
-    pdb.agg('{"value_count": {"field": "scene_id"}}') OVER () as total_count
-FROM scene_search
-WHERE scene_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.match(field => 'scene_title', value => sqlc.narg('term')::TEXT),
-    paradedb.match(field => 'scene_code', value => sqlc.narg('term')::TEXT),
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.boost(factor => 2.0, query => paradedb.match(field => 'performer_names', value => sqlc.narg('term')::TEXT)),
-            paradedb.match(field => 'studio_name', value => sqlc.narg('term')::TEXT),
-            paradedb.match(field => 'network_name', value => sqlc.narg('term')::TEXT),
-            paradedb.match(field => 'studio_aliases', value => sqlc.narg('term')::TEXT),
-            paradedb.match(field => 'network_aliases', value => sqlc.narg('term')::TEXT),
-            paradedb.match(field => 'scene_date', value => sqlc.narg('term')::TEXT)
-        ]
-    )
-])
-ORDER BY pdb.score(scene_id) DESC
-LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
-
 -- name: CountScenesByPerformer :one
 SELECT COUNT(*) FROM scene_performers WHERE performer_id = $1;
+
+-- name: CountScenesByPerformerIds :many
+SELECT performer_id, COUNT(*) AS scene_count
+FROM scene_performers
+WHERE performer_id = ANY($1::UUID[])
+GROUP BY performer_id;
 
 -- Scene fingerprints (use fingerprint.sql for most fingerprint operations)
 
 -- name: FindScenesByFullFingerprintsWithHash :many
 SELECT sqlc.embed(scenes), matches.hash FROM (
-    SELECT SFP.scene_id AS id, FP.hash
-    FROM UNNEST(sqlc.narg('phashes')::BIGINT[]) phash
-    JOIN fingerprints FP ON FP.hash <@ (phash, sqlc.arg('distance')::INTEGER)
-        AND FP.algorithm = 'PHASH'
-    JOIN scene_fingerprints SFP ON SFP.fingerprint_id = FP.id
-    WHERE sqlc.narg('phashes')::BIGINT[] IS NOT NULL AND array_length(sqlc.narg('phashes')::BIGINT[], 1) > 0
-    GROUP BY SFP.scene_id, FP.hash
+    SELECT SFP.scene_id AS id, phash_matches.hash::bigint AS hash
+    FROM (SELECT unnest(sqlc.arg('fingerprint_ids')::int[]) AS id,
+                 unnest(sqlc.arg('targets')::bigint[]) AS hash) phash_matches
+    JOIN scene_fingerprints SFP ON SFP.fingerprint_id = phash_matches.id
 
     UNION
 

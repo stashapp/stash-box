@@ -1,17 +1,18 @@
 import { faBell as faBellOutlined } from "@fortawesome/free-regular-svg-icons";
 import { faBell, faBook, faUser } from "@fortawesome/free-solid-svg-icons";
-import { type FC, useEffect } from "react";
+import { type FC, useEffect, useMemo } from "react";
 import { Badge, Button, Nav, Navbar } from "react-bootstrap";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Icon } from "src/components/fragments";
 import SearchField, { SearchType } from "src/components/searchField";
 import {
   ROUTE_ACTIVATE,
-  ROUTE_AUDITS,
+  ROUTE_ADMIN,
   ROUTE_DRAFTS,
   ROUTE_EDITS,
   ROUTE_FORGOT_PASSWORD,
   ROUTE_HOME,
+  ROUTE_IMAGE_REVIEW,
   ROUTE_LOGIN,
   ROUTE_LOGOUT,
   ROUTE_NOTIFICATIONS,
@@ -22,11 +23,16 @@ import {
   ROUTE_SITES,
   ROUTE_STUDIOS,
   ROUTE_TAGS,
-  ROUTE_USERS,
 } from "src/constants/route";
 import { useConfig, useUnreadNotificationsCount } from "src/graphql";
 import { useAuth } from "src/hooks";
-import { canEdit, isAdmin, setCachedUser, userHref } from "src/utils";
+import {
+  canEdit,
+  canModerate,
+  isAdmin,
+  setCachedUser,
+  userHref,
+} from "src/utils";
 import { getCredentialsSetting, getPlatformURL } from "src/utils/createClient";
 import AuthContext from "./context";
 
@@ -38,9 +44,10 @@ const Main: FC<Props> = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { loading, user } = useAuth();
-  const { data: unreadNotifications } = useUnreadNotificationsCount();
-  const notificationCount =
-    unreadNotifications?.getUnreadNotificationCount || null;
+  const { data: unreadNotifications } = useUnreadNotificationsCount(!user);
+  const unreadCounts = unreadNotifications?.getUnreadNotificationCount;
+  const notificationCount = unreadCounts?.total || null;
+  const hasUrgent = (unreadCounts?.urgent ?? 0) > 0;
   const { data: configData } = useConfig();
 
   const guidelinesURL = configData?.getConfig.guidelines_url;
@@ -63,10 +70,13 @@ const Main: FC<Props> = ({ children }) => {
     }
   }, [loading, user, location, navigate]);
 
-  const contextValue = {
-    authenticated: user !== undefined,
-    user,
-  };
+  const contextValue = useMemo(
+    () => ({
+      authenticated: user !== undefined,
+      user,
+    }),
+    [user],
+  );
 
   if (!contextValue.authenticated)
     return (
@@ -92,7 +102,7 @@ const Main: FC<Props> = ({ children }) => {
           <Button variant="link" className="NotificationBadge">
             <Icon icon={notificationCount ? faBell : faBellOutlined} />
             {notificationCount && (
-              <Badge bg="danger" className="ms-1">
+              <Badge bg={hasUrgent ? "danger" : "primary"} className="ms-1">
                 {notificationCount}
               </Badge>
             )}
@@ -106,8 +116,8 @@ const Main: FC<Props> = ({ children }) => {
           {contextValue.user.name}
         </NavLink>
         {isAdmin(user) && (
-          <NavLink to={ROUTE_USERS} className="nav-link">
-            Users
+          <NavLink to={ROUTE_ADMIN} className="nav-link">
+            Admin
           </NavLink>
         )}
         <NavLink
@@ -147,15 +157,13 @@ const Main: FC<Props> = ({ children }) => {
               Drafts
             </NavLink>
           )}
-          {isAdmin(user) && (
-            <>
-              <NavLink to={ROUTE_SITES} className="nav-link">
-                Sites
-              </NavLink>
-              <NavLink to={ROUTE_AUDITS} className="nav-link">
-                Audits
-              </NavLink>
-            </>
+          <NavLink to={ROUTE_SITES} className="nav-link">
+            Sites
+          </NavLink>
+          {canModerate(user) && (
+            <NavLink to={ROUTE_IMAGE_REVIEW} className="nav-link">
+              Image Review
+            </NavLink>
           )}
           {guidelinesURL && (
             <a

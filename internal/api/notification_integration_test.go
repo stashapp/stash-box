@@ -43,7 +43,7 @@ func (s *notificationTestRunner) testNotificationOnCommentOwnEdit() {
 	commenterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumEdit})
 	assert.NoError(s.t, err)
 
-	commenterCtx := context.WithValue(s.ctx, auth.ContextUser, commenterUser)
+	commenterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(commenterUser))
 	commentText := "Test comment on edit"
 	_, err = s.resolver.Mutation().EditComment(commenterCtx, models.EditCommentInput{
 		ID:      createdEdit.ID,
@@ -57,13 +57,14 @@ func (s *notificationTestRunner) testNotificationOnCommentOwnEdit() {
 	// Verify unread count increased
 	newUnreadCount, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.True(s.t, newUnreadCount > initialUnreadCount, "Unread count should have increased after comment")
+	assert.True(s.t, newUnreadCount.Total > initialUnreadCount.Total, "Unread count should have increased after comment")
+	assert.True(s.t, newUnreadCount.Urgent > initialUnreadCount.Urgent, "Urgent count should have increased after comment on own edit")
 
 	// Query notifications to verify the notification was created
 	result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       1,
 		PerPage:    25,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.True(s.t, len(result.Notifications) > 0, "Should have at least one unread notification")
@@ -100,7 +101,7 @@ func (s *notificationTestRunner) testNotificationOnDownvoteOwnEdit() {
 	voterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumVote})
 	assert.NoError(s.t, err)
 
-	voterCtx := context.WithValue(s.ctx, auth.ContextUser, voterUser)
+	voterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(voterUser))
 	_, err = s.resolver.Mutation().EditVote(voterCtx, models.EditVoteInput{
 		ID:   createdEdit.ID,
 		Vote: models.VoteTypeEnumReject,
@@ -113,13 +114,14 @@ func (s *notificationTestRunner) testNotificationOnDownvoteOwnEdit() {
 	// Verify unread count increased
 	newUnreadCount, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.True(s.t, newUnreadCount > initialUnreadCount, "Unread count should have increased after downvote")
+	assert.True(s.t, newUnreadCount.Total > initialUnreadCount.Total, "Unread count should have increased after downvote")
+	assert.True(s.t, newUnreadCount.Urgent > initialUnreadCount.Urgent, "Urgent count should have increased after downvote on own edit")
 
 	// Query notifications to verify
 	result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       1,
 		PerPage:    25,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.True(s.t, len(result.Notifications) > 0, "Should have at least one unread notification")
@@ -154,7 +156,8 @@ func (s *notificationTestRunner) testNotificationOnFailedOwnEdit() {
 	// Verify unread count did NOT increase (no notification for self-cancellation)
 	newUnreadCount, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.Equal(s.t, initialUnreadCount, newUnreadCount, "Unread count should NOT change when user cancels their own edit")
+	assert.Equal(s.t, initialUnreadCount.Total, newUnreadCount.Total, "Unread count should NOT change when user cancels their own edit")
+	assert.Equal(s.t, initialUnreadCount.Urgent, newUnreadCount.Urgent, "Urgent count should NOT change when user cancels their own edit")
 }
 
 // testNotificationOnAdminCancelEdit tests that a notification IS created when an admin cancels/rejects the user's edit
@@ -175,7 +178,7 @@ func (s *notificationTestRunner) testNotificationOnAdminCancelEdit() {
 	assert.NoError(s.t, err)
 
 	// Use the existing admin user to cancel the edit
-	adminCtx := context.WithValue(s.ctx, auth.ContextUser, userDB.admin)
+	adminCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(userDB.admin))
 	adminCtx = context.WithValue(adminCtx, auth.ContextRoles, userDB.adminRoles)
 	_, err = s.resolver.Mutation().CancelEdit(adminCtx, models.CancelEditInput{
 		ID: createdEdit.ID,
@@ -188,13 +191,14 @@ func (s *notificationTestRunner) testNotificationOnAdminCancelEdit() {
 	// Verify unread count increased
 	newUnreadCount, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.True(s.t, newUnreadCount > initialUnreadCount, "Unread count should have increased after admin cancellation")
+	assert.True(s.t, newUnreadCount.Total > initialUnreadCount.Total, "Unread count should have increased after admin cancellation")
+	assert.True(s.t, newUnreadCount.Urgent > initialUnreadCount.Urgent, "Urgent count should have increased after admin cancellation of own edit")
 
 	// Query notifications to verify
 	result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       1,
 		PerPage:    25,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.True(s.t, len(result.Notifications) > 0, "Should have at least one unread notification")
@@ -221,7 +225,7 @@ func (s *notificationTestRunner) testMarkSpecificNotificationRead() {
 	commenterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumEdit})
 	assert.NoError(s.t, err)
 
-	commenterCtx := context.WithValue(s.ctx, auth.ContextUser, commenterUser)
+	commenterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(commenterUser))
 	editWithComment, err := s.resolver.Mutation().EditComment(commenterCtx, models.EditCommentInput{
 		ID:      createdEdit.ID,
 		Comment: "Test comment",
@@ -240,7 +244,7 @@ func (s *notificationTestRunner) testMarkSpecificNotificationRead() {
 	// Get unread count before marking as read
 	unreadCountBefore, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.True(s.t, unreadCountBefore >= 1, "Should have at least one unread notification")
+	assert.True(s.t, unreadCountBefore.Total >= 1, "Should have at least one unread notification")
 
 	// Mark the specific notification as read using the comment ID
 	success, err := s.client.markNotificationsRead(&models.MarkNotificationReadInput{
@@ -255,16 +259,16 @@ func (s *notificationTestRunner) testMarkSpecificNotificationRead() {
 	// Verify unread count decreased
 	unreadCountAfter, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.True(s.t, unreadCountAfter < unreadCountBefore, "Unread count should have decreased after marking notification as read")
+	assert.True(s.t, unreadCountAfter.Total < unreadCountBefore.Total, "Unread count should have decreased after marking notification as read")
 
 	// Query unread notifications and verify the count decreased
 	resultAfter, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       1,
 		PerPage:    100,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
-	assert.True(s.t, len(resultAfter.Notifications) < unreadCountBefore, "Should have fewer unread notifications after marking one as read")
+	assert.True(s.t, len(resultAfter.Notifications) < unreadCountBefore.Total, "Should have fewer unread notifications after marking one as read")
 }
 
 // testMarkAllNotificationsRead tests marking all notifications as read
@@ -279,7 +283,7 @@ func (s *notificationTestRunner) testMarkAllNotificationsRead() {
 	assert.NoError(s.t, err)
 
 	// Create multiple edits and trigger multiple notifications
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		createdEdit, err := s.createTestTagEdit(models.OperationEnumCreate, nil, nil)
 		assert.NoError(s.t, err)
 
@@ -287,7 +291,7 @@ func (s *notificationTestRunner) testMarkAllNotificationsRead() {
 		commenterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumEdit})
 		assert.NoError(s.t, err)
 
-		commenterCtx := context.WithValue(s.ctx, auth.ContextUser, commenterUser)
+		commenterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(commenterUser))
 		_, err = s.resolver.Mutation().EditComment(commenterCtx, models.EditCommentInput{
 			ID:      createdEdit.ID,
 			Comment: "Test comment",
@@ -301,7 +305,7 @@ func (s *notificationTestRunner) testMarkAllNotificationsRead() {
 	// Verify we have unread notifications
 	unreadCountBefore, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.True(s.t, unreadCountBefore >= 3, "Should have at least 3 unread notifications")
+	assert.True(s.t, unreadCountBefore.Total >= 3, "Should have at least 3 unread notifications")
 
 	// Mark all notifications as read by passing nil
 	success, err := s.client.markNotificationsRead(nil)
@@ -311,21 +315,24 @@ func (s *notificationTestRunner) testMarkAllNotificationsRead() {
 	// Verify unread count is now 0
 	unreadCountAfter, err := s.client.getUnreadNotificationCount()
 	assert.NoError(s.t, err)
-	assert.Equal(s.t, unreadCountAfter, 0, "Unread count should be 0 after marking all as read")
+	assert.Equal(s.t, 0, unreadCountAfter.Total, "Unread count should be 0 after marking all as read")
+	assert.Equal(s.t, 0, unreadCountAfter.Urgent, "Urgent count should be 0 after marking all as read")
 
 	// Query unread notifications and verify none are returned
 	result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       1,
 		PerPage:    25,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, len(result.Notifications), 0, "Should have no unread notifications after marking all as read")
 }
 
 // Helper function to create a pointer to a boolean
+//
+//go:fix inline
 func pointerTo[T any](v T) *T {
-	return &v
+	return new(v)
 }
 
 func TestNotificationOnCommentOwnEdit(t *testing.T) {
@@ -460,14 +467,14 @@ func (s *notificationTestRunner) testQueryNotificationsPagination() {
 	assert.NoError(s.t, err)
 
 	// Create 5 edits and have different users comment on them to generate 5 notifications
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		createdEdit, err := s.createTestTagEdit(models.OperationEnumCreate, nil, nil)
 		assert.NoError(s.t, err)
 
 		commenterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumEdit})
 		assert.NoError(s.t, err)
 
-		commenterCtx := context.WithValue(s.ctx, auth.ContextUser, commenterUser)
+		commenterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(commenterUser))
 		_, err = s.resolver.Mutation().EditComment(commenterCtx, models.EditCommentInput{
 			ID:      createdEdit.ID,
 			Comment: "Test comment",
@@ -485,7 +492,7 @@ func (s *notificationTestRunner) testQueryNotificationsPagination() {
 	page1Result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       1,
 		PerPage:    perPage,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 5, page1Result.Count, "Total count should be 5")
@@ -495,7 +502,7 @@ func (s *notificationTestRunner) testQueryNotificationsPagination() {
 	page2Result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       2,
 		PerPage:    perPage,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 5, page2Result.Count, "Total count should still be 5")
@@ -505,7 +512,7 @@ func (s *notificationTestRunner) testQueryNotificationsPagination() {
 	page3Result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       3,
 		PerPage:    perPage,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 5, page3Result.Count, "Total count should still be 5")
@@ -525,7 +532,7 @@ func (s *notificationTestRunner) testQueryNotificationsPagination() {
 	page4Result, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       4,
 		PerPage:    perPage,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 5, page4Result.Count, "Total count should still be 5")
@@ -559,7 +566,7 @@ func (s *notificationTestRunner) testQueryNotificationsTypeFilter() {
 	commenterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumEdit})
 	assert.NoError(s.t, err)
 
-	commenterCtx := context.WithValue(s.ctx, auth.ContextUser, commenterUser)
+	commenterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(commenterUser))
 	_, err = s.resolver.Mutation().EditComment(commenterCtx, models.EditCommentInput{
 		ID:      createdEdit.ID,
 		Comment: "Test comment",
@@ -570,7 +577,7 @@ func (s *notificationTestRunner) testQueryNotificationsTypeFilter() {
 	voterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumVote})
 	assert.NoError(s.t, err)
 
-	voterCtx := context.WithValue(s.ctx, auth.ContextUser, voterUser)
+	voterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(voterUser))
 	_, err = s.resolver.Mutation().EditVote(voterCtx, models.EditVoteInput{
 		ID:   createdEdit.ID,
 		Vote: models.VoteTypeEnumReject,
@@ -584,7 +591,7 @@ func (s *notificationTestRunner) testQueryNotificationsTypeFilter() {
 	allResult, err := s.client.queryNotifications(models.QueryNotificationsInput{
 		Page:       1,
 		PerPage:    25,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 2, allResult.Count, "Should have exactly 2 notifications total")
@@ -596,7 +603,7 @@ func (s *notificationTestRunner) testQueryNotificationsTypeFilter() {
 		Page:       1,
 		PerPage:    25,
 		Type:       &commentNotificationType,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 1, commentResult.Count, "Should have exactly 1 COMMENT_OWN_EDIT notification")
@@ -608,7 +615,7 @@ func (s *notificationTestRunner) testQueryNotificationsTypeFilter() {
 		Page:       1,
 		PerPage:    25,
 		Type:       &downvoteNotificationType,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 1, downvoteResult.Count, "Should have exactly 1 DOWNVOTE_OWN_EDIT notification")
@@ -672,7 +679,7 @@ func (s *notificationTestRunner) testNotificationOnFavoriteStudioScene() {
 		voterUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumVote})
 		assert.NoError(s.t, err)
 
-		voterCtx := context.WithValue(s.ctx, auth.ContextUser, voterUser)
+		voterCtx := context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(voterUser))
 		_, err = s.resolver.Mutation().EditVote(voterCtx, models.EditVoteInput{
 			ID:   createdEdit.ID,
 			Vote: models.VoteTypeEnumAccept,
@@ -689,7 +696,7 @@ func (s *notificationTestRunner) testNotificationOnFavoriteStudioScene() {
 		Page:       1,
 		PerPage:    25,
 		Type:       &notificationType,
-		UnreadOnly: pointerTo(true),
+		UnreadOnly: new(true),
 	})
 	assert.NoError(s.t, err)
 	assert.Equal(s.t, 1, len(result.Notifications), "Subscriber should have exactly one FAVORITE_STUDIO_SCENE notification")

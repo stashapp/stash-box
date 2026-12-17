@@ -15,7 +15,7 @@ func (r *sceneEditResolver) Studio(ctx context.Context, obj *models.SceneEdit) (
 		return nil, nil
 	}
 
-	return r.services.Studio().FindByID(ctx, *obj.StudioID)
+	return dataloader.For(ctx).StudioByID.Load(*obj.StudioID)
 }
 
 func (r *sceneEditResolver) performerAppearanceList(ctx context.Context, performers []models.PerformerAppearanceInput) ([]models.PerformerAppearance, error) {
@@ -62,11 +62,11 @@ func (r *sceneEditResolver) RemovedTags(ctx context.Context, obj *models.SceneEd
 	return tagList(ctx, obj.RemovedTags)
 }
 
-func (r *sceneEditResolver) AddedImages(ctx context.Context, obj *models.SceneEdit) ([]models.Image, error) {
+func (r *sceneEditResolver) AddedImages(ctx context.Context, obj *models.SceneEdit) ([]*models.Image, error) {
 	return imageList(ctx, obj.AddedImages)
 }
 
-func (r *sceneEditResolver) RemovedImages(ctx context.Context, obj *models.SceneEdit) ([]models.Image, error) {
+func (r *sceneEditResolver) RemovedImages(ctx context.Context, obj *models.SceneEdit) ([]*models.Image, error) {
 	return imageList(ctx, obj.RemovedImages)
 }
 

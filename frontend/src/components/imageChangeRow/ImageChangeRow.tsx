@@ -1,12 +1,16 @@
 import type { FC } from "react";
 import { Col, Row } from "react-bootstrap";
+import {
+  CropSizeWarning,
+  judgedCropSizeVerdict,
+} from "src/components/cropFrame";
+import { CroppedIndicator, DeletedImage } from "src/components/fragments";
 import ImageComponent from "src/components/image";
+import type { CroppableImageFragment } from "src/graphql";
 
-type Image = {
-  height: number;
-  id: string;
-  url: string;
-  width: number;
+type Image = Pick<CroppableImageFragment, "id" | "url" | "width" | "height"> & {
+  types?: readonly string[];
+  originalImage?: CroppableImageFragment["originalImage"];
 };
 
 const CLASSNAME = "ImageChangeRow";
@@ -21,18 +25,38 @@ export interface ImageChangeRowProps {
 const Images: FC<{
   images: (Image | null)[] | null | undefined;
 }> = ({ images }) => {
+  const lightboxImages = (images ?? []).filter((image) => image !== null);
+
   return (
     <>
       {(images ?? []).map((image, i) =>
         image === null ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: Image is deleted, no other key
-          <img className={CLASSNAME_IMAGE} alt="Deleted" key={`deleted-${i}`} />
+          <DeletedImage key={`deleted-${i}`} />
         ) : (
           <div key={image.id} className={CLASSNAME_IMAGE}>
-            <ImageComponent images={image} alt="" size="full" />
+            <ImageComponent
+              images={image}
+              alt=""
+              lightboxImages={lightboxImages}
+              lightboxProps={{ showTags: true }}
+              size={300}
+              loading="lazy"
+            />
             <div className="text-center">
               {image.width} x {image.height}
             </div>
+            <CroppedIndicator
+              original={image.originalImage}
+              className="d-block text-center text-muted"
+            />
+            <CropSizeWarning
+              verdict={judgedCropSizeVerdict(
+                image,
+                image.originalImage ?? undefined,
+                image.types ?? [],
+              )}
+            />
           </div>
         ),
       )}
@@ -44,8 +68,12 @@ const ImageChangeRow: FC<ImageChangeRowProps> = ({
   newImages,
   oldImages,
   showDiff = false,
-}) =>
-  (newImages ?? []).length > 0 || (oldImages ?? []).length > 0 ? (
+}) => {
+  if (!newImages?.length && !oldImages?.length) {
+    return null;
+  }
+
+  return (
     <Row className={CLASSNAME}>
       <b className="col-2 text-end">Images</b>
       {showDiff && (
@@ -71,6 +99,7 @@ const ImageChangeRow: FC<ImageChangeRowProps> = ({
         )}
       </Col>
     </Row>
-  ) : null;
+  );
+};
 
 export default ImageChangeRow;

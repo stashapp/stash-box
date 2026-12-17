@@ -15,6 +15,7 @@ import { EditStatusTypes, VoteTypes } from "src/constants";
 import {
   ROUTE_USER_EDIT,
   ROUTE_USER_EDITS,
+  ROUTE_USER_IMAGE_PREFERENCES,
   ROUTE_USER_MY_FINGERPRINTS,
   ROUTE_USER_PASSWORD,
   ROUTE_USERS,
@@ -104,19 +105,25 @@ type VoteCounts = User["vote_count"];
 
 type PublicUser = NonNullable<PublicUserQuery["findUser"]>;
 
-type EditCount = [VoteStatusEnum, number];
+type EditCount = [VoteStatusEnum, number, number];
 const filterEdits = (editCount: EditCounts): EditCount[] => {
   const edits = Object.entries(editCount)
+    .filter(([status]) => !status.endsWith("_bot"))
     .map(([status, count]) => {
       const resolvedStatus =
         VoteStatusEnum[status.toUpperCase() as VoteStatusEnum];
-      return resolvedStatus
-        ? [EditStatusTypes[resolvedStatus], count]
-        : undefined;
+      if (!resolvedStatus) return undefined;
+      const bot = editCount[`${status}_bot` as keyof EditCounts] as number;
+      return [EditStatusTypes[resolvedStatus], count, bot];
     })
     .filter((val): val is EditCount => val !== undefined);
   return sortBy(edits, (value) => value[0]);
 };
+
+const hasBotEdits = (editCount: EditCounts): boolean =>
+  Object.entries(editCount).some(
+    ([k, v]) => k.endsWith("_bot") && typeof v === "number" && v > 0,
+  );
 
 type VoteCount = [VoteTypeEnum, number];
 const filterVotes = (voteCount: VoteCounts): VoteCount[] => {
@@ -285,6 +292,7 @@ const UserComponent: FC<Props> = ({ user, refetch }) => {
   };
 
   const editCount = filterEdits(user.edit_count);
+  const showBotEdits = hasBotEdits(user.edit_count);
   const voteCount = filterVotes(user.vote_count);
 
   return (
@@ -304,6 +312,12 @@ const UserComponent: FC<Props> = ({ user, refetch }) => {
               <>
                 <Link to={ROUTE_USER_MY_FINGERPRINTS} className="ms-2">
                   <Button variant="secondary">My Fingerprints</Button>
+                </Link>
+                <Link
+                  to={createHref(ROUTE_USER_IMAGE_PREFERENCES, user)}
+                  className="ms-2"
+                >
+                  <Button variant="secondary">Image Preferences</Button>
                 </Link>
                 <Link to={ROUTE_USER_PASSWORD} className="ms-2">
                   <Button>Change Password</Button>
@@ -393,13 +407,15 @@ const UserComponent: FC<Props> = ({ user, refetch }) => {
                 <tr>
                   <th>Edits</th>
                   <th>Count</th>
+                  {showBotEdits && <th>Bot</th>}
                 </tr>
               </thead>
               <tbody>
-                {editCount.map(([status, count]) => (
+                {editCount.map(([status, count, bot]) => (
                   <tr key={status}>
                     <td>{status}</td>
                     <td>{count}</td>
+                    {showBotEdits && <td>{bot}</td>}
                   </tr>
                 ))}
               </tbody>

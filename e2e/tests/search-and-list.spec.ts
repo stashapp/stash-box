@@ -1,4 +1,4 @@
-// Tier 4 — search + list-page behaviour. Search and pagination are
+// Tier 4 — search + list-page behavior. Search and pagination are
 // load-bearing for users browsing the catalogue; keep this small but cover
 // the smoke shape.
 
@@ -13,7 +13,7 @@ test("global search returns a seeded performer", async ({ adminPage }) => {
   // SearchAll only renders the top 10 ranked results. Many previous test runs
   // leave `Searchable-*` performers in the DB, so a "Searchable-" prefix
   // search may not include the newly-seeded one. Search by the unique random
-  // suffix from uniq() — paradedb.match tokenises on `-` so the suffix is its
+  // suffix from uniq() — scene search tokenises on `-` so the suffix is its
   // own token and only matches this performer.
   const uniqueToken = target.name.split("-").pop() ?? target.name;
 
@@ -37,7 +37,7 @@ test("/edits status filter persists in URL", async ({ adminPage }) => {
 test("studios list paginates: page=2 URL stays on /studios", async ({
   adminPage,
 }) => {
-  // Cheaply assert the pagination URL pattern works. Real pagination behaviour
+  // Cheaply assert the pagination URL pattern works. Real pagination behavior
   // (clicking next, page=2) depends on having >40 studios; instead we hit
   // page=2 directly and assert the page renders without errors.
   await adminPage.goto("/studios?page=2");

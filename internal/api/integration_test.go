@@ -3,13 +3,19 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
+	"os"
 	"strconv"
 	"testing"
 
 	"github.com/stashapp/stash-box/internal/api"
 	"github.com/stashapp/stash-box/internal/auth"
+	"github.com/stashapp/stash-box/internal/config"
 	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
@@ -23,7 +29,7 @@ import (
 )
 
 // we need to create some users to test the api with, otherwise all calls
-// will be unauthorised
+// will be unauthorized
 type userPopulator struct {
 	none          *models.User
 	read          *models.User
@@ -152,6 +158,19 @@ func (p *userPopulator) PopulateDB(factory *service.Factory) error {
 }
 
 func TestMain(m *testing.M) {
+	// Images are stored files, not remote URLs: the frontend only ever uploads,
+	// and Image.url is resolved to a local path rather than read from the
+	// column. Tests never load a config file, so point the backend at a temp
+	// directory or every upload hits a nil storage backend.
+	imageDir, err := os.MkdirTemp("", "stash-box-test-images")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(imageDir)
+
+	config.C.ImageBackend = string(config.FileBackend)
+	config.C.ImageLocation = imageDir
+
 	userDB = &userPopulator{}
 	dbtest.TestWithDatabase(m, userDB)
 }
@@ -172,9 +191,41 @@ var sceneChecksumSuffix int
 var userSuffix int
 var categorySuffix int
 var siteSuffix int
+var siteCategorySuffix int
+
+var imageSuffix int
+
+// createTestImage uploads a small generated PNG, which is how images are
+// really made: images are deduplicated by the md5 of their content, so each
+// call needs distinct pixels to produce a distinct image. Width and height
+// vary too, since that is what the aspect-ratio comparators sort on.
+func (s *testRunner) createTestImage(width, height int, types ...models.ImageTypeEnum) (*models.Image, error) {
+	s.t.Helper()
+
+	imageSuffix++
+
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	img.Set(0, 0, color.RGBA{R: uint8(imageSuffix), G: uint8(imageSuffix >> 8), A: 255})
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+
+	return s.resolver.Mutation().ImageCreate(s.ctx, models.ImageCreateInput{
+		File: &graphql.Upload{
+			File:     bytes.NewReader(buf.Bytes()),
+			Size:     int64(buf.Len()),
+			Filename: "test-" + strconv.Itoa(imageSuffix) + ".png",
+		},
+		Types: types,
+	})
+}
 
 func createTestRunner(t *testing.T, u *models.User, roles []models.RoleEnum) *testRunner {
 	resolver := api.NewResolver(*dbtest.Factory())
+
+	au := auth.FromUser(u)
 
 	gqlHandler := handler.NewDefaultServer(models.NewExecutableSchema(models.Config{
 		Resolvers: resolver,
@@ -186,7 +237,7 @@ func createTestRunner(t *testing.T, u *models.User, roles []models.RoleEnum) *te
 	var handlerFunc http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
 		// re-create context for each request
 		ctx := context.TODO()
-		ctx = context.WithValue(ctx, auth.ContextUser, u)
+		ctx = context.WithValue(ctx, auth.ContextUser, au)
 		ctx = context.WithValue(ctx, auth.ContextRoles, roles)
 		ctx = context.WithValue(ctx, dataloader.GetLoadersKey(), dataloader.GetLoaders(ctx, *dbtest.Factory()))
 		ctx = graphql.WithOperationContext(ctx, &graphql.OperationContext{})
@@ -199,7 +250,7 @@ func createTestRunner(t *testing.T, u *models.User, roles []models.RoleEnum) *te
 
 	// replicate what the server.go code does
 	ctx := context.TODO()
-	ctx = context.WithValue(ctx, auth.ContextUser, u)
+	ctx = context.WithValue(ctx, auth.ContextUser, au)
 	ctx = context.WithValue(ctx, auth.ContextRoles, roles)
 	ctx = context.WithValue(ctx, dataloader.GetLoadersKey(), dataloader.GetLoaders(ctx, *dbtest.Factory()))
 	ctx = graphql.WithOperationContext(ctx, &graphql.OperationContext{})
@@ -212,6 +263,12 @@ func createTestRunner(t *testing.T, u *models.User, roles []models.RoleEnum) *te
 		resolver: *resolver,
 		ctx:      ctx,
 	}
+}
+
+// newRequest discards the dataloader caches, as a new HTTP request would.
+// Needed when a test reads a loader-backed field, mutates, then reads again.
+func (t *testRunner) newRequest() {
+	t.ctx = context.WithValue(t.ctx, dataloader.GetLoadersKey(), dataloader.GetLoaders(t.ctx, *dbtest.Factory()))
 }
 
 func asAdmin(t *testing.T) *testRunner {
@@ -246,13 +303,13 @@ func (t *testRunner) doTest(test func()) {
 	test()
 }
 
-func (t *testRunner) fieldMismatch(expected interface{}, actual interface{}, field string) {
+func (t *testRunner) fieldMismatch(expected any, actual any, field string) {
 	t.t.Helper()
 	t.t.Errorf("%s mismatch: %+v != %+v", field, actual, expected)
 }
 
 func (t *testRunner) updateContext(fields []string) context.Context {
-	variables := make(map[string]interface{})
+	variables := make(map[string]any)
 	for _, v := range fields {
 		variables[v] = true
 	}
@@ -626,11 +683,11 @@ func (s *testRunner) getEditStudioTarget(input *models.Edit) *models.Studio {
 	return tagTarget
 }
 
-func oneNil(l interface{}, r interface{}) bool {
+func oneNil(l any, r any) bool {
 	return l != r && (l == nil || r == nil)
 }
 
-func bothNil(l interface{}, r interface{}) bool {
+func bothNil(l any, r any) bool {
 	return l == nil && r == nil
 }
 
@@ -950,6 +1007,33 @@ func (s *testRunner) getEditSceneTarget(input *models.Edit) *models.Scene {
 	target, _ := r.Target(s.ctx, input)
 	sceneTarget := target.(*models.Scene)
 	return sceneTarget
+}
+
+func (s *testRunner) generateSiteCategoryName() string {
+	siteCategorySuffix += 1
+	return "site-category-" + strconv.Itoa(siteCategorySuffix)
+}
+
+func (s *testRunner) createTestSiteCategory(input *models.SiteCategoryCreateInput) (*models.SiteCategory, error) {
+	s.t.Helper()
+
+	if input == nil {
+		name := s.generateSiteCategoryName()
+		desc := "Description for " + name
+		input = &models.SiteCategoryCreateInput{
+			Name:        name,
+			Description: &desc,
+		}
+	}
+
+	createdCategory, err := s.resolver.Mutation().SiteCategoryCreate(s.ctx, *input)
+
+	if err != nil {
+		s.t.Errorf("Error creating site category: %s", err.Error())
+		return nil, err
+	}
+
+	return createdCategory, nil
 }
 
 func (s *testRunner) generateSiteName() string {

@@ -5,11 +5,16 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
 func (r *queryResolver) FindPerformer(ctx context.Context, id uuid.UUID) (*models.Performer, error) {
 	return r.services.Performer().FindByID(ctx, id)
+}
+
+func (r *queryResolver) FindPerformers(ctx context.Context, ids []uuid.UUID) ([]*models.Performer, error) {
+	return loadByIDs(ids, dataloader.For(ctx).PerformerByID.LoadAll)
 }
 
 func (r *queryResolver) QueryPerformers(ctx context.Context, input models.PerformerQueryInput) (*models.PerformerQuery, error) {
@@ -29,7 +34,7 @@ func (r *queryPerformerResolver) Count(ctx context.Context, obj *models.Performe
 
 func (r *queryPerformerResolver) Performers(ctx context.Context, obj *models.PerformerQuery) ([]models.Performer, error) {
 	if obj.SearchResults != nil {
-		return obj.SearchResults.Performers, nil
+		return r.services.Performer().SearchPage(ctx, obj.SearchResults)
 	}
 	return r.services.Performer().Query(ctx, obj.Filter)
 }
@@ -64,7 +69,7 @@ func (r *queryResolver) SearchPerformer(ctx context.Context, term string, limit 
 		return nil, err
 	}
 	if result.SearchResults != nil {
-		return result.SearchResults.Performers, nil
+		return r.services.Performer().SearchPage(ctx, result.SearchResults)
 	}
 	return nil, nil
 }

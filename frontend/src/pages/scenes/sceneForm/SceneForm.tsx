@@ -22,9 +22,9 @@ import StudioSelect from "src/components/studioSelect";
 import TagSelect from "src/components/tagSelect";
 import URLInput from "src/components/urlInput";
 import {
+  type CroppableImageFragment,
   type FingerprintAlgorithm,
   type GenderEnum,
-  type ImageFragment,
   type SceneFragment as Scene,
   type SceneEditDetailsInput,
   ValidSiteTypeEnum,
@@ -124,7 +124,6 @@ const SceneForm: FC<SceneProps> = ({
 
   const [isChanging, setChange] = useState<number | undefined>();
   const [activeTab, setActiveTab] = useState("details");
-  const [file, setFile] = useState<File | undefined>();
 
   const onSubmit = (data: SceneFormData) => {
     const sceneData: SceneEditDetailsInput = {
@@ -513,27 +512,12 @@ const SceneForm: FC<SceneProps> = ({
 
         <Tab eventKey="images" title="Images">
           <EditImages
-            lens={lens.focus("images").cast<ImageFragment[]>()}
+            lens={lens.focus("images").cast<CroppableImageFragment[]>()}
             maxImages={1}
-            file={file}
-            setFile={(f) => setFile(f)}
             original={scene?.images}
           />
 
-          <NavButtons
-            onNext={() => setActiveTab("confirm")}
-            disabled={!!file}
-          />
-
-          <div className="d-flex">
-            {/* dummy element for feedback */}
-            <div className="ms-auto">
-              <span className={file ? "is-invalid" : ""} />
-              <Form.Control.Feedback type="invalid">
-                Upload or remove image to continue.
-              </Form.Control.Feedback>
-            </div>
-          </div>
+          <NavButtons onNext={() => setActiveTab("confirm")} />
         </Tab>
         <Tab eventKey="confirm" title="Confirm" className="mt-2 col-xl-9">
           {renderSceneDetails(newSceneChanges, oldSceneChanges, !!scene)}

@@ -13,11 +13,14 @@ import (
 type Querier interface {
 	CancelUserEdits(ctx context.Context, userID uuid.NullUUID) error
 	ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error
+	CompleteImageFileDeletions(ctx context.Context, dollar_1 []uuid.UUID) error
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
 	CountScenesByPerformer(ctx context.Context, performerID uuid.UUID) (int64, error)
+	CountScenesByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]CountScenesByPerformerIdsRow, error)
+	CountUnreadNotificationsByUserGroupedByType(ctx context.Context, userID uuid.UUID) ([]CountUnreadNotificationsByUserGroupedByTypeRow, error)
 	CountUserEditsByStatus(ctx context.Context, userID uuid.NullUUID) ([]CountUserEditsByStatusRow, error)
 	CountUsers(ctx context.Context) (int64, error)
-	CountVotesByType(ctx context.Context, userID uuid.UUID) ([]CountVotesByTypeRow, error)
+	CountVotesByType(ctx context.Context, userID uuid.NullUUID) ([]CountVotesByTypeRow, error)
 	// Draft queries
 	CreateDraft(ctx context.Context, arg CreateDraftParams) (Draft, error)
 	// Edit queries
@@ -28,8 +31,11 @@ type Querier interface {
 	CreateEditVote(ctx context.Context, arg CreateEditVoteParams) error
 	// Fingerprint queries (normalized schema)
 	CreateFingerprint(ctx context.Context, arg CreateFingerprintParams) (Fingerprint, error)
-	// Image queries
 	CreateImage(ctx context.Context, arg CreateImageParams) (Image, error)
+	// Image audit queries
+	CreateImageAudit(ctx context.Context, arg CreateImageAuditParams) (ImageAudit, error)
+	// Image assignments
+	CreateImageTypeAssignments(ctx context.Context, arg CreateImageTypeAssignmentsParams) (int64, error)
 	// Invite key queries
 	CreateInviteKey(ctx context.Context, arg CreateInviteKeyParams) (InviteKey, error)
 	CreateModAudit(ctx context.Context, arg CreateModAuditParams) (ModAudit, error)
@@ -60,6 +66,8 @@ type Querier interface {
 	CreateSceneURLs(ctx context.Context, arg []CreateSceneURLsParams) (int64, error)
 	// Site queries
 	CreateSite(ctx context.Context, arg CreateSiteParams) (Site, error)
+	// Site category queries
+	CreateSiteCategory(ctx context.Context, arg CreateSiteCategoryParams) (SiteCategory, error)
 	// Studio queries
 	CreateStudio(ctx context.Context, arg CreateStudioParams) (Studio, error)
 	// Studio aliases
@@ -84,6 +92,8 @@ type Querier interface {
 	CreateTagRedirect(ctx context.Context, arg CreateTagRedirectParams) error
 	// User queries
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	CreateUserImageTypeGroupPreferences(ctx context.Context, arg []CreateUserImageTypeGroupPreferencesParams) (int64, error)
+	CreateUserImageTypePreferences(ctx context.Context, arg CreateUserImageTypePreferencesParams) (int64, error)
 	// User notification subscriptions
 	CreateUserNotificationSubscriptions(ctx context.Context, arg []CreateUserNotificationSubscriptionsParams) (int64, error)
 	// User roles
@@ -94,10 +104,17 @@ type Querier interface {
 	DeleteDraft(ctx context.Context, id uuid.UUID) error
 	DeleteEdit(ctx context.Context, id uuid.UUID) error
 	DeleteExpiredDrafts(ctx context.Context, dollar_1 interface{}) error
+	DeleteExpiredImageAudits(ctx context.Context, dollar_1 interface{}) error
+	// Recheck only the locked batch. Aggregating matching edits lets Postgres
+	// use the two JSON indexes from migration 77 even for images with no history.
+	DeleteExpiredImages(ctx context.Context, dollar_1 []uuid.UUID) (int64, error)
 	DeleteExpiredModAudits(ctx context.Context, dollar_1 interface{}) error
 	DeleteExpiredUserTokens(ctx context.Context) error
 	DeleteImage(ctx context.Context, id uuid.UUID) error
+	DeleteImageTypeAssignments(ctx context.Context, imageID uuid.UUID) error
 	DeleteInviteKey(ctx context.Context, id uuid.UUID) error
+	DeleteNotificationsByEditComments(ctx context.Context, editID uuid.UUID) error
+	DeleteNotificationsByTargetID(ctx context.Context, id uuid.UUID) error
 	DeletePerformer(ctx context.Context, id uuid.UUID) error
 	// Performer aliases
 	DeletePerformerAliases(ctx context.Context, performerID uuid.UUID) error
@@ -123,6 +140,7 @@ type Querier interface {
 	DeleteSceneTagsByTag(ctx context.Context, tagID uuid.UUID) error
 	DeleteSceneURLs(ctx context.Context, sceneID uuid.UUID) error
 	DeleteSite(ctx context.Context, id uuid.UUID) error
+	DeleteSiteCategory(ctx context.Context, id int) error
 	DeleteStudio(ctx context.Context, id uuid.UUID) error
 	DeleteStudioAliases(ctx context.Context, studioID uuid.UUID) error
 	DeleteStudioFavorite(ctx context.Context, arg DeleteStudioFavoriteParams) error
@@ -134,27 +152,33 @@ type Querier interface {
 	DeleteTagAliasesByNames(ctx context.Context, arg DeleteTagAliasesByNamesParams) error
 	DeleteTagCategory(ctx context.Context, id uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) error
+	DeleteUserImageTypeGroupPreferences(ctx context.Context, userID uuid.UUID) error
+	DeleteUserImageTypePreferences(ctx context.Context, userID uuid.UUID) error
 	DeleteUserNotificationSubscriptions(ctx context.Context, userID uuid.UUID) error
 	DeleteUserRoles(ctx context.Context, userID uuid.UUID) error
 	DeleteUserToken(ctx context.Context, id uuid.UUID) error
 	DestroyExpiredInvites(ctx context.Context) error
 	DestroyExpiredNotifications(ctx context.Context) error
+	ExpandSceneCoMembers(ctx context.Context, sceneIds []uuid.UUID) ([]ExpandSceneCoMembersRow, error)
 	FindActiveInviteKeysForUser(ctx context.Context, generatedBy uuid.UUID) ([]InviteKey, error)
-	// Returns pending edits that fulfill one of the criteria for being closed:
-	// * The full voting period has passed
-	// * The minimum voting period has passed, and the number of votes has crossed the voting threshold.
-	// The latter only applies for destructive edits. Non-destructive edits get auto-applied when sufficient votes are cast.
-	FindCompletedEdits(ctx context.Context, arg FindCompletedEditsParams) ([]Edit, error)
+	// Returns pending edits past either voting deadline, along with the tallies needed to
+	// decide their outcome in Go. The `votes` column is unusable here: a net score cannot tell
+	// a unanimous result apart from a contested one adding up to the same number.
+	FindCompletedEdits(ctx context.Context, arg FindCompletedEditsParams) ([]FindCompletedEditsRow, error)
 	FindDraft(ctx context.Context, id uuid.UUID) (Draft, error)
 	FindDraftsByUser(ctx context.Context, userID uuid.UUID) ([]Draft, error)
 	FindEdit(ctx context.Context, id uuid.UUID) (Edit, error)
+	FindEditComment(ctx context.Context, id uuid.UUID) (EditComment, error)
+	FindEditsByImageID(ctx context.Context, dollar_1 uuid.UUID) ([]Edit, error)
 	FindExistingPerformers(ctx context.Context, arg FindExistingPerformersParams) ([]Performer, error)
 	FindExistingScenes(ctx context.Context, arg FindExistingScenesParams) ([]Scene, error)
 	FindImage(ctx context.Context, id uuid.UUID) (Image, error)
-	FindImageByChecksum(ctx context.Context, checksum string) (Image, error)
 	FindImageIdsByPerformerIds(ctx context.Context, dollar_1 []uuid.UUID) ([]PerformerImage, error)
 	FindImageIdsBySceneIds(ctx context.Context, dollar_1 []uuid.UUID) ([]SceneImage, error)
 	FindImageIdsByStudioIds(ctx context.Context, dollar_1 []uuid.UUID) ([]StudioImage, error)
+	// Ordered by the vocabulary rather than alphabetically, so an image's labels
+	// read in the same priority order the admin set
+	FindImageTypesByImageIds(ctx context.Context, imageIds []uuid.UUID) ([]FindImageTypesByImageIdsRow, error)
 	FindImagesByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Image, error)
 	FindImagesBySceneID(ctx context.Context, id uuid.UUID) ([]Image, error)
 	FindImagesByStudioID(ctx context.Context, id uuid.UUID) ([]Image, error)
@@ -174,6 +198,7 @@ type Querier interface {
 	FindPerformerByName(ctx context.Context, upper interface{}) (Performer, error)
 	// Check favorite status for multiple performers for a specific user
 	FindPerformerFavoritesByIds(ctx context.Context, arg FindPerformerFavoritesByIdsParams) ([]FindPerformerFavoritesByIdsRow, error)
+	FindPerformerIdsByImageIds(ctx context.Context, dollar_1 []uuid.UUID) ([]PerformerImage, error)
 	// Get piercings for multiple performers
 	FindPerformerPiercingsByIds(ctx context.Context, performerIds []uuid.UUID) ([]PerformerPiercing, error)
 	// Get tattoos for multiple performers
@@ -187,11 +212,13 @@ type Querier interface {
 	// Get performer appearances for multiple scenes
 	FindSceneAppearancesByIds(ctx context.Context, sceneIds []uuid.UUID) ([]FindSceneAppearancesByIdsRow, error)
 	FindSceneByURL(ctx context.Context, arg FindSceneByURLParams) ([]Scene, error)
+	FindSceneIdsByImageIds(ctx context.Context, dollar_1 []uuid.UUID) ([]SceneImage, error)
 	// Get URLs for multiple scenes
 	FindSceneUrlsByIds(ctx context.Context, sceneIds []uuid.UUID) ([]SceneUrl, error)
 	FindScenesByFingerprintsExactWithHash(ctx context.Context, hashes []int64) ([]FindScenesByFingerprintsExactWithHashRow, error)
 	// Scene fingerprints (use fingerprint.sql for most fingerprint operations)
 	FindScenesByFullFingerprintsWithHash(ctx context.Context, arg FindScenesByFullFingerprintsWithHashParams) ([]FindScenesByFullFingerprintsWithHashRow, error)
+	FindSiteCategory(ctx context.Context, id int) (SiteCategory, error)
 	FindSitesByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Site, error)
 	FindStudio(ctx context.Context, id uuid.UUID) (Studio, error)
 	// Get aliases for multiple studios
@@ -200,10 +227,13 @@ type Querier interface {
 	FindStudioByName(ctx context.Context, upper interface{}) (Studio, error)
 	// Check favorite status for multiple studios for a specific user
 	FindStudioFavoritesByIds(ctx context.Context, arg FindStudioFavoritesByIdsParams) ([]FindStudioFavoritesByIdsRow, error)
+	FindStudioIdsByImageIds(ctx context.Context, dollar_1 []uuid.UUID) ([]StudioImage, error)
 	// Get URLs for multiple studios
 	FindStudioUrlsByIds(ctx context.Context, studioIds []uuid.UUID) ([]StudioUrl, error)
 	FindStudioWithRedirect(ctx context.Context, id uuid.UUID) (Studio, error)
 	FindTag(ctx context.Context, id uuid.UUID) (Tag, error)
+	// Get aliases for multiple tags
+	FindTagAliasesByIds(ctx context.Context, tagIds []uuid.UUID) ([]TagAlias, error)
 	FindTagByAlias(ctx context.Context, upper interface{}) (Tag, error)
 	FindTagByName(ctx context.Context, upper interface{}) (Tag, error)
 	FindTagByNameOrAlias(ctx context.Context, lower string) (Tag, error)
@@ -214,17 +244,24 @@ type Querier interface {
 	FindTagsByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Tag, error)
 	FindTagsBySceneID(ctx context.Context, sceneID uuid.UUID) ([]Tag, error)
 	FindUnreadNotificationsByUser(ctx context.Context, arg FindUnreadNotificationsByUserParams) ([]Notification, error)
-	FindUnusedImages(ctx context.Context) ([]Image, error)
 	FindUser(ctx context.Context, id uuid.UUID) (User, error)
 	FindUserByEmail(ctx context.Context, upper interface{}) (User, error)
 	FindUserByName(ctx context.Context, name string) (User, error)
 	FindUserToken(ctx context.Context, id uuid.UUID) (UserToken, error)
 	FindUserTokensByEmail(ctx context.Context, dollar_1 string) ([]UserToken, error)
 	FindUserTokensByInviteKey(ctx context.Context, dollar_1 uuid.UUID) ([]UserToken, error)
+	FindUserWithRoles(ctx context.Context, id uuid.UUID) (FindUserWithRolesRow, error)
 	// Get all fingerprints for multiple scenes with aggregated vote data
 	// When onlySubmitted is true, pass the actual user ID, when false pass NULL
 	GetAllFingerprints(ctx context.Context, arg GetAllFingerprintsParams) ([]GetAllFingerprintsRow, error)
+	// Image type vocabulary queries
+	//
+	// The vocabulary is seeded by migration and only sort_order is writable at
+	// runtime, so there is no create or delete here
+	GetAllImageTypeGroups(ctx context.Context) ([]ImageTypeGroup, error)
+	GetAllImageTypes(ctx context.Context) ([]ImageType, error)
 	GetAllSceneFingerprints(ctx context.Context, sceneID uuid.UUID) ([]GetAllSceneFingerprintsRow, error)
+	GetAllSiteCategories(ctx context.Context) ([]SiteCategory, error)
 	GetAllTagCategories(ctx context.Context) ([]TagCategory, error)
 	GetChildStudios(ctx context.Context, parentStudioID uuid.NullUUID) ([]Studio, error)
 	GetEditComments(ctx context.Context, editID uuid.UUID) ([]EditComment, error)
@@ -234,12 +271,17 @@ type Querier interface {
 	GetEditPerformerTattoos(ctx context.Context, id uuid.UUID) ([]GetEditPerformerTattoosRow, error)
 	GetEditTargetID(ctx context.Context, id uuid.UUID) (GetEditTargetIDRow, error)
 	GetEditVotes(ctx context.Context, editID uuid.UUID) ([]EditVote, error)
+	GetEditVotesByEditIDs(ctx context.Context, editIds []uuid.UUID) ([]EditVote, error)
 	GetEditsByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Edit, error)
 	GetEditsByPerformer(ctx context.Context, performerID uuid.UUID) ([]Edit, error)
-	GetEditsByScene(ctx context.Context, sceneID uuid.UUID) ([]Edit, error)
+	// Get edits for multiple scenes
+	GetEditsBySceneIds(ctx context.Context, sceneIds []uuid.UUID) ([]GetEditsBySceneIdsRow, error)
 	GetEditsByStudio(ctx context.Context, studioID uuid.UUID) ([]Edit, error)
 	GetEditsByTag(ctx context.Context, tagID uuid.UUID) ([]Edit, error)
 	GetFingerprint(ctx context.Context, arg GetFingerprintParams) (Fingerprint, error)
+	// One image's trail, newest first. The optional action narrowing is what
+	// the revert uses to find the categorization state to restore.
+	GetImageAudits(ctx context.Context, arg GetImageAuditsParams) ([]ImageAudit, error)
 	// Gets current images for target entity and merges with edit's added_images/removed_images
 	GetImagesForEdit(ctx context.Context, id uuid.UUID) ([]Image, error)
 	// Gets current performers for target entity and merges with edit's added_performers/removed_performers
@@ -261,11 +303,15 @@ type Querier interface {
 	GetPerformerPiercings(ctx context.Context, performerID uuid.UUID) ([]GetPerformerPiercingsRow, error)
 	GetPerformerTattoos(ctx context.Context, performerID uuid.UUID) ([]GetPerformerTattoosRow, error)
 	GetPerformerURLs(ctx context.Context, performerID uuid.UUID) ([]GetPerformerURLsRow, error)
+	GetPrimaryEditCommentID(ctx context.Context, editID uuid.UUID) (uuid.UUID, error)
+	GetSceneFingerprintScenes(ctx context.Context, fingerprintIds []int) ([]GetSceneFingerprintScenesRow, error)
 	GetScenePerformers(ctx context.Context, sceneID uuid.UUID) ([]GetScenePerformersRow, error)
+	GetScenePhashSeeds(ctx context.Context, sceneID uuid.UUID) ([]GetScenePhashSeedsRow, error)
 	GetSceneTags(ctx context.Context, sceneID uuid.UUID) ([]Tag, error)
 	GetSceneURLs(ctx context.Context, sceneID uuid.UUID) ([]GetSceneURLsRow, error)
 	GetScenes(ctx context.Context, dollar_1 []uuid.UUID) ([]Scene, error)
 	GetSite(ctx context.Context, id uuid.UUID) (Site, error)
+	GetSiteCategoriesByIds(ctx context.Context, dollar_1 []int) ([]SiteCategory, error)
 	GetStudioAliases(ctx context.Context, studioID uuid.UUID) ([]string, error)
 	GetStudioImages(ctx context.Context, studioID uuid.UUID) ([]uuid.UUID, error)
 	GetStudioURLs(ctx context.Context, studioID uuid.UUID) ([]StudioUrl, error)
@@ -275,24 +321,59 @@ type Querier interface {
 	GetStudiosByPerformerAndNetwork(ctx context.Context, arg GetStudiosByPerformerAndNetworkParams) ([]GetStudiosByPerformerAndNetworkRow, error)
 	GetTagAliases(ctx context.Context, tagID uuid.UUID) ([]string, error)
 	GetTagCategoriesByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]TagCategory, error)
+	GetUnorganizedImageCount(ctx context.Context, arg GetUnorganizedImageCountParams) (int64, error)
+	GetUserImageTypeGroupPreferences(ctx context.Context, userID uuid.UUID) ([]string, error)
+	// User preferences
+	GetUserImageTypePreferences(ctx context.Context, userID uuid.UUID) ([]string, error)
 	GetUserNotificationSubscriptions(ctx context.Context, userID uuid.UUID) ([]NotificationType, error)
 	GetUserRoles(ctx context.Context, userID uuid.UUID) ([]string, error)
+	GetUserRolesByUserIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]UserRole, error)
+	GetUsers(ctx context.Context, dollar_1 []uuid.UUID) ([]User, error)
+	InsertImageFile(ctx context.Context, arg InsertImageFileParams) (Image, error)
 	InviteKeyUsed(ctx context.Context, id uuid.UUID) (*int, error)
-	IsImageUnused(ctx context.Context, id uuid.UUID) (bool, error)
+	LoadClusterSubmissions(ctx context.Context, fingerprintIds []int) ([]LoadClusterSubmissionsRow, error)
+	LoadLinkedOshashSubmissions(ctx context.Context, phashFingerprintIds []int) ([]LoadLinkedOshashSubmissionsRow, error)
+	// Lock the parent rows before rechecking references in a fresh snapshot.
+	LockExpiredImages(ctx context.Context, arg LockExpiredImagesParams) ([]uuid.UUID, error)
+	// Synchronize ambiguous commit recovery only with the transaction staging this UUID.
+	LockImageWrite(ctx context.Context, imageID uuid.UUID) error
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
-	MoveSceneFingerprintSubmissions(ctx context.Context, arg MoveSceneFingerprintSubmissionsParams) (int64, error)
+	MoveSceneFingerprintSubmissions(ctx context.Context, arg MoveSceneFingerprintSubmissionsParams) ([]uuid.UUID, error)
+	PendingImageFileDeletions(ctx context.Context, imageID uuid.UUID) ([]uuid.UUID, error)
 	// Prepare a fingerprint move by dropping reports and dupe fingerprint submissions
-	PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSceneFingerprintsForMoveParams) (int64, error)
+	PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSceneFingerprintsForMoveParams) ([]PruneSceneFingerprintsForMoveRow, error)
 	QueryModAudits(ctx context.Context, arg QueryModAuditsParams) ([]ModAudit, error)
+	// Categorized performer images awaiting moderator sign-off, once per image.
+	QueryUnorganizedImages(ctx context.Context, arg QueryUnorganizedImagesParams) ([]Image, error)
 	ReassignPerformerAliases(ctx context.Context, arg ReassignPerformerAliasesParams) error
 	ReassignPerformerFavorites(ctx context.Context, arg ReassignPerformerFavoritesParams) error
 	ReassignStudioFavorites(ctx context.Context, arg ReassignStudioFavoritesParams) error
+	// Reassign to the sentinel user only the deleted user's scene fingerprints that are unique
+	ReassignUniqueSceneFingerprints(ctx context.Context, arg ReassignUniqueSceneFingerprintsParams) error
+	// Read applied edits once for the daily scan. DeleteExpiredImages rechecks
+	// only the locked IDs using the edit indexes.
+	RefreshImageOrphans(ctx context.Context, arg RefreshImageOrphansParams) (int64, error)
+	ResetImageRetention(ctx context.Context, dollar_1 []uuid.UUID) error
 	ResetVotes(ctx context.Context, editID uuid.UUID) error
-	SearchPerformersWithFacets(ctx context.Context, arg SearchPerformersWithFacetsParams) ([]SearchPerformersWithFacetsRow, error)
-	SearchScenes(ctx context.Context, arg SearchScenesParams) ([]SearchScenesRow, error)
-	SearchStudios(ctx context.Context, arg SearchStudiosParams) ([]SearchStudiosRow, error)
-	SearchTags(ctx context.Context, arg SearchTagsParams) ([]Tag, error)
+	// Resolves a set of UUIDs to the type of entity they belong to, used to turn
+	// bare UUIDs in comments into links.
+	ResolveEntityTypes(ctx context.Context, ids []uuid.UUID) ([]ResolveEntityTypesRow, error)
+	// Lock the match and its source while clearing their countdowns. If cleanup
+	// already deleted the match, the caller can store the upload as a new image.
+	ReuseImageByChecksum(ctx context.Context, checksum string) (ReuseImageByChecksumRow, error)
+	SetEditCommentHidden(ctx context.Context, arg SetEditCommentHiddenParams) (EditComment, error)
+	SetImageFileMetadata(ctx context.Context, arg SetImageFileMetadataParams) (Image, error)
+	SetImageOrganized(ctx context.Context, arg SetImageOrganizedParams) (Image, error)
+	// Enabling
+	// Takes the complete set of disabled keys, so a group absent from the list is
+	// enabled. A type added to the vocabulary later is therefore on by default,
+	// which an "enabled set" would have silently reversed
+	//
+	// COALESCE because an array arriving as SQL NULL would set enabled = NULL on
+	// every row rather than enabling them: NOT (key = ANY(NULL)) is NULL, not true
+	SetImageTypeGroupsEnabled(ctx context.Context, disabled []string) error
+	SetImageTypesEnabled(ctx context.Context, disabled []string) error
 	SetScenePerformerAlias(ctx context.Context, arg SetScenePerformerAliasParams) error
 	SoftDeletePerformer(ctx context.Context, id uuid.UUID) (Performer, error)
 	SoftDeleteScene(ctx context.Context, id uuid.UUID) (Scene, error)
@@ -302,13 +383,20 @@ type Querier interface {
 	TriggerDownvoteEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerEditCommentNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerFailedEditNotifications(ctx context.Context, id uuid.UUID) error
+	TriggerFingerprintMovedNotifications(ctx context.Context, arg TriggerFingerprintMovedNotificationsParams) error
 	TriggerPerformerEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerSceneCreationNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerSceneEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerStudioEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerUpdatedEditNotifications(ctx context.Context, id uuid.UUID) error
 	UpdateEdit(ctx context.Context, arg UpdateEditParams) (Edit, error)
+	UpdateEditCommentText(ctx context.Context, arg UpdateEditCommentTextParams) (EditComment, error)
 	UpdateEditData(ctx context.Context, arg UpdateEditDataParams) (Edit, error)
+	UpdateImage(ctx context.Context, arg UpdateImageParams) (Image, error)
+	// Both sort_order unique constraints are deferred, so a reorder can be one
+	// UPDATE per row without contriving a collision-free intermediate permutation.
+	UpdateImageTypeGroupSortOrder(ctx context.Context, arg UpdateImageTypeGroupSortOrderParams) error
+	UpdateImageTypeSortOrder(ctx context.Context, arg UpdateImageTypeSortOrderParams) error
 	UpdatePerformer(ctx context.Context, arg UpdatePerformerParams) (Performer, error)
 	UpdatePerformerRedirects(ctx context.Context, arg UpdatePerformerRedirectsParams) error
 	UpdateScene(ctx context.Context, arg UpdateSceneParams) (Scene, error)
@@ -316,6 +404,7 @@ type Querier interface {
 	UpdateSceneStudios(ctx context.Context, arg UpdateSceneStudiosParams) error
 	UpdateSceneTagsForMerge(ctx context.Context, arg UpdateSceneTagsForMergeParams) error
 	UpdateSite(ctx context.Context, arg UpdateSiteParams) (Site, error)
+	UpdateSiteCategory(ctx context.Context, arg UpdateSiteCategoryParams) (SiteCategory, error)
 	UpdateStudio(ctx context.Context, arg UpdateStudioParams) (Studio, error)
 	UpdateStudioRedirects(ctx context.Context, arg UpdateStudioRedirectsParams) error
 	UpdateTag(ctx context.Context, arg UpdateTagParams) (Tag, error)

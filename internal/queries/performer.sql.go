@@ -121,6 +121,7 @@ type CreatePerformerAliasesParams struct {
 
 const createPerformerFavorite = `-- name: CreatePerformerFavorite :exec
 INSERT INTO performer_favorites (performer_id, user_id, created_at) VALUES ($1, $2, now())
+ON CONFLICT (performer_id, user_id) DO NOTHING
 `
 
 type CreatePerformerFavoriteParams struct {
@@ -812,7 +813,7 @@ func (q *Queries) GetPerformerAliases(ctx context.Context, performerID uuid.UUID
 
 const getPerformerImages = `-- name: GetPerformerImages :many
 
-SELECT images.id, images.url, images.width, images.height, images.checksum FROM images
+SELECT images.id, images.url, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
 JOIN performer_images ON performer_images.image_id = images.id
 WHERE performer_images.performer_id = $1
 `
@@ -833,6 +834,11 @@ func (q *Queries) GetPerformerImages(ctx context.Context, performerID uuid.UUID)
 			&i.Width,
 			&i.Height,
 			&i.Checksum,
+			&i.Date,
+			&i.Organized,
+			&i.CategorizedAt,
+			&i.CategorizedBy,
+			&i.OriginalImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -967,64 +973,6 @@ type ReassignPerformerFavoritesParams struct {
 func (q *Queries) ReassignPerformerFavorites(ctx context.Context, arg ReassignPerformerFavoritesParams) error {
 	_, err := q.db.Exec(ctx, reassignPerformerFavorites, arg.NewPerformerID, arg.OldPerformerID)
 	return err
-}
-
-const searchPerformersWithFacets = `-- name: SearchPerformersWithFacets :many
-SELECT
-    performer_id,
-    pdb.agg('{"terms": {"field": "gender"}}') OVER () as gender_facets,
-    pdb.agg('{"value_count": {"field": "performer_id"}}') OVER () as total_count
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => $1::TEXT)),
-            paradedb.match(field => 'disambiguation', value => $1::TEXT)
-        ]
-    ),
-    paradedb.match(field => 'aliases', value => $1::TEXT)
-])
-AND ($2::TEXT IS NULL OR gender = $2::TEXT)
-ORDER BY pdb.score(performer_id) DESC
-LIMIT $4 OFFSET $3
-`
-
-type SearchPerformersWithFacetsParams struct {
-	Term         *string `db:"term" json:"term"`
-	FilterGender *string `db:"filter_gender" json:"filter_gender"`
-	Offset       int32   `db:"offset" json:"offset"`
-	Limit        int32   `db:"limit" json:"limit"`
-}
-
-type SearchPerformersWithFacetsRow struct {
-	PerformerID  uuid.UUID   `db:"performer_id" json:"performer_id"`
-	GenderFacets interface{} `db:"gender_facets" json:"gender_facets"`
-	TotalCount   interface{} `db:"total_count" json:"total_count"`
-}
-
-func (q *Queries) SearchPerformersWithFacets(ctx context.Context, arg SearchPerformersWithFacetsParams) ([]SearchPerformersWithFacetsRow, error) {
-	rows, err := q.db.Query(ctx, searchPerformersWithFacets,
-		arg.Term,
-		arg.FilterGender,
-		arg.Offset,
-		arg.Limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SearchPerformersWithFacetsRow{}
-	for rows.Next() {
-		var i SearchPerformersWithFacetsRow
-		if err := rows.Scan(&i.PerformerID, &i.GenderFacets, &i.TotalCount); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const setScenePerformerAlias = `-- name: SetScenePerformerAlias :exec

@@ -19,16 +19,18 @@ import {
   SubmitButtons,
 } from "src/components/form";
 import { Help, Icon } from "src/components/fragments";
+import MergeConflicts from "src/components/mergeConflicts";
 import MultiSelect from "src/components/multiSelect";
 import URLInput from "src/components/urlInput";
 import { GenderTypes } from "src/constants";
 import {
   BreastTypeEnum,
+  type CroppableImageFragment,
   EthnicityEnum,
   EyeColorEnum,
   GenderEnum,
   HairColorEnum,
-  type ImageFragment,
+  ImageTypeScopeEnum,
   type PerformerFragment as Performer,
   type PerformerEditDetailsInput,
   type PerformerEditOptionsInput,
@@ -37,6 +39,7 @@ import {
 import { useBeforeUnload, usePendingURLField } from "src/hooks";
 import DiffPerformer from "./diff";
 import ExistingPerformerAlert from "./ExistingPerformerAlert";
+import type { PerformerMergeConflict } from "./merge";
 import { type PerformerFormData, PerformerSchema } from "./schema";
 import type { InitialPerformer } from "./types";
 
@@ -122,6 +125,7 @@ interface PerformerProps {
     id?: string,
   ) => void;
   initial?: InitialPerformer;
+  conflicts?: PerformerMergeConflict[];
   options?: PerformerEditOptionsInput | null;
   saving: boolean;
   isCreate?: boolean;
@@ -131,6 +135,7 @@ const PerformerForm: FC<PerformerProps> = ({
   performer,
   callback,
   initial,
+  conflicts,
   saving,
   options,
   isCreate = false,
@@ -194,7 +199,6 @@ const PerformerForm: FC<PerformerProps> = ({
   const [updateAliases, setUpdateAliases] = useState<boolean>(
     options?.set_modify_aliases ?? true,
   );
-  const [file, setFile] = useState<File | undefined>();
 
   const fieldData = watch();
   const [oldChanges, newChanges] = useMemo(
@@ -308,6 +312,23 @@ const PerformerForm: FC<PerformerProps> = ({
   return (
     <Form className="PerformerForm" onSubmit={handleSubmit(onSubmit)}>
       <input type="hidden" value={performer?.id} {...register("id")} />
+      {conflicts && conflicts.length > 0 && (
+        <Row>
+          <Col xs={9}>
+            <MergeConflicts
+              conflicts={conflicts}
+              values={fieldData}
+              onSelect={(field, value) =>
+                // RHF cannot infer the value type from a dynamic field name.
+                setValue(field, value as never, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            />
+          </Col>
+        </Row>
+      )}
       {isCreate && (
         <Row>
           <Col xs={9}>
@@ -564,9 +585,10 @@ const PerformerForm: FC<PerformerProps> = ({
                     classNamePrefix="react-select"
                     onChange={(option) => onChange(option?.value)}
                     options={countryObj}
-                    defaultValue={countryObj.find(
-                      (country) => country.value === value,
-                    )}
+                    value={
+                      countryObj.find((country) => country.value === value) ??
+                      null
+                    }
                   />
                 )}
               />
@@ -680,26 +702,13 @@ const PerformerForm: FC<PerformerProps> = ({
 
         <Tab eventKey="images" title="Images">
           <EditImages
-            lens={lens.focus("images").cast<ImageFragment[]>()}
-            file={file}
-            setFile={(f) => setFile(f)}
+            lens={lens.focus("images").cast<CroppableImageFragment[]>()}
             original={performer?.images}
+            showCategorization
+            target={ImageTypeScopeEnum.PERFORMER}
           />
 
-          <NavButtons
-            onNext={() => setActiveTab("confirm")}
-            disabled={!!file}
-          />
-
-          <div className="d-flex">
-            {/* dummy element for feedback */}
-            <div className="ms-auto">
-              <span className={file ? "is-invalid" : ""} />
-              <Form.Control.Feedback type="invalid">
-                Upload or remove image to continue.
-              </Form.Control.Feedback>
-            </div>
-          </div>
+          <NavButtons onNext={() => setActiveTab("confirm")} />
         </Tab>
 
         <Tab eventKey="confirm" title="Confirm" className="mt-3 col-xl-9">
@@ -731,7 +740,7 @@ const PerformerForm: FC<PerformerProps> = ({
             </div>
           )}
 
-          <SubmitButtons disabled={!!file || saving} />
+          <SubmitButtons disabled={saving} />
         </Tab>
       </Tabs>
     </Form>

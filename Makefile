@@ -11,6 +11,7 @@ LDFLAGS := $(LDFLAGS)
 	test \
 	it \
 	fmt \
+	fix \
 	lint \
 	ui \
 	ui-start \
@@ -77,16 +78,22 @@ generate-dataloaders:
 		go run github.com/vektah/dataloaden SceneAppearancesLoader github.com/gofrs/uuid.UUID "[]github.com/stashapp/stash-box/internal/models.PerformerScene"; \
 		go run github.com/vektah/dataloaden PerformerLoader  github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.Performer"; \
 		go run github.com/vektah/dataloaden ImageLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.Image"; \
+		go run github.com/vektah/dataloaden ImageTypeAssignmentsLoader github.com/gofrs/uuid.UUID "[]github.com/stashapp/stash-box/internal/models.ImageTypeAssignment"; \
 		go run github.com/vektah/dataloaden FingerprintsLoader github.com/gofrs/uuid.UUID "[]github.com/stashapp/stash-box/internal/models.Fingerprint"; \
 		go run github.com/vektah/dataloaden SubmittedFingerprintsLoader github.com/gofrs/uuid.UUID "[]github.com/stashapp/stash-box/internal/models.Fingerprint"; \
 		go run github.com/vektah/dataloaden BodyModificationsLoader github.com/gofrs/uuid.UUID "[]github.com/stashapp/stash-box/internal/models.BodyModification"; \
 		go run github.com/vektah/dataloaden TagCategoryLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.TagCategory"; \
 		go run github.com/vektah/dataloaden SiteLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.Site"; \
+		go run github.com/vektah/dataloaden SiteCategoryLoader int "*github.com/stashapp/stash-box/internal/models.SiteCategory"; \
 		go run github.com/vektah/dataloaden StudioLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.Studio"; \
 		go run github.com/vektah/dataloaden EditLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.Edit"; \
 		go run github.com/vektah/dataloaden EditCommentLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.EditComment"; \
 		go run github.com/vektah/dataloaden SceneLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.Scene"; \
-		go run github.com/vektah/dataloaden BoolsLoader github.com/gofrs/uuid.UUID "bool";
+		go run github.com/vektah/dataloaden UserLoader github.com/gofrs/uuid.UUID "*github.com/stashapp/stash-box/internal/models.User"; \
+		go run github.com/vektah/dataloaden BoolsLoader github.com/gofrs/uuid.UUID "bool"; \
+		go run github.com/vektah/dataloaden EditsLoader github.com/gofrs/uuid.UUID "[]github.com/stashapp/stash-box/internal/models.Edit"; \
+		go run github.com/vektah/dataloaden EditVotesLoader github.com/gofrs/uuid.UUID "[]github.com/stashapp/stash-box/internal/models.EditVote"; \
+		go run github.com/vektah/dataloaden IntsLoader github.com/gofrs/uuid.UUID "int";
 
 test:
 	go test ./...
@@ -100,9 +107,14 @@ it:
 fmt:
 	go fmt ./...
 
-# Runs all configured linuters. golangci-lint needs to be installed locally first.
+# Applies the modernizations suggested by the toolchain's fixers. Checked in CI.
+fix:
+	go fix -tags=integration ./...
+
+# Runs golangci-lint and checks for Go modernizations without changing files.
 lint:
 	golangci-lint run
+	go fix -diff -tags=integration ./...
 
 pre-ui:
 	cd frontend && pnpm install

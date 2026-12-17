@@ -112,10 +112,13 @@ type Performer {
   tattoos: [BodyModification!]
   piercings: [BodyModification!]
   images: [Image!]!
+  thumbnail: Image
   deleted: Boolean!
   edits: [Edit!]!
   scene_count: Int!
   scenes(input: PerformerScenesInput): [Scene!]!
+  """Paginated scenes, filtered on top of the ones this performer appears in"""
+  queryScenes(input: SceneQueryInput!): QueryScenesResultType!
   """IDs of performers that were merged into this one"""
   merged_ids: [ID!]!
   """ID of performer that replaces this one"""
@@ -266,8 +269,8 @@ type PerformerEdit {
   removed_tattoos: [BodyModification!]
   added_piercings: [BodyModification!]
   removed_piercings: [BodyModification!]
-  added_images: [Image!]
-  removed_images: [Image!]
+  added_images: [Image]
+  removed_images: [Image]
   draft_id: ID
 
   aliases: [String!]!
@@ -326,6 +329,7 @@ enum PerformerSortEnum {
   BIRTHDATE
   DEATHDATE
   SCENE_COUNT
+  SHARED_SCENE_COUNT
   CAREER_START_YEAR
   DEBUT
   LAST_SCENE
