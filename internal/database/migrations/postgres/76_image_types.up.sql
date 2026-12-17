@@ -73,15 +73,26 @@ INSERT INTO image_types ("key", "name", "description", "group_key", "sort_order"
   ('DRESS_NUDE',              'Nude',                 'Uncovered chest and genitals',                                          'DRESS', 4, 'PERFORMER'),
   ('DRESS_EXPLICIT',          'Explicit',             'Nude, with significant focus on genitals',                              'DRESS', 5, 'PERFORMER');
 
--- Face and headshot crops cannot show these clothing states or rear views.
-UPDATE image_types SET conflicts =
-  ARRAY['DRESS_TOPLESS', 'DRESS_BOTTOMLESS', 'DRESS_NUDE', 'DRESS_EXPLICIT', 'VIEW_BACK']
+-- Waist-up and tighter crops hide the differences between upright poses.
+-- Other orientations can still be visible even in a close-up.
+
+-- Bare shoulders alone cannot distinguish underwear from other clothing.
+UPDATE image_types SET conflicts = ARRAY[
+  'DRESS_UNDERWEAR', 'DRESS_TOPLESS', 'DRESS_BOTTOMLESS', 'DRESS_NUDE', 'DRESS_EXPLICIT',
+  'VIEW_BACK', 'POSTURE_SITTING', 'POSTURE_KNEELING', 'POSTURE_SQUATTING'
+]
 WHERE key IN ('CROP_FACE', 'CROP_HEADSHOT');
 
--- Bust and torso crops cannot show these lower-body clothing states.
-UPDATE image_types SET conflicts =
-  ARRAY['DRESS_BOTTOMLESS', 'DRESS_NUDE', 'DRESS_EXPLICIT']
-WHERE key IN ('CROP_BUST', 'CROP_TORSO');
+-- Bust crops show the chest but stop at the waist.
+UPDATE image_types SET conflicts = ARRAY[
+  'DRESS_BOTTOMLESS', 'DRESS_NUDE', 'DRESS_EXPLICIT',
+  'POSTURE_SITTING', 'POSTURE_KNEELING', 'POSTURE_SQUATTING'
+]
+WHERE key = 'CROP_BUST';
+
+-- Torso crops can show genitals at the lower edge without focusing on them.
+UPDATE image_types SET conflicts = ARRAY['DRESS_EXPLICIT']
+WHERE key = 'CROP_TORSO';
 
 CREATE TABLE image_type_assignments (
   "image_id" uuid NOT NULL REFERENCES images("id") ON DELETE CASCADE,
