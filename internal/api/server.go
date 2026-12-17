@@ -159,7 +159,7 @@ func Start(fac service.Factory, ui embed.FS) {
 	r.Use(middleware.StripSlashes)
 	r.Use(BaseURLMiddleware)
 
-	recoverFunc := func(ctx context.Context, err interface{}) error {
+	recoverFunc := func(ctx context.Context, err any) error {
 		logger.Error(err)
 		debug.PrintStack()
 
@@ -201,6 +201,21 @@ func Start(fac service.Factory, ui embed.FS) {
 
 	if !config.GetIsProduction() {
 		r.Handle("/playground", gqlPlayground.Handler("GraphQL playground", "/graphql"))
+	}
+
+	mountedPrefixes := make(map[string]bool)
+	for _, fe := range config.GetFrontends() {
+		if fe.Path == "" || fe.Prefix == "" || fe.Prefix == "/" {
+			logger.Warnf("skipping frontend with missing path/prefix or reserved prefix: %+v", fe)
+			continue
+		}
+		if mountedPrefixes[fe.Prefix] {
+			logger.Warnf("skipping frontend with duplicate prefix %s", fe.Prefix)
+			continue
+		}
+		mountedPrefixes[fe.Prefix] = true
+		r.Mount(fe.Prefix, frontendRoutes{dir: fe.Path, prefix: fe.Prefix}.Routes())
+		logger.Infof("serving frontend from %s at %s", fe.Path, fe.Prefix)
 	}
 
 	r.Mount("/", rootRoutes{ui: ui}.Routes(fac))

@@ -9,12 +9,14 @@ import {
   Thumbnail,
 } from "src/components/fragments";
 import type { Performer } from "src/graphql";
-import { getImage, performerHref } from "src/utils";
+import { performerHref } from "src/utils";
 
 type PerformerType = Pick<
   Performer,
-  "id" | "name" | "images" | "gender" | "is_favorite" | "deleted"
->;
+  "id" | "name" | "gender" | "is_favorite" | "deleted"
+> & {
+  images: { url: string }[];
+};
 
 interface PerformerCardProps {
   performer: PerformerType;
@@ -30,7 +32,7 @@ const PerformerCard: FC<PerformerCardProps> = ({ className, performer }) => (
     <Link to={performerHref(performer)}>
       <div className={CLASSNAME_IMAGE}>
         <Thumbnail
-          image={getImage(performer.images, "portrait")}
+          image={performer.images[0]?.url}
           alt={performer.name}
           size={300}
           orientation="portrait"

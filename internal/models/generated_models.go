@@ -123,6 +123,24 @@ type CommentVotedEdit struct {
 
 func (CommentVotedEdit) IsNotificationData() {}
 
+// One guide line of a crop template
+type CropGuide struct {
+	Axis CropGuideAxisEnum `json:"axis"`
+	// Where the line sits, as a fraction of the canvas along its axis
+	Position float64 `json:"position"`
+	// How closely the line is meant to be followed: an anchor is meant to be hit, a reference is for judgement
+	Role CropGuideRoleEnum `json:"role"`
+	// What the line is for, such as the eye line or the bottom of the chin
+	Label string `json:"label"`
+}
+
+// A crop frame read from a Photoshop template, the same file offered for download
+type CropTemplate struct {
+	// Width over height of the template's canvas
+	AspectRatio float64     `json:"aspect_ratio"`
+	Guides      []CropGuide `json:"guides"`
+}
+
 type DateCriterionInput struct {
 	Value    string            `json:"value"`
 	Modifier CriterionModifier `json:"modifier"`
@@ -384,17 +402,124 @@ type IDCriterionInput struct {
 }
 
 type ImageCreateInput struct {
-	URL  *string         `json:"url,omitempty"`
-	File *graphql.Upload `json:"file,omitempty"`
+	URL   *string         `json:"url,omitempty"`
+	File  *graphql.Upload `json:"file,omitempty"`
+	Crop  *ImageCropInput `json:"crop,omitempty"`
+	Types []ImageTypeEnum `json:"types,omitempty"`
+	Date  *string         `json:"date,omitempty"`
+}
+
+// A frame to cut an upload down to, in the coordinates the client is looking at
+type ImageCropInput struct {
+	// Distance from the left edge, as a fraction of the width
+	X float64 `json:"x"`
+	// Distance from the top edge, as a fraction of the height
+	Y float64 `json:"y"`
+	// Fraction of the width to keep
+	Width float64 `json:"width"`
+	// Fraction of the height to keep
+	Height float64 `json:"height"`
+	// Degrees to rotate clockwise before cutting; the frame is measured against the rotated, EXIF-oriented image
+	Angle float64 `json:"angle"`
 }
 
 type ImageDestroyInput struct {
 	ID uuid.UUID `json:"id"`
 }
 
+// Crops from the retained original and returns the stored image. Identical output reuses the existing image.
+type ImageRecropInput struct {
+	ImageID uuid.UUID       `json:"image_id"`
+	Crop    *ImageCropInput `json:"crop"`
+	// Replaces the source's labels on the new row; omit to carry them across unchanged
+	Types []ImageTypeEnum `json:"types,omitempty"`
+	// Omit to inherit the source date, or send null to clear it on the new image.
+	Date graphql.Omittable[*string] `json:"date,omitempty"`
+}
+
+type ImageRevertCategorizationInput struct {
+	ID uuid.UUID `json:"id"`
+}
+
+type ImageSetOrganizedInput struct {
+	ID        uuid.UUID `json:"id"`
+	Organized bool      `json:"organized"`
+}
+
+type ImageType struct {
+	Key         ImageTypeEnum `json:"key"`
+	Name        string        `json:"name"`
+	Description *string       `json:"description,omitempty"`
+	// Value priority within the group; lower wins
+	SortOrder  int                `json:"sort_order"`
+	EntityType ImageTypeScopeEnum `json:"entity_type"`
+	// Whether this instance uses this type. Disabled types cannot be assigned.
+	Enabled bool `json:"enabled"`
+	// Types this one cannot share an image with, across groups: a face crop cannot
+	// be topless, because the chest is not in frame. Symmetric: each side
+	// of a pair lists the other. Assigning both is rejected; a client should stop
+	// offering the second once the first is chosen.
+	ConflictsWith []ImageTypeEnum `json:"conflicts_with"`
+	// The frame to crop to, which only crop types have
+	CropTemplate *CropTemplate `json:"crop_template,omitempty"`
+}
+
+// Which parts of the vocabulary an instance switches off.
+//
+// Expressed as what is disabled rather than what is enabled, so a type added to
+// the taxonomy later arrives switched on.
+type ImageTypeEnabledInput struct {
+	// Groups to switch off. A group being off implies its types are too.
+	DisabledGroups []ImageTypeGroupEnum `json:"disabled_groups"`
+	// Types to switch off individually, whatever their group's state.
+	DisabledTypes []ImageTypeEnum `json:"disabled_types"`
+}
+
+type ImageTypeGroup struct {
+	Key         ImageTypeGroupEnum `json:"key"`
+	Name        string             `json:"name"`
+	Description *string            `json:"description,omitempty"`
+	// Dimension priority when ranking images; lower wins
+	SortOrder int `json:"sort_order"`
+	// At most one type from this group may be assigned to an image
+	Exclusive bool `json:"exclusive"`
+	// Whether this instance uses this dimension. A disabled group is not offered
+	// when labelling and takes no part in ranking; existing assignments are kept,
+	// so re-enabling restores them.
+	Enabled bool        `json:"enabled"`
+	Types   []ImageType `json:"types"`
+}
+
+// A complete reordering of the vocabulary. Partial lists are rejected rather than merged.
+type ImageTypeOrderInput struct {
+	// Groups in priority order. Must list every group exactly once.
+	Groups []ImageTypeGroupEnum `json:"groups"`
+	// Types in priority order. Must list every type exactly once. Only position
+	// within each group counts, so types of different groups may interleave freely.
+	Types []ImageTypeEnum `json:"types"`
+}
+
+// One user's ranking. Unlike the admin ordering both lists may be partial: a user
+// says what they care about and everything else keeps the instance order behind
+// it, which is what lets someone express "nudes first" without having to rank every single type
+type ImageTypePreferencesInput struct {
+	// Types in preferred order, position within each group being what counts.
+	Types []ImageTypeEnum `json:"types"`
+	// Groups in preferred order, deciding which dimension is compared first.
+	//
+	// Absent leaves the group preference as it is; an empty list clears it. Not
+	// defaulted, so a client sending only `types` keeps the group ordering it did
+	// not mention.
+	Groups []ImageTypeGroupEnum `json:"groups,omitempty"`
+}
+
 type ImageUpdateInput struct {
 	ID  uuid.UUID `json:"id"`
 	URL *string   `json:"url,omitempty"`
+	// Replaces the image's current labels entirely; send back the current value to
+	// leave labels untouched while only changing `date`.
+	Types []ImageTypeEnum `json:"types,omitempty"`
+	Date  *string         `json:"date,omitempty"`
 }
 
 type IntCriterionInput struct {
@@ -777,6 +902,8 @@ type SceneQueryInput struct {
 	Title *string `json:"title,omitempty"`
 	// Filter to search urls - assumes like query unless quoted
 	URL *string `json:"url,omitempty"`
+	// Filter by scene code
+	Code *StringCriterionInput `json:"code,omitempty"`
 	// Filter by date
 	Date *DateCriterionInput `json:"date,omitempty"`
 	// Filter by production date
@@ -845,10 +972,20 @@ type SiteCreateInput struct {
 	ValidTypes  []ValidSiteTypeEnum `json:"valid_types"`
 	CategoryID  *int                `json:"category_id,omitempty"`
 	Highlighted bool                `json:"highlighted"`
+	// Base64 data URL of the favicon to store. Empty string clears it, null leaves it unchanged.
+	Favicon *string `json:"favicon,omitempty"`
 }
 
 type SiteDestroyInput struct {
 	ID uuid.UUID `json:"id"`
+}
+
+// A favicon candidate discovered for a site URL.
+type SiteFavicon struct {
+	// Source URL the icon was found at.
+	URL string `json:"url"`
+	// Base64 data URL of the downloaded icon.
+	Image string `json:"image"`
 }
 
 type SiteUpdateInput struct {
@@ -860,6 +997,8 @@ type SiteUpdateInput struct {
 	ValidTypes  []ValidSiteTypeEnum `json:"valid_types"`
 	CategoryID  *int                `json:"category_id,omitempty"`
 	Highlighted bool                `json:"highlighted"`
+	// Base64 data URL of the favicon to store. Empty string clears it, null leaves it unchanged.
+	Favicon *string `json:"favicon,omitempty"`
 }
 
 type StashBoxConfig struct {
@@ -996,6 +1135,13 @@ type TagUpdateInput struct {
 	Description *string    `json:"description,omitempty"`
 	Aliases     []string   `json:"aliases,omitempty"`
 	CategoryID  *uuid.UUID `json:"category_id,omitempty"`
+}
+
+type UnorganizedImagesQueryInput struct {
+	Page        int        `json:"page"`
+	PerPage     int        `json:"per_page"`
+	PerformerID *uuid.UUID `json:"performer_id,omitempty"`
+	UserID      *uuid.UUID `json:"user_id,omitempty"`
 }
 
 type UnreadNotificationCount struct {
@@ -1149,7 +1295,7 @@ func (e *BreastTypeEnum) UnmarshalGQL(v any) error {
 }
 
 func (e BreastTypeEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *BreastTypeEnum) UnmarshalJSON(b []byte) error {
@@ -1225,7 +1371,7 @@ func (e *CriterionModifier) UnmarshalGQL(v any) error {
 }
 
 func (e CriterionModifier) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *CriterionModifier) UnmarshalJSON(b []byte) error {
@@ -1237,6 +1383,120 @@ func (e *CriterionModifier) UnmarshalJSON(b []byte) error {
 }
 
 func (e CriterionModifier) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type CropGuideAxisEnum string
+
+const (
+	// A vertical line, positioned across the width
+	CropGuideAxisEnumX CropGuideAxisEnum = "X"
+	// A horizontal line, positioned down the height
+	CropGuideAxisEnumY CropGuideAxisEnum = "Y"
+)
+
+var AllCropGuideAxisEnum = []CropGuideAxisEnum{
+	CropGuideAxisEnumX,
+	CropGuideAxisEnumY,
+}
+
+func (e CropGuideAxisEnum) IsValid() bool {
+	switch e {
+	case CropGuideAxisEnumX, CropGuideAxisEnumY:
+		return true
+	}
+	return false
+}
+
+func (e CropGuideAxisEnum) String() string {
+	return string(e)
+}
+
+func (e *CropGuideAxisEnum) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = CropGuideAxisEnum(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid CropGuideAxisEnum", str)
+	}
+	return nil
+}
+
+func (e CropGuideAxisEnum) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *CropGuideAxisEnum) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e CropGuideAxisEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type CropGuideRoleEnum string
+
+const (
+	CropGuideRoleEnumAnchor    CropGuideRoleEnum = "ANCHOR"
+	CropGuideRoleEnumReference CropGuideRoleEnum = "REFERENCE"
+	CropGuideRoleEnumMargin    CropGuideRoleEnum = "MARGIN"
+)
+
+var AllCropGuideRoleEnum = []CropGuideRoleEnum{
+	CropGuideRoleEnumAnchor,
+	CropGuideRoleEnumReference,
+	CropGuideRoleEnumMargin,
+}
+
+func (e CropGuideRoleEnum) IsValid() bool {
+	switch e {
+	case CropGuideRoleEnumAnchor, CropGuideRoleEnumReference, CropGuideRoleEnumMargin:
+		return true
+	}
+	return false
+}
+
+func (e CropGuideRoleEnum) String() string {
+	return string(e)
+}
+
+func (e *CropGuideRoleEnum) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = CropGuideRoleEnum(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid CropGuideRoleEnum", str)
+	}
+	return nil
+}
+
+func (e CropGuideRoleEnum) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *CropGuideRoleEnum) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e CropGuideRoleEnum) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -1282,7 +1542,7 @@ func (e *DateAccuracyEnum) UnmarshalGQL(v any) error {
 }
 
 func (e DateAccuracyEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *DateAccuracyEnum) UnmarshalJSON(b []byte) error {
@@ -1339,7 +1599,7 @@ func (e *EditSortEnum) UnmarshalGQL(v any) error {
 }
 
 func (e EditSortEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *EditSortEnum) UnmarshalJSON(b []byte) error {
@@ -1406,7 +1666,7 @@ func (e *EthnicityEnum) UnmarshalGQL(v any) error {
 }
 
 func (e EthnicityEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *EthnicityEnum) UnmarshalJSON(b []byte) error {
@@ -1475,7 +1735,7 @@ func (e *EthnicityFilterEnum) UnmarshalGQL(v any) error {
 }
 
 func (e EthnicityFilterEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *EthnicityFilterEnum) UnmarshalJSON(b []byte) error {
@@ -1538,7 +1798,7 @@ func (e *EyeColorEnum) UnmarshalGQL(v any) error {
 }
 
 func (e EyeColorEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *EyeColorEnum) UnmarshalJSON(b []byte) error {
@@ -1595,7 +1855,7 @@ func (e *FavoriteFilter) UnmarshalGQL(v any) error {
 }
 
 func (e FavoriteFilter) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *FavoriteFilter) UnmarshalJSON(b []byte) error {
@@ -1652,7 +1912,7 @@ func (e *FingerprintAlgorithm) UnmarshalGQL(v any) error {
 }
 
 func (e FingerprintAlgorithm) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *FingerprintAlgorithm) UnmarshalJSON(b []byte) error {
@@ -1712,7 +1972,7 @@ func (e *FingerprintSubmissionType) UnmarshalGQL(v any) error {
 }
 
 func (e FingerprintSubmissionType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *FingerprintSubmissionType) UnmarshalJSON(b []byte) error {
@@ -1775,7 +2035,7 @@ func (e *GenderEnum) UnmarshalGQL(v any) error {
 }
 
 func (e GenderEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *GenderEnum) UnmarshalJSON(b []byte) error {
@@ -1840,7 +2100,7 @@ func (e *GenderFilterEnum) UnmarshalGQL(v any) error {
 }
 
 func (e GenderFilterEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *GenderFilterEnum) UnmarshalJSON(b []byte) error {
@@ -1911,7 +2171,7 @@ func (e *HairColorEnum) UnmarshalGQL(v any) error {
 }
 
 func (e HairColorEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *HairColorEnum) UnmarshalJSON(b []byte) error {
@@ -1923,6 +2183,237 @@ func (e *HairColorEnum) UnmarshalJSON(b []byte) error {
 }
 
 func (e HairColorEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// A label that may be applied to an image's presence on an entity.
+//
+// Every key is its group key followed by an underscore, so SHOT_PORTRAIT belongs
+// to the SHOT group. The vocabulary is fixed and identical on every instance,
+// which is what lets a client code against these values directly.
+type ImageTypeEnum string
+
+const (
+	ImageTypeEnumShotPortrait         ImageTypeEnum = "SHOT_PORTRAIT"
+	ImageTypeEnumShotCandid           ImageTypeEnum = "SHOT_CANDID"
+	ImageTypeEnumShotDetail           ImageTypeEnum = "SHOT_DETAIL"
+	ImageTypeEnumCropFace             ImageTypeEnum = "CROP_FACE"
+	ImageTypeEnumCropHeadshot         ImageTypeEnum = "CROP_HEADSHOT"
+	ImageTypeEnumCropBust             ImageTypeEnum = "CROP_BUST"
+	ImageTypeEnumCropThreeQuarter     ImageTypeEnum = "CROP_THREE_QUARTER"
+	ImageTypeEnumCropThreeQuarterPlus ImageTypeEnum = "CROP_THREE_QUARTER_PLUS"
+	ImageTypeEnumCropFullBody         ImageTypeEnum = "CROP_FULL_BODY"
+	ImageTypeEnumCropTorso            ImageTypeEnum = "CROP_TORSO"
+	ImageTypeEnumCropWide             ImageTypeEnum = "CROP_WIDE"
+	ImageTypeEnumViewFront            ImageTypeEnum = "VIEW_FRONT"
+	ImageTypeEnumViewSide             ImageTypeEnum = "VIEW_SIDE"
+	ImageTypeEnumViewBack             ImageTypeEnum = "VIEW_BACK"
+	ImageTypeEnumPostureStanding      ImageTypeEnum = "POSTURE_STANDING"
+	ImageTypeEnumPostureSitting       ImageTypeEnum = "POSTURE_SITTING"
+	ImageTypeEnumPostureKneeling      ImageTypeEnum = "POSTURE_KNEELING"
+	ImageTypeEnumPostureSquatting     ImageTypeEnum = "POSTURE_SQUATTING"
+	ImageTypeEnumPostureOnAllFours    ImageTypeEnum = "POSTURE_ON_ALL_FOURS"
+	ImageTypeEnumPostureLying         ImageTypeEnum = "POSTURE_LYING"
+	ImageTypeEnumPostureSuspended     ImageTypeEnum = "POSTURE_SUSPENDED"
+	ImageTypeEnumDressNonNude         ImageTypeEnum = "DRESS_NON_NUDE"
+	ImageTypeEnumDressUnderwear       ImageTypeEnum = "DRESS_UNDERWEAR"
+	ImageTypeEnumDressTopless         ImageTypeEnum = "DRESS_TOPLESS"
+	ImageTypeEnumDressBottomless      ImageTypeEnum = "DRESS_BOTTOMLESS"
+	ImageTypeEnumDressNude            ImageTypeEnum = "DRESS_NUDE"
+	ImageTypeEnumDressExplicit        ImageTypeEnum = "DRESS_EXPLICIT"
+)
+
+var AllImageTypeEnum = []ImageTypeEnum{
+	ImageTypeEnumShotPortrait,
+	ImageTypeEnumShotCandid,
+	ImageTypeEnumShotDetail,
+	ImageTypeEnumCropFace,
+	ImageTypeEnumCropHeadshot,
+	ImageTypeEnumCropBust,
+	ImageTypeEnumCropThreeQuarter,
+	ImageTypeEnumCropThreeQuarterPlus,
+	ImageTypeEnumCropFullBody,
+	ImageTypeEnumCropTorso,
+	ImageTypeEnumCropWide,
+	ImageTypeEnumViewFront,
+	ImageTypeEnumViewSide,
+	ImageTypeEnumViewBack,
+	ImageTypeEnumPostureStanding,
+	ImageTypeEnumPostureSitting,
+	ImageTypeEnumPostureKneeling,
+	ImageTypeEnumPostureSquatting,
+	ImageTypeEnumPostureOnAllFours,
+	ImageTypeEnumPostureLying,
+	ImageTypeEnumPostureSuspended,
+	ImageTypeEnumDressNonNude,
+	ImageTypeEnumDressUnderwear,
+	ImageTypeEnumDressTopless,
+	ImageTypeEnumDressBottomless,
+	ImageTypeEnumDressNude,
+	ImageTypeEnumDressExplicit,
+}
+
+func (e ImageTypeEnum) IsValid() bool {
+	switch e {
+	case ImageTypeEnumShotPortrait, ImageTypeEnumShotCandid, ImageTypeEnumShotDetail, ImageTypeEnumCropFace, ImageTypeEnumCropHeadshot, ImageTypeEnumCropBust, ImageTypeEnumCropThreeQuarter, ImageTypeEnumCropThreeQuarterPlus, ImageTypeEnumCropFullBody, ImageTypeEnumCropTorso, ImageTypeEnumCropWide, ImageTypeEnumViewFront, ImageTypeEnumViewSide, ImageTypeEnumViewBack, ImageTypeEnumPostureStanding, ImageTypeEnumPostureSitting, ImageTypeEnumPostureKneeling, ImageTypeEnumPostureSquatting, ImageTypeEnumPostureOnAllFours, ImageTypeEnumPostureLying, ImageTypeEnumPostureSuspended, ImageTypeEnumDressNonNude, ImageTypeEnumDressUnderwear, ImageTypeEnumDressTopless, ImageTypeEnumDressBottomless, ImageTypeEnumDressNude, ImageTypeEnumDressExplicit:
+		return true
+	}
+	return false
+}
+
+func (e ImageTypeEnum) String() string {
+	return string(e)
+}
+
+func (e *ImageTypeEnum) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ImageTypeEnum(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ImageTypeEnum", str)
+	}
+	return nil
+}
+
+func (e ImageTypeEnum) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ImageTypeEnum) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ImageTypeEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// A dimension of the image type vocabulary. Types within one group are ranked against each other.
+type ImageTypeGroupEnum string
+
+const (
+	ImageTypeGroupEnumShot    ImageTypeGroupEnum = "SHOT"
+	ImageTypeGroupEnumCrop    ImageTypeGroupEnum = "CROP"
+	ImageTypeGroupEnumView    ImageTypeGroupEnum = "VIEW"
+	ImageTypeGroupEnumPosture ImageTypeGroupEnum = "POSTURE"
+	ImageTypeGroupEnumDress   ImageTypeGroupEnum = "DRESS"
+)
+
+var AllImageTypeGroupEnum = []ImageTypeGroupEnum{
+	ImageTypeGroupEnumShot,
+	ImageTypeGroupEnumCrop,
+	ImageTypeGroupEnumView,
+	ImageTypeGroupEnumPosture,
+	ImageTypeGroupEnumDress,
+}
+
+func (e ImageTypeGroupEnum) IsValid() bool {
+	switch e {
+	case ImageTypeGroupEnumShot, ImageTypeGroupEnumCrop, ImageTypeGroupEnumView, ImageTypeGroupEnumPosture, ImageTypeGroupEnumDress:
+		return true
+	}
+	return false
+}
+
+func (e ImageTypeGroupEnum) String() string {
+	return string(e)
+}
+
+func (e *ImageTypeGroupEnum) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ImageTypeGroupEnum(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ImageTypeGroupEnum", str)
+	}
+	return nil
+}
+
+func (e ImageTypeGroupEnum) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ImageTypeGroupEnum) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ImageTypeGroupEnum) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// The entity kind an image type applies to. Each type has exactly one entity kind.
+// All types seeded today belong to PERFORMER.
+type ImageTypeScopeEnum string
+
+const (
+	ImageTypeScopeEnumPerformer ImageTypeScopeEnum = "PERFORMER"
+	ImageTypeScopeEnumScene     ImageTypeScopeEnum = "SCENE"
+	ImageTypeScopeEnumStudio    ImageTypeScopeEnum = "STUDIO"
+)
+
+var AllImageTypeScopeEnum = []ImageTypeScopeEnum{
+	ImageTypeScopeEnumPerformer,
+	ImageTypeScopeEnumScene,
+	ImageTypeScopeEnumStudio,
+}
+
+func (e ImageTypeScopeEnum) IsValid() bool {
+	switch e {
+	case ImageTypeScopeEnumPerformer, ImageTypeScopeEnumScene, ImageTypeScopeEnumStudio:
+		return true
+	}
+	return false
+}
+
+func (e ImageTypeScopeEnum) String() string {
+	return string(e)
+}
+
+func (e *ImageTypeScopeEnum) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ImageTypeScopeEnum(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ImageTypeScopeEnum", str)
+	}
+	return nil
+}
+
+func (e ImageTypeScopeEnum) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ImageTypeScopeEnum) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ImageTypeScopeEnum) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -1970,7 +2461,7 @@ func (e *ModAuditActionEnum) UnmarshalGQL(v any) error {
 }
 
 func (e ModAuditActionEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *ModAuditActionEnum) UnmarshalJSON(b []byte) error {
@@ -2045,7 +2536,7 @@ func (e *NotificationEnum) UnmarshalGQL(v any) error {
 }
 
 func (e NotificationEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *NotificationEnum) UnmarshalJSON(b []byte) error {
@@ -2100,7 +2591,7 @@ func (e *NotificationLevel) UnmarshalGQL(v any) error {
 }
 
 func (e NotificationLevel) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *NotificationLevel) UnmarshalJSON(b []byte) error {
@@ -2159,7 +2650,7 @@ func (e *OperationEnum) UnmarshalGQL(v any) error {
 }
 
 func (e OperationEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *OperationEnum) UnmarshalJSON(b []byte) error {
@@ -2179,16 +2670,17 @@ func (e OperationEnum) MarshalJSON() ([]byte, error) {
 type PerformerSortEnum string
 
 const (
-	PerformerSortEnumName            PerformerSortEnum = "NAME"
-	PerformerSortEnumBirthdate       PerformerSortEnum = "BIRTHDATE"
-	PerformerSortEnumDeathdate       PerformerSortEnum = "DEATHDATE"
-	PerformerSortEnumSceneCount      PerformerSortEnum = "SCENE_COUNT"
-	PerformerSortEnumCareerStartYear PerformerSortEnum = "CAREER_START_YEAR"
-	PerformerSortEnumDebut           PerformerSortEnum = "DEBUT"
-	PerformerSortEnumLastScene       PerformerSortEnum = "LAST_SCENE"
-	PerformerSortEnumPopularity      PerformerSortEnum = "POPULARITY"
-	PerformerSortEnumCreatedAt       PerformerSortEnum = "CREATED_AT"
-	PerformerSortEnumUpdatedAt       PerformerSortEnum = "UPDATED_AT"
+	PerformerSortEnumName             PerformerSortEnum = "NAME"
+	PerformerSortEnumBirthdate        PerformerSortEnum = "BIRTHDATE"
+	PerformerSortEnumDeathdate        PerformerSortEnum = "DEATHDATE"
+	PerformerSortEnumSceneCount       PerformerSortEnum = "SCENE_COUNT"
+	PerformerSortEnumSharedSceneCount PerformerSortEnum = "SHARED_SCENE_COUNT"
+	PerformerSortEnumCareerStartYear  PerformerSortEnum = "CAREER_START_YEAR"
+	PerformerSortEnumDebut            PerformerSortEnum = "DEBUT"
+	PerformerSortEnumLastScene        PerformerSortEnum = "LAST_SCENE"
+	PerformerSortEnumPopularity       PerformerSortEnum = "POPULARITY"
+	PerformerSortEnumCreatedAt        PerformerSortEnum = "CREATED_AT"
+	PerformerSortEnumUpdatedAt        PerformerSortEnum = "UPDATED_AT"
 )
 
 var AllPerformerSortEnum = []PerformerSortEnum{
@@ -2196,6 +2688,7 @@ var AllPerformerSortEnum = []PerformerSortEnum{
 	PerformerSortEnumBirthdate,
 	PerformerSortEnumDeathdate,
 	PerformerSortEnumSceneCount,
+	PerformerSortEnumSharedSceneCount,
 	PerformerSortEnumCareerStartYear,
 	PerformerSortEnumDebut,
 	PerformerSortEnumLastScene,
@@ -2206,7 +2699,7 @@ var AllPerformerSortEnum = []PerformerSortEnum{
 
 func (e PerformerSortEnum) IsValid() bool {
 	switch e {
-	case PerformerSortEnumName, PerformerSortEnumBirthdate, PerformerSortEnumDeathdate, PerformerSortEnumSceneCount, PerformerSortEnumCareerStartYear, PerformerSortEnumDebut, PerformerSortEnumLastScene, PerformerSortEnumPopularity, PerformerSortEnumCreatedAt, PerformerSortEnumUpdatedAt:
+	case PerformerSortEnumName, PerformerSortEnumBirthdate, PerformerSortEnumDeathdate, PerformerSortEnumSceneCount, PerformerSortEnumSharedSceneCount, PerformerSortEnumCareerStartYear, PerformerSortEnumDebut, PerformerSortEnumLastScene, PerformerSortEnumPopularity, PerformerSortEnumCreatedAt, PerformerSortEnumUpdatedAt:
 		return true
 	}
 	return false
@@ -2230,7 +2723,7 @@ func (e *PerformerSortEnum) UnmarshalGQL(v any) error {
 }
 
 func (e PerformerSortEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *PerformerSortEnum) UnmarshalJSON(b []byte) error {
@@ -2305,7 +2798,7 @@ func (e *RoleEnum) UnmarshalGQL(v any) error {
 }
 
 func (e RoleEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *RoleEnum) UnmarshalJSON(b []byte) error {
@@ -2370,7 +2863,7 @@ func (e *SceneSortEnum) UnmarshalGQL(v any) error {
 }
 
 func (e SceneSortEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SceneSortEnum) UnmarshalJSON(b []byte) error {
@@ -2425,7 +2918,7 @@ func (e *SortDirectionEnum) UnmarshalGQL(v any) error {
 }
 
 func (e SortDirectionEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *SortDirectionEnum) UnmarshalJSON(b []byte) error {
@@ -2482,7 +2975,7 @@ func (e *StudioSortEnum) UnmarshalGQL(v any) error {
 }
 
 func (e StudioSortEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *StudioSortEnum) UnmarshalJSON(b []byte) error {
@@ -2539,7 +3032,7 @@ func (e *TagGroupEnum) UnmarshalGQL(v any) error {
 }
 
 func (e TagGroupEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *TagGroupEnum) UnmarshalJSON(b []byte) error {
@@ -2596,7 +3089,7 @@ func (e *TagSortEnum) UnmarshalGQL(v any) error {
 }
 
 func (e TagSortEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *TagSortEnum) UnmarshalJSON(b []byte) error {
@@ -2655,7 +3148,7 @@ func (e *TargetTypeEnum) UnmarshalGQL(v any) error {
 }
 
 func (e TargetTypeEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *TargetTypeEnum) UnmarshalJSON(b []byte) error {
@@ -2718,7 +3211,7 @@ func (e *UserChangeEmailStatus) UnmarshalGQL(v any) error {
 }
 
 func (e UserChangeEmailStatus) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *UserChangeEmailStatus) UnmarshalJSON(b []byte) error {
@@ -2777,7 +3270,7 @@ func (e *UserVotedFilterEnum) UnmarshalGQL(v any) error {
 }
 
 func (e UserVotedFilterEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *UserVotedFilterEnum) UnmarshalJSON(b []byte) error {
@@ -2834,7 +3327,7 @@ func (e *ValidSiteTypeEnum) UnmarshalGQL(v any) error {
 }
 
 func (e ValidSiteTypeEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *ValidSiteTypeEnum) UnmarshalJSON(b []byte) error {
@@ -2899,7 +3392,7 @@ func (e *VoteStatusEnum) UnmarshalGQL(v any) error {
 }
 
 func (e VoteStatusEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *VoteStatusEnum) UnmarshalJSON(b []byte) error {
@@ -2962,7 +3455,7 @@ func (e *VoteTypeEnum) UnmarshalGQL(v any) error {
 }
 
 func (e VoteTypeEnum) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *VoteTypeEnum) UnmarshalJSON(b []byte) error {

@@ -19,6 +19,7 @@ import (
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/service/errutil"
+	"github.com/stashapp/stash-box/internal/service/loadutil"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
@@ -75,22 +76,11 @@ func (s *User) FindWithRoles(ctx context.Context, id uuid.UUID) (*models.User, [
 
 // Dataloader method — batches multiple FindByID lookups in one query
 func (s *User) LoadIds(ctx context.Context, ids []uuid.UUID) ([]*models.User, []error) {
-	users, err := s.queries.GetUsers(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	userMap := make(map[uuid.UUID]*models.User, len(users))
-	for _, u := range users {
-		userMap[u.ID] = converter.UserToModelPtr(u)
-	}
-
-	result := make([]*models.User, len(ids))
-	for i, id := range ids {
-		result[i] = userMap[id]
-	}
-
-	return result, make([]error, len(ids))
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.User, error) { return s.queries.GetUsers(ctx, ids) },
+		func(user queries.User) uuid.UUID { return user.ID },
+		converter.UserToModelPtr,
+	)
 }
 
 func (s *User) FindByName(ctx context.Context, name string) (*models.User, error) {
@@ -107,7 +97,7 @@ func (s *User) Count(ctx context.Context) (int, error) {
 }
 
 func (s *User) CountVotesByType(ctx context.Context, userID uuid.UUID) (*models.UserVoteCount, error) {
-	rows, err := s.queries.CountVotesByType(ctx, userID)
+	rows, err := s.queries.CountVotesByType(ctx, uuid.NullUUID{UUID: userID, Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +194,17 @@ func (s *User) GetRoles(ctx context.Context, userID uuid.UUID) ([]models.RoleEnu
 	}
 
 	return converter.StringsToRoleEnums(roleStrings), nil
+}
+
+// LoadRoles fetches roles for multiple users in one query.
+func (s *User) LoadRoles(ctx context.Context, userIDs []uuid.UUID) ([][]string, []error) {
+	return loadutil.Many(userIDs,
+		func(ids []uuid.UUID) ([]queries.UserRole, error) {
+			return s.queries.GetUserRolesByUserIDs(ctx, ids)
+		},
+		func(role queries.UserRole) uuid.UUID { return role.UserID },
+		func(role queries.UserRole) string { return role.Role },
+	)
 }
 
 // NewUser registers a new user. It returns the activation key only if
@@ -305,6 +306,18 @@ func (s *User) Delete(ctx context.Context, input models.UserDestroyInput) error 
 		}
 
 		if err := validateDelete(existingUser); err != nil {
+			return err
+		}
+
+		// Retain the user's unique fingerprints by reassigning them to the sentinel user
+		deletedUser, err := tx.FindUserByName(ctx, deletedUserName)
+		if err != nil {
+			return err
+		}
+		if err := tx.ReassignUniqueSceneFingerprints(ctx, queries.ReassignUniqueSceneFingerprintsParams{
+			TargetUserID: deletedUser.ID,
+			SourceUserID: input.ID,
+		}); err != nil {
 			return err
 		}
 
@@ -743,6 +756,28 @@ func (s *User) CreateSystemUsers(ctx context.Context) {
 				Password: password,
 				Email:    "stashbot@example.com",
 				Roles:    modUserRoles,
+			}
+
+			if _, err = createUser(ctx, tx, newUser, false); err != nil {
+				return err
+			}
+		}
+
+		_, err = tx.FindUserByName(ctx, deletedUserName)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			panic(fmt.Errorf("error getting deleted user: %w", err))
+		}
+
+		if errors.Is(err, pgx.ErrNoRows) {
+			password, err := utils.GenerateRandomPassword(32)
+			if err != nil {
+				panic(fmt.Errorf("error creating deleted user: %w", err))
+			}
+			newUser := models.UserCreateInput{
+				Name:     deletedUserName,
+				Password: password,
+				Email:    deletedUserEmail,
+				Roles:    deletedUserRoles,
 			}
 
 			if _, err = createUser(ctx, tx, newUser, false); err != nil {

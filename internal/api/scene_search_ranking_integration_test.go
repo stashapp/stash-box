@@ -9,6 +9,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -63,11 +64,18 @@ type rankingQuery struct {
 	Outranks []string `yaml:"outranks"`
 }
 
+type sceneTextFilterCase struct {
+	Name   string   `yaml:"name"`
+	Term   string   `yaml:"term"`
+	Expect []string `yaml:"expect"`
+}
+
 type rankingFixture struct {
-	Performers []rankingPerformer `yaml:"performers"`
-	Studios    []rankingStudio    `yaml:"studios"`
-	Scenes     []rankingScene     `yaml:"scenes"`
-	Queries    []rankingQuery     `yaml:"queries"`
+	TextFilters []sceneTextFilterCase `yaml:"text_filters"`
+	Performers  []rankingPerformer    `yaml:"performers"`
+	Studios     []rankingStudio       `yaml:"studios"`
+	Scenes      []rankingScene        `yaml:"scenes"`
+	Queries     []rankingQuery        `yaml:"queries"`
 }
 
 func loadRankingFixture(t *testing.T, path string) *rankingFixture {
@@ -174,11 +182,40 @@ func TestSceneSearchRankingRegressions(t *testing.T) {
 		}
 	})
 
+	t.Run("search works after repeated executions", func(t *testing.T) {
+		for i := range 10 {
+			result, err := runner.resolver.Query().SearchScenes(runner.ctx, "DRP-2049", nil, nil, nil)
+			require.NoError(t, err, "search execution %d", i+1)
+			require.Len(t, result.SearchResults.Scenes, 1)
+			assert.Equal(t, sceneIDs["code_target"], result.SearchResults.Scenes[0].ID)
+			assert.Equal(t, 1, result.SearchResults.Count)
+		}
+
+	})
+
+	for _, q := range fixture.TextFilters {
+		t.Run(q.Name, func(t *testing.T) {
+			page, err := runner.client.queryScenes(models.SceneQueryInput{Text: &q.Term, Page: 1, PerPage: 10, Sort: models.SceneSortEnumDate, Direction: models.SortDirectionEnumDesc})
+			require.NoError(t, err)
+			var expected, actual []string
+			for _, key := range q.Expect {
+				id, ok := sceneIDs[key]
+				require.True(t, ok, "unknown fixture scene %q", key)
+				expected = append(expected, id.String())
+			}
+			for _, scene := range page.Scenes {
+				actual = append(actual, scene.ID)
+			}
+			assert.Equal(t, len(expected), page.Count)
+			assert.ElementsMatch(t, expected, actual)
+		})
+	}
 	for _, q := range fixture.Queries {
-		q := q
 		t.Run(q.Name, func(t *testing.T) {
 			result, err := runner.resolver.Query().SearchScenes(runner.ctx, q.Term, nil, nil, nil)
-			assert.NoError(t, err, "running query %q", q.Term)
+			if !assert.NoError(t, err, "running query %q", q.Term) {
+				return
+			}
 
 			expectedID, ok := sceneIDs[q.Expect]
 			if !assert.True(t, ok, "query references unknown scene id %s", q.Expect) {

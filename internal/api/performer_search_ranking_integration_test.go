@@ -9,6 +9,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -62,7 +63,6 @@ func TestPerformerSearchRankingRegressions(t *testing.T) {
 	})
 
 	for _, q := range fixture.Queries {
-		q := q
 		t.Run(q.Name, func(t *testing.T) {
 			if (q.Expect == "") == (q.NotExpect == "") {
 				t.Fatalf("query %q must set exactly one of expect / not_expect", q.Name)
@@ -121,6 +121,65 @@ func TestPerformerSearchRankingRegressions(t *testing.T) {
 						"expected performer %s to outrank %s for query %q, got ranks %d vs %d",
 						q.Expect, belowID, q.Term, rank, lowerRank)
 				}
+			}
+		})
+	}
+}
+
+func TestPerformerSearchPageCountAndFacets(t *testing.T) {
+	runner := createSearchTestRunner(t)
+	ids := make(map[models.GenderEnum]uuid.UUID)
+	for _, gender := range []models.GenderEnum{models.GenderEnumFemale, models.GenderEnumMale} {
+		p, err := runner.createTestPerformer(&models.PerformerCreateInput{
+			Name:    "PlanProbePerformers " + string(gender),
+			Aliases: []string{"PlanProbeAlias"},
+			Gender:  &gender,
+		})
+		require.NoError(t, err)
+		id := p.UUID()
+		ids[gender] = id
+		t.Cleanup(func() {
+			_, _ = runner.resolver.Mutation().PerformerDestroy(runner.ctx, models.PerformerDestroyInput{ID: id})
+		})
+	}
+
+	female, male := models.GenderEnumFemale, models.GenderEnumMale
+	for _, tc := range []struct {
+		name    string
+		term    string
+		gender  *models.GenderEnum
+		genders []models.GenderEnum
+	}{
+		{"unfiltered", "PlanProbePerformers", nil, []models.GenderEnum{models.GenderEnumFemale, models.GenderEnumMale}},
+		{"female", "PlanProbePerformers", &female, []models.GenderEnum{models.GenderEnumFemale}},
+		{"male", "PlanProbePerformers", &male, []models.GenderEnum{models.GenderEnumMale}},
+		{"alias", "PlanProbeAlias", nil, []models.GenderEnum{models.GenderEnumFemale, models.GenderEnumMale}},
+		{"no matches", "PlanProbeMissing398217", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filter := &models.PerformerSearchFilter{Gender: tc.gender}
+			var expectedIDs []uuid.UUID
+			var expectedFacets []models.GenderFacet
+			for _, gender := range tc.genders {
+				expectedIDs = append(expectedIDs, ids[gender])
+				expectedFacets = append(expectedFacets, models.GenderFacet{Gender: gender, Count: 1})
+			}
+			for range 6 {
+				result, err := runner.resolver.Query().SearchPerformers(runner.ctx, tc.term, nil, nil, nil, filter)
+				require.NoError(t, err)
+				page, err := runner.resolver.QueryPerformersResultType().Performers(runner.ctx, result)
+				require.NoError(t, err)
+				var actualIDs []uuid.UUID
+				for _, p := range page {
+					actualIDs = append(actualIDs, p.ID)
+				}
+				assert.ElementsMatch(t, expectedIDs, actualIDs)
+				count, err := runner.resolver.QueryPerformersResultType().Count(runner.ctx, result)
+				require.NoError(t, err)
+				assert.Equal(t, len(expectedIDs), count)
+				facets, err := runner.resolver.QueryPerformersResultType().Facets(runner.ctx, result)
+				require.NoError(t, err)
+				assert.ElementsMatch(t, expectedFacets, facets.Genders)
 			}
 		})
 	}

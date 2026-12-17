@@ -1,9 +1,10 @@
 package performer
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,18 +13,22 @@ import (
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
+	"github.com/stashapp/stash-box/internal/service/loadutil"
 )
 
 // Performer handles performer-related operations
 type Performer struct {
+	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewPerformer creates a new performer service
-func NewPerformer(queries *queries.Queries, withTxn queries.WithTxnFunc) *Performer {
+func NewPerformer(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store) *Performer {
 	return &Performer{
+		index:   index,
 		queries: queries,
 		withTxn: withTxn,
 	}
@@ -36,6 +41,11 @@ func (s *Performer) WithTxn(fn func(*queries.Queries) error) error {
 
 func (s *Performer) RefreshPopularityAllTime(ctx context.Context) error {
 	_, err := s.queries.DB().Exec(ctx, "REFRESH MATERIALIZED VIEW CONCURRENTLY performer_popularity_all_time")
+	return err
+}
+
+func (s *Performer) RefreshSceneStats(ctx context.Context) error {
+	_, err := s.queries.DB().Exec(ctx, "REFRESH MATERIALIZED VIEW CONCURRENTLY performer_scene_stats")
 	return err
 }
 
@@ -90,202 +100,105 @@ func (s *Performer) FindByAlias(ctx context.Context, alias string) (*models.Perf
 }
 
 // Dataloader for performers
-func (s *Performer) LoadByIds(ctx context.Context, ids []uuid.UUID) ([]*models.Performer, []error) {
-	if len(ids) == 0 {
-		return make([]*models.Performer, 0), nil
-	}
-
-	performers, err := s.queries.FindPerformersByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Create a map for quick lookup
-	m := make(map[uuid.UUID]*models.Performer)
-	for _, performer := range performers {
-		modelPerformer := converter.PerformerToModel(performer)
-		m[performer.ID] = &modelPerformer
-	}
-
-	// Build result in the same order as input IDs
-	result := make([]*models.Performer, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
+func (s *Performer) LoadIds(ctx context.Context, ids []uuid.UUID) ([]*models.Performer, []error) {
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.Performer, error) { return s.queries.FindPerformersByIds(ctx, ids) },
+		func(performer queries.Performer) uuid.UUID { return performer.ID },
+		converter.PerformerToModelPtr,
+	)
 }
 
-// Dataloder for merge target IDs for performers
+// Dataloader for merge target IDs for performers
 func (s *Performer) LoadMergeIDsByPerformerIDs(ctx context.Context, ids []uuid.UUID) ([][]uuid.UUID, []error) {
-	if len(ids) == 0 {
-		return make([][]uuid.UUID, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.FindMergeIDsByPerformerIdsRow, error) {
+			return s.queries.FindMergeIDsByPerformerIds(ctx, ids)
+		},
+		func(merge queries.FindMergeIDsByPerformerIdsRow) uuid.UUID { return merge.PerformerID },
+		func(merge queries.FindMergeIDsByPerformerIdsRow) uuid.UUID { return merge.MergeID },
+	)
 
-	merges, err := s.queries.FindMergeIDsByPerformerIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by performer ID
-	m := make(map[uuid.UUID][]uuid.UUID)
-	for _, merge := range merges {
-		m[merge.PerformerID] = append(m[merge.PerformerID], merge.MergeID)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]uuid.UUID, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Dataloader for merge source IDs for performers
 func (s *Performer) LoadMergeIDsBySourcePerformerIDs(ctx context.Context, ids []uuid.UUID) ([][]uuid.UUID, []error) {
-	if len(ids) == 0 {
-		return make([][]uuid.UUID, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.FindMergeIDsBySourcePerformerIdsRow, error) {
+			return s.queries.FindMergeIDsBySourcePerformerIds(ctx, ids)
+		},
+		func(merge queries.FindMergeIDsBySourcePerformerIdsRow) uuid.UUID { return merge.PerformerID },
+		func(merge queries.FindMergeIDsBySourcePerformerIdsRow) uuid.UUID { return merge.MergeID },
+	)
 
-	merges, err := s.queries.FindMergeIDsBySourcePerformerIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by performer ID
-	m := make(map[uuid.UUID][]uuid.UUID)
-	for _, merge := range merges {
-		m[merge.PerformerID] = append(m[merge.PerformerID], merge.MergeID)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]uuid.UUID, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Dataloader for aliases for multiple performers
 func (s *Performer) LoadAliases(ctx context.Context, ids []uuid.UUID) ([][]string, []error) {
-	if len(ids) == 0 {
-		return make([][]string, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.PerformerAlias, error) {
+			return s.queries.FindPerformerAliasesByIds(ctx, ids)
+		},
+		func(alias queries.PerformerAlias) uuid.UUID { return alias.PerformerID },
+		func(alias queries.PerformerAlias) string { return alias.Alias },
+	)
 
-	aliases, err := s.queries.FindPerformerAliasesByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by performer ID
-	m := make(map[uuid.UUID][]string)
-	for _, alias := range aliases {
-		m[alias.PerformerID] = append(m[alias.PerformerID], alias.Alias)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]string, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Dataloader for tattoos for multiple performers
 func (s *Performer) LoadTattoos(ctx context.Context, ids []uuid.UUID) ([][]models.BodyModification, []error) {
-	if len(ids) == 0 {
-		return make([][]models.BodyModification, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.PerformerTattoo, error) {
+			return s.queries.FindPerformerTattoosByIds(ctx, ids)
+		},
+		func(tattoo queries.PerformerTattoo) uuid.UUID { return tattoo.PerformerID },
+		func(tattoo queries.PerformerTattoo) models.BodyModification {
+			bodyMod := models.BodyModification{
+				Description: tattoo.Description,
+			}
+			if tattoo.Location != nil {
+				bodyMod.Location = *tattoo.Location
+			}
+			return bodyMod
+		},
+	)
 
-	tattoos, err := s.queries.FindPerformerTattoosByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by performer ID
-	m := make(map[uuid.UUID][]models.BodyModification)
-	for _, tattoo := range tattoos {
-		bodyMod := models.BodyModification{
-			Description: tattoo.Description,
-		}
-		if tattoo.Location != nil {
-			bodyMod.Location = *tattoo.Location
-		}
-		m[tattoo.PerformerID] = append(m[tattoo.PerformerID], bodyMod)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]models.BodyModification, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Dataloader for piercings for multiple performers
 func (s *Performer) LoadPiercings(ctx context.Context, ids []uuid.UUID) ([][]models.BodyModification, []error) {
-	if len(ids) == 0 {
-		return make([][]models.BodyModification, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.PerformerPiercing, error) {
+			return s.queries.FindPerformerPiercingsByIds(ctx, ids)
+		},
+		func(piercing queries.PerformerPiercing) uuid.UUID { return piercing.PerformerID },
+		func(piercing queries.PerformerPiercing) models.BodyModification {
+			bodyMod := models.BodyModification{
+				Description: piercing.Description,
+			}
+			if piercing.Location != nil {
+				bodyMod.Location = *piercing.Location
+			}
+			return bodyMod
+		},
+	)
 
-	piercings, err := s.queries.FindPerformerPiercingsByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by performer ID
-	m := make(map[uuid.UUID][]models.BodyModification)
-	for _, piercing := range piercings {
-		bodyMod := models.BodyModification{
-			Description: piercing.Description,
-		}
-		if piercing.Location != nil {
-			bodyMod.Location = *piercing.Location
-		}
-		m[piercing.PerformerID] = append(m[piercing.PerformerID], bodyMod)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]models.BodyModification, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Dataloader for URLs for multiple performers
 func (s *Performer) LoadURLs(ctx context.Context, ids []uuid.UUID) ([][]models.URL, []error) {
-	if len(ids) == 0 {
-		return make([][]models.URL, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.PerformerUrl, error) {
+			return s.queries.FindPerformerUrlsByIds(ctx, ids)
+		},
+		func(url queries.PerformerUrl) uuid.UUID { return url.PerformerID },
+		func(url queries.PerformerUrl) models.URL {
+			return models.URL{
+				URL:    url.Url,
+				SiteID: url.SiteID,
+			}
+		},
+	)
 
-	urls, err := s.queries.FindPerformerUrlsByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by performer ID
-	m := make(map[uuid.UUID][]models.URL)
-	for _, url := range urls {
-		urlModel := models.URL{
-			URL:    url.Url,
-			SiteID: url.SiteID,
-		}
-		m[url.PerformerID] = append(m[url.PerformerID], urlModel)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]models.URL, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 func (s *Performer) GetAliases(ctx context.Context, performerID uuid.UUID) ([]string, error) {
@@ -486,7 +399,7 @@ func (s *Performer) FindExistingPerformers(ctx context.Context, input models.Que
 }
 
 func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int, page *int, perPage *int, filter *models.PerformerSearchFilter) (*models.PerformerQuery, error) {
-	trimmedQuery := strings.TrimSpace(strings.ToLower(term))
+	trimmedQuery := strings.TrimSpace(term)
 	performerID, err := uuid.FromString(trimmedQuery)
 	if err == nil {
 		var performers []models.Performer
@@ -515,9 +428,9 @@ func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int
 		searchOffset = (*page - 1) * searchLimit
 	}
 
-	if strings.HasPrefix(trimmedQuery, "https://") || strings.HasPrefix(trimmedQuery, "http://") {
+	if url := strings.ToLower(trimmedQuery); strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
 		rows, err := s.queries.FindPerformersByURL(ctx, queries.FindPerformersByURLParams{
-			Url:   &trimmedQuery,
+			Url:   &url,
 			Limit: int32(searchLimit),
 		})
 		performers := converter.PerformersToModels(rows)
@@ -537,151 +450,53 @@ func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int
 		}
 	}
 
-	return &models.PerformerQuery{
-		Search: &models.PerformerSearchParams{
-			Term:         trimmedQuery,
-			FilterGender: filterGender,
-			Limit:        searchLimit,
-			Offset:       searchOffset,
-		},
-	}, nil
-}
-
-// bm25Search wraps a ParadeDB BM25 query in a tx with plan_cache_mode=
-// force_custom_plan. Without this the planner switches to a generic plan
-// after 5 prepared-statement executes and pdb.score() fails with
-// "Unsupported query shape".
-func bm25Search[T any](ctx context.Context, s *Performer, fn func(*queries.Queries) (T, error)) (T, error) {
-	var out T
-	err := s.withTxn(func(q *queries.Queries) error {
-		if _, err := q.DB().Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
-			return err
-		}
-		var err error
-		out, err = fn(q)
-		return err
-	})
-	return out, err
-}
-
-func (s *Performer) SearchPerformerPage(ctx context.Context, params *models.PerformerSearchParams) ([]models.Performer, error) {
-	ids, err := bm25Search(ctx, s, func(q *queries.Queries) ([]uuid.UUID, error) {
-		return q.SearchPerformers(ctx, queries.SearchPerformersParams{
-			Term:         params.Term,
-			FilterGender: params.FilterGender,
-			Limit:        int32(params.Limit),
-			Offset:       int32(params.Offset),
-		})
-	})
+	r, err := s.index.Search(ctx, search.Performer, trimmedQuery, searchLimit, searchOffset, filterGender)
 	if err != nil {
 		return nil, err
 	}
-
-	performerPtrs, _ := s.LoadByIds(ctx, ids)
-	performers := make([]models.Performer, 0, len(performerPtrs))
-	for _, p := range performerPtrs {
-		if p != nil {
-			performers = append(performers, *p)
-		}
-	}
-	return performers, nil
-}
-
-func (s *Performer) SearchPerformerCount(ctx context.Context, params *models.PerformerSearchParams) (int, error) {
-	raw, err := bm25Search(ctx, s, func(q *queries.Queries) (interface{}, error) {
-		return q.CountPerformerSearchMatches(ctx, queries.CountPerformerSearchMatchesParams{
-			Term:         params.Term,
-			FilterGender: params.FilterGender,
-		})
-	})
-	if err != nil {
-		return 0, err
-	}
-	return parseParadeDBCount(raw), nil
-}
-
-func (s *Performer) SearchPerformerFacets(ctx context.Context, params *models.PerformerSearchParams) (*models.PerformerSearchFacets, error) {
-	raw, err := bm25Search(ctx, s, func(q *queries.Queries) (interface{}, error) {
-		return q.GetPerformerSearchFacets(ctx, queries.GetPerformerSearchFacetsParams{
-			Term:         params.Term,
-			FilterGender: params.FilterGender,
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return parsePerformerFacets(raw), nil
-}
-
-type paradeDBCountResult struct {
-	Value float64 `json:"value"`
-}
-
-func parseParadeDBCount(raw any) int {
-	if raw == nil {
-		return 0
-	}
-	jsonBytes, err := json.Marshal(raw)
-	if err != nil {
-		return 0
-	}
-	var result paradeDBCountResult
-	if err := json.Unmarshal(jsonBytes, &result); err != nil {
-		return 0
-	}
-	return int(result.Value)
-}
-
-type paradeDBFacetResult struct {
-	Buckets []paradeDBBucket `json:"buckets"`
-}
-
-type paradeDBBucket struct {
-	Key      string `json:"key"`
-	DocCount int    `json:"doc_count"`
-}
-
-func parsePerformerFacets(genderFacetsRaw any) *models.PerformerSearchFacets {
 	facets := &models.PerformerSearchFacets{}
-
-	if genderFacetsRaw != nil {
-		if genderBytes, err := json.Marshal(genderFacetsRaw); err == nil {
-			var genderResult paradeDBFacetResult
-			if err := json.Unmarshal(genderBytes, &genderResult); err == nil {
-				for _, bucket := range genderResult.Buckets {
-					if gender := models.GenderEnum(bucket.Key); gender.IsValid() {
-						facets.Genders = append(facets.Genders, models.GenderFacet{
-							Gender: gender,
-							Count:  bucket.DocCount,
-						})
-					}
-				}
-			}
+	for _, g := range models.AllGenderEnum {
+		if count := r.Genders[string(g)]; count > 0 {
+			facets.Genders = append(facets.Genders, models.GenderFacet{Gender: g, Count: count})
 		}
 	}
+	slices.SortFunc(facets.Genders, func(a, b models.GenderFacet) int {
+		if n := cmp.Compare(b.Count, a.Count); n != 0 {
+			return n
+		}
+		return cmp.Compare(a.Gender, b.Gender)
+	})
+	return &models.PerformerQuery{SearchResults: &models.PerformerSearchResults{IDs: r.IDs, Count: r.Count, Facets: facets}}, nil
+}
 
-	return facets
+// SearchPage hydrates the selected IDs only when the GraphQL page is requested.
+func (s *Performer) SearchPage(ctx context.Context, result *models.PerformerSearchResults) ([]models.Performer, error) {
+	if result.IDs == nil {
+		return result.Performers, nil
+	}
+	ids := result.IDs
+	rows, errs := s.LoadIds(ctx, ids)
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := make([]models.Performer, 0, len(rows))
+	for _, p := range rows {
+		if p != nil {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
 }
 
 func (s *Performer) LoadIsFavorite(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]bool, []error) {
-	favorites, err := s.queries.FindPerformerFavoritesByIds(ctx, queries.FindPerformerFavoritesByIdsParams{
-		PerformerIds: ids,
-		UserID:       userID,
-	})
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.FindPerformerFavoritesByIdsRow, error) {
+			return s.queries.FindPerformerFavoritesByIds(ctx, queries.FindPerformerFavoritesByIdsParams{PerformerIds: ids, UserID: userID})
+		},
+		func(favorite queries.FindPerformerFavoritesByIdsRow) uuid.UUID { return favorite.PerformerID },
+		func(favorite queries.FindPerformerFavoritesByIdsRow) bool { return favorite.IsFavorite },
+	)
 
-	result := make([]bool, len(ids))
-	favoriteMap := make(map[uuid.UUID]bool)
-
-	for _, favorite := range favorites {
-		favoriteMap[favorite.PerformerID] = favorite.IsFavorite
-	}
-
-	for i, id := range ids {
-		result[i] = favoriteMap[id]
-	}
-
-	return result, make([]error, len(ids))
 }

@@ -12,9 +12,18 @@ import {
   EditsDocument,
   type EditsQueryVariables,
   EditUpdateDocument,
+  FetchSiteFaviconsDocument,
+  type FetchSiteFaviconsQuery,
+  type FetchSiteFaviconsQueryVariables,
   FingerprintClustersDocument,
   type FingerprintClustersQueryVariables,
   FullPerformerDocument,
+  ImageCategorizationDocument,
+  type ImageCategorizationQueryVariables,
+  ImageDocument,
+  type ImageQueryVariables,
+  ImageTypeGroupsDocument,
+  type ImageTypeGroupsQueryVariables,
   MeDocument,
   type MeQuery,
   type MeQueryVariables,
@@ -22,6 +31,8 @@ import {
   type ModAuditsQueryVariables,
   NotificationsDocument,
   type NotificationsQueryVariables,
+  PairingScenesDocument,
+  type PairingScenesQueryVariables,
   PendingEditsCountDocument,
   type PendingEditsCountQueryVariables,
   PerformerDocument,
@@ -34,6 +45,8 @@ import {
   type QueryExistingPerformerQueryVariables,
   QueryExistingSceneDocument,
   type QueryExistingSceneQueryVariables,
+  SceneCountDocument,
+  type SceneCountQueryVariables,
   SceneDocument,
   ScenePairingsDocument,
   type ScenePairingsQueryVariables,
@@ -42,7 +55,6 @@ import {
   type ScenesQueryVariables,
   ScenesWithFingerprintsDocument,
   type ScenesWithFingerprintsQueryVariables,
-  ScenesWithoutCountDocument,
   SearchAllDocument,
   type SearchAllQuery,
   type SearchAllQueryVariables,
@@ -61,6 +73,8 @@ import {
   type SiteQueryVariables,
   SitesDocument,
   StudioDocument,
+  StudioPerformerScenesDocument,
+  type StudioPerformerScenesQueryVariables,
   StudioPerformersDocument,
   type StudioPerformersQueryVariables,
   type StudioQueryVariables,
@@ -74,6 +88,8 @@ import {
   TagsDocument,
   type TagsQuery,
   type TagsQueryVariables,
+  UnorganizedImagesDocument,
+  type UnorganizedImagesQueryVariables,
   UnreadNotificationCountDocument,
   UserDocument,
   type UserQueryVariables,
@@ -89,6 +105,18 @@ export const useCategory = (variables: CategoryQueryVariables, skip = false) =>
   });
 
 export const useCategories = () => useQuery(CategoriesDocument);
+
+export const useImageTypeGroups = (
+  variables: ImageTypeGroupsQueryVariables,
+  skip = false,
+) => useQuery(ImageTypeGroupsDocument, { variables, skip });
+
+export const useImage = (variables: ImageQueryVariables) =>
+  useQuery(ImageDocument, { variables });
+
+export const useImageCategorization = (
+  variables: ImageCategorizationQueryVariables,
+) => useQuery(ImageCategorizationDocument, { variables });
 
 export const useEdit = (variables: EditQueryVariables, skip = false) =>
   useQuery(EditDocument, {
@@ -128,9 +156,13 @@ export const useFullPerformer = (
     skip,
   });
 
-export const usePerformers = (variables: PerformersQueryVariables) =>
+export const usePerformers = (
+  variables: PerformersQueryVariables,
+  skip = false,
+) =>
   useQuery(PerformersDocument, {
     variables,
+    skip,
   });
 
 export const useScene = (variables: SceneQueryVariables, skip = false) =>
@@ -154,11 +186,11 @@ export const useScenesWithFingerprints = (
     skip,
   });
 
-export const useScenesWithoutCount = (
-  variables: ScenesQueryVariables,
+export const useSceneCount = (
+  variables: SceneCountQueryVariables,
   skip = false,
 ) =>
-  useQuery(ScenesWithoutCountDocument, {
+  useQuery(SceneCountDocument, {
     variables,
     skip,
   });
@@ -300,6 +332,13 @@ export const useSiteCategory = (
 
 export const useSiteCategories = () => useQuery(SiteCategoriesDocument);
 
+export const useLazyFetchSiteFavicons = (
+  options?: useLazyQuery.Options<
+    FetchSiteFaviconsQuery,
+    FetchSiteFaviconsQueryVariables
+  >,
+) => useLazyQuery(FetchSiteFaviconsDocument, options);
+
 export const useDraft = (variables: DraftQueryVariables, skip = false) =>
   useQuery(DraftDocument, {
     variables,
@@ -331,6 +370,15 @@ export const useScenePairings = (variables: ScenePairingsQueryVariables) =>
     variables,
   });
 
+export const usePairingScenes = (
+  variables: PairingScenesQueryVariables,
+  skip = false,
+) =>
+  useQuery(PairingScenesDocument, {
+    variables,
+    skip,
+  });
+
 export const useStudioPerformers = (
   variables: StudioPerformersQueryVariables,
 ) =>
@@ -338,15 +386,31 @@ export const useStudioPerformers = (
     variables,
   });
 
+export const useStudioPerformerScenes = (
+  variables: StudioPerformerScenesQueryVariables,
+  skip = false,
+) =>
+  useQuery(StudioPerformerScenesDocument, {
+    variables,
+    skip,
+  });
+
 export const useNotifications = (variables: NotificationsQueryVariables) =>
   useQuery(NotificationsDocument, {
     variables,
   });
 
-export const useUnreadNotificationsCount = () =>
-  useQuery(UnreadNotificationCountDocument);
+export const useUnreadNotificationsCount = (skip = false) =>
+  useQuery(UnreadNotificationCountDocument, { skip });
 
 export const useModAudits = (variables: ModAuditsQueryVariables) =>
   useQuery(ModAuditsDocument, {
+    variables,
+  });
+
+export const useUnorganizedImages = (
+  variables: UnorganizedImagesQueryVariables,
+) =>
+  useQuery(UnorganizedImagesDocument, {
     variables,
   });

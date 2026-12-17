@@ -1,11 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"time"
 
@@ -97,7 +97,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, readSpan := otel.Tracer(tracerName).Start(ctx, "image.Read")
-	reader, size, err := imageService.Read(*databaseImage)
+	reader, size, err := imageService.Read(ctx, *databaseImage)
 	tracing.RecordError(readSpan, err)
 	readSpan.End()
 	if err != nil {
@@ -175,13 +175,24 @@ func (rs imageRoutes) siteImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	contentType := faviconContentType(data)
+	w.Header().Set("Content-Type", contentType)
+	if contentType == "image/svg+xml" {
+		w.Header().Set("Content-Security-Policy", "script-src 'none'")
+	}
 	w.Header().Add("Cache-Control", "max-age=604800000")
 	//nolint
 	w.Write(data)
 }
 
-// Limit allowed sizes to prevent abuse
-var allowedSizes = []int{300, 600, 1280}
+func faviconContentType(data []byte) string {
+	trimmed := bytes.TrimSpace(data)
+	if bytes.HasPrefix(trimmed, []byte("<svg")) ||
+		(bytes.HasPrefix(trimmed, []byte("<?xml")) && bytes.Contains(trimmed, []byte("<svg"))) {
+		return "image/svg+xml"
+	}
+	return http.DetectContentType(data)
+}
 
 func getImageSize(r *http.Request) (int, error) {
 	maxSize := 0
@@ -191,7 +202,7 @@ func getImageSize(r *http.Request) (int, error) {
 	// Skip resize
 	case querySize != "":
 		size, err := strconv.Atoi(querySize)
-		if err != nil || !slices.Contains(allowedSizes, size) {
+		if err != nil || !cache.IsAllowedSize(size) {
 			return 0, err
 		}
 		return size, err

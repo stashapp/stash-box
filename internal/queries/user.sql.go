@@ -61,7 +61,7 @@ type CountVotesByTypeRow struct {
 	Count int64  `db:"count" json:"count"`
 }
 
-func (q *Queries) CountVotesByType(ctx context.Context, userID uuid.UUID) ([]CountVotesByTypeRow, error) {
+func (q *Queries) CountVotesByType(ctx context.Context, userID uuid.NullUUID) ([]CountVotesByTypeRow, error) {
 	rows, err := q.db.Query(ctx, countVotesByType, userID)
 	if err != nil {
 		return nil, err
@@ -292,6 +292,30 @@ func (q *Queries) GetUserRoles(ctx context.Context, userID uuid.UUID) ([]string,
 			return nil, err
 		}
 		items = append(items, role)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getUserRolesByUserIDs = `-- name: GetUserRolesByUserIDs :many
+SELECT user_id, role FROM user_roles WHERE user_id = ANY($1::UUID[])
+`
+
+func (q *Queries) GetUserRolesByUserIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]UserRole, error) {
+	rows, err := q.db.Query(ctx, getUserRolesByUserIDs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UserRole{}
+	for rows.Next() {
+		var i UserRole
+		if err := rows.Scan(&i.UserID, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

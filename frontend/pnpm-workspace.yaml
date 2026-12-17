@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+overrides:
+  '@graphql-tools/utils@<12.0.2': ^12.0.2
+  minimatch@<11.0.1: ^11.0.1

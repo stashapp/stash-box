@@ -17,6 +17,7 @@ import (
 	"github.com/stashapp/stash-box/internal/models/validator"
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/service/errutil"
+	"github.com/stashapp/stash-box/internal/service/loadutil"
 	"github.com/stashapp/stash-box/pkg/logger"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
@@ -32,6 +33,20 @@ var ErrAmendPendingEdit = fmt.Errorf("cannot amend pending edit - only closed ed
 var ErrNoChangesToAmend = fmt.Errorf("must specify at least one field or item to remove")
 var ErrAmendEmptyResult = fmt.Errorf("cannot remove all fields - edit must retain some content")
 var ErrHidePrimaryComment = fmt.Errorf("cannot hide the edit's primary comment")
+var ErrUnauthorizedDraft = fmt.Errorf("you do not have permission to delete this draft")
+
+func destroySubmittedDraft(ctx context.Context, tx *queries.Queries, draftID uuid.UUID, userID uuid.UUID) error {
+	draft, err := tx.FindDraft(ctx, draftID)
+	if err != nil {
+		return errutil.IgnoreNotFound(err)
+	}
+
+	if draft.UserID != userID {
+		return ErrUnauthorizedDraft
+	}
+
+	return tx.DeleteDraft(ctx, draftID)
+}
 
 // Edit handles edit-related operations
 type Edit struct {
@@ -81,6 +96,15 @@ func (s *Edit) GetVotes(ctx context.Context, editID uuid.UUID) ([]models.EditVot
 		return nil, err
 	}
 	return converter.EditVotesToModels(votes), nil
+}
+
+// LoadVotesByEditIDs returns votes grouped in the same order as the supplied edit IDs.
+func (s *Edit) LoadVotesByEditIDs(ctx context.Context, ids []uuid.UUID) ([][]models.EditVote, []error) {
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.EditVote, error) { return s.queries.GetEditVotesByEditIDs(ctx, ids) },
+		func(vote queries.EditVote) uuid.UUID { return vote.EditID },
+		converter.EditVoteToModel,
+	)
 }
 
 func (s *Edit) Delete(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -190,14 +214,14 @@ func (s *Edit) AmendEdit(ctx context.Context, input models.AmendEditInput) (*mod
 			return ErrAmendPendingEdit
 		}
 
-		var editData map[string]interface{}
+		var editData map[string]any
 		if err := json.Unmarshal(dbEdit.Data, &editData); err != nil {
 			return fmt.Errorf("failed to parse edit data: %w", err)
 		}
 
-		newData, _ := editData["new_data"].(map[string]interface{})
-		oldData, _ := editData["old_data"].(map[string]interface{})
-		removedData := make(map[string]interface{})
+		newData, _ := editData["new_data"].(map[string]any)
+		oldData, _ := editData["old_data"].(map[string]any)
+		removedData := make(map[string]any)
 
 		// Remove scalar fields
 		for _, field := range input.RemoveFields {
@@ -246,7 +270,7 @@ func (s *Edit) AmendEdit(ctx context.Context, input models.AmendEditInput) (*mod
 	return updatedEdit, err
 }
 
-func (s *Edit) createAmendAudit(ctx context.Context, tx *queries.Queries, editID, userID uuid.UUID, reason string, removedData map[string]interface{}) error {
+func (s *Edit) createAmendAudit(ctx context.Context, tx *queries.Queries, editID, userID uuid.UUID, reason string, removedData map[string]any) error {
 	removedDataJSON, err := json.Marshal(removedData)
 	if err != nil {
 		return fmt.Errorf("failed to marshal removed data: %w", err)
@@ -403,14 +427,14 @@ func (s *Edit) createCommentAudit(ctx context.Context, tx *queries.Queries, acti
 	return nil
 }
 
-func removeArrayItems(data map[string]interface{}, field string, indices []int, removed map[string]interface{}) {
-	arr, ok := data[field].([]interface{})
+func removeArrayItems(data map[string]any, field string, indices []int, removed map[string]any) {
+	arr, ok := data[field].([]any)
 	if !ok {
 		return
 	}
 
 	// Collect removed items
-	var removedItems []interface{}
+	var removedItems []any
 	for _, idx := range indices {
 		if idx >= 0 && idx < len(arr) {
 			removedItems = append(removedItems, arr[idx])
@@ -658,18 +682,17 @@ func (s *Edit) FindByTagID(ctx context.Context, tagID uuid.UUID) ([]models.Edit,
 	return modelEdits, nil
 }
 
-func (s *Edit) FindBySceneID(ctx context.Context, sceneID uuid.UUID) ([]models.Edit, error) {
-	edits, err := s.queries.GetEditsByScene(ctx, sceneID)
-	if err != nil {
-		return nil, err
-	}
+// Dataloader for edits for multiple scenes
+func (s *Edit) LoadEditsBySceneIds(ctx context.Context, ids []uuid.UUID) ([][]models.Edit, []error) {
+	// The query sorts globally, so each group stays in created_at DESC order.
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.GetEditsBySceneIdsRow, error) {
+			return s.queries.GetEditsBySceneIds(ctx, ids)
+		},
+		func(row queries.GetEditsBySceneIdsRow) uuid.UUID { return row.SceneID },
+		func(row queries.GetEditsBySceneIdsRow) models.Edit { return converter.EditToModel(row.Edit) },
+	)
 
-	var modelEdits []models.Edit
-	for _, edit := range edits {
-		modelEdits = append(modelEdits, converter.EditToModel(edit))
-	}
-
-	return modelEdits, nil
 }
 
 func (s *Edit) CreateSceneEdit(ctx context.Context, input models.SceneEditInput) (*models.Edit, error) {
@@ -714,7 +737,7 @@ func (s *Edit) CreateSceneEdit(ctx context.Context, input models.SceneEditInput)
 		}
 
 		if input.Details != nil && input.Details.DraftID != nil {
-			if err := tx.DeleteDraft(ctx, *input.Details.DraftID); err != nil {
+			if err := destroySubmittedDraft(ctx, tx, *input.Details.DraftID, currentUser.ID); err != nil {
 				return err
 			}
 		}
@@ -930,7 +953,7 @@ func (s *Edit) CreatePerformerEdit(ctx context.Context, input models.PerformerEd
 		}
 
 		if input.Details != nil && input.Details.DraftID != nil {
-			if err := tx.DeleteDraft(ctx, *input.Details.DraftID); err != nil {
+			if err := destroySubmittedDraft(ctx, tx, *input.Details.DraftID, currentUser.ID); err != nil {
 				return err
 			}
 		}
@@ -993,7 +1016,7 @@ func (s *Edit) CreateVote(ctx context.Context, input models.EditVoteInput) (*mod
 		}
 
 		if err := tx.CreateEditVote(ctx, queries.CreateEditVoteParams{
-			UserID: currentUser.ID,
+			UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
 			EditID: voteEdit.ID,
 			Vote:   input.Vote.String(),
 		}); err != nil {
@@ -1012,7 +1035,7 @@ func (s *Edit) CreateVote(ctx context.Context, input models.EditVoteInput) (*mod
 		return nil, err
 	}
 
-	result, err := s.ResolveVotingThreshold(ctx, voteEdit)
+	result, err := s.resolveEditStatus(ctx, voteEdit)
 	// nolint: exhaustive
 	switch result {
 	case models.VoteStatusEnumAccepted:
@@ -1072,7 +1095,7 @@ func (s *Edit) Cancel(ctx context.Context, input models.CancelEditInput) (*model
 		currentUser := auth.GetCurrentUser(ctx)
 
 		if err := s.queries.CreateEditVote(ctx, queries.CreateEditVoteParams{
-			UserID: currentUser.ID,
+			UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
 			EditID: e.ID,
 			Vote:   models.VoteTypeEnumImmediateReject.String(),
 		}); err != nil {
@@ -1094,7 +1117,7 @@ func (s *Edit) Apply(ctx context.Context, input models.ApproveEditInput) (*model
 	currentUser := auth.GetCurrentUser(ctx)
 
 	if err := s.queries.CreateEditVote(ctx, queries.CreateEditVoteParams{
-		UserID: currentUser.ID,
+		UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
 		EditID: edit.ID,
 		Vote:   models.VoteTypeEnumImmediateAccept.String(),
 	}); err != nil {
@@ -1253,41 +1276,115 @@ func (s *Edit) CloseEdit(ctx context.Context, editID uuid.UUID, status models.Vo
 	return updatedEdit, err
 }
 
-func (s *Edit) ResolveVotingThreshold(ctx context.Context, edit *models.Edit) (models.VoteStatusEnum, error) {
-	threshold := config.GetVoteApplicationThreshold()
-	if threshold == 0 {
-		return models.VoteStatusEnumPending, nil
-	}
+type editTally struct {
+	Accept            int
+	Reject            int
+	Destructive       bool
+	MinPeriodElapsed  bool
+	FullPeriodElapsed bool
+}
 
-	// For destructive edits we check if they've been open for a minimum period before applying
-	if edit.IsDestructive() {
-		if time.Since(edit.CreatedAt).Seconds() <= float64(config.GetMinDestructiveVotingPeriod()) {
-			return models.VoteStatusEnumPending, nil
+// Shared by vote casting and the cron sweep so the two can't disagree on what closes an edit.
+func decideEdit(tally editTally) models.VoteStatusEnum {
+	threshold := config.GetVoteApplicationThreshold()
+
+	// Destructive edits stay open for a minimum period however the votes fall.
+	if threshold > 0 && (tally.MinPeriodElapsed || !tally.Destructive) {
+		if tally.Accept >= threshold && tally.Reject == 0 {
+			return models.VoteStatusEnumAccepted
+		}
+		if tally.Reject >= threshold && tally.Accept == 0 {
+			return models.VoteStatusEnumRejected
 		}
 	}
 
-	votes, err := s.queries.GetEditVotes(ctx, edit.ID)
+	if tally.FullPeriodElapsed {
+		if tally.Accept-tally.Reject >= netVoteThreshold(tally.Destructive) {
+			return models.VoteStatusEnumAccepted
+		}
+		return models.VoteStatusEnumRejected
+	}
+
+	return models.VoteStatusEnumPending
+}
+
+// Require at least +1 votes to pass destructive edits
+func netVoteThreshold(destructive bool) int {
+	if destructive {
+		return 1
+	}
+	return 0
+}
+
+// Passing reports whether the edit closes as accepted on the votes cast so far.
+func (s *Edit) Passing(edit *models.Edit) bool {
+	return edit.VoteCount >= netVoteThreshold(edit.IsDestructive())
+}
+
+func (s *Edit) tallyVotes(ctx context.Context, editID uuid.UUID) (accept int, reject int, err error) {
+	votes, err := s.GetVotes(ctx, editID)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	accept, reject = countVotes(votes)
+	return accept, reject, nil
+}
+
+func countVotes(votes []models.EditVote) (accept int, reject int) {
+	for _, vote := range votes {
+		switch vote.Vote {
+		case models.VoteTypeEnumAccept.String():
+			accept++
+		case models.VoteTypeEnumReject.String():
+			reject++
+		}
+	}
+
+	return accept, reject
+}
+
+// An amended edit restarts its voting period.
+func editOpenedAt(edit *models.Edit) time.Time {
+	if edit.UpdatedAt != nil {
+		return *edit.UpdatedAt
+	}
+	return edit.CreatedAt
+}
+
+// ExpiryTime is when the edit closes if no further votes are cast.
+func (s *Edit) ExpiryTime(edit *models.Edit, votes []models.EditVote) *time.Time {
+	duration := config.GetVotingPeriod()
+
+	if edit.IsDestructive() {
+		accept, reject := countVotes(votes)
+
+		threshold := config.GetVoteApplicationThreshold()
+		unanimous := (accept >= threshold && reject == 0) || (reject >= threshold && accept == 0)
+		if threshold > 0 && unanimous {
+			duration = config.GetMinDestructiveVotingPeriod()
+		}
+	}
+
+	expiry := editOpenedAt(edit).Add(time.Second * time.Duration(duration))
+	return &expiry
+}
+
+func (s *Edit) resolveEditStatus(ctx context.Context, edit *models.Edit) (models.VoteStatusEnum, error) {
+	accept, reject, err := s.tallyVotes(ctx, edit.ID)
 	if err != nil {
 		return models.VoteStatusEnumPending, err
 	}
 
-	positive := 0
-	negative := 0
-	for _, vote := range votes {
-		if vote.Vote == models.VoteTypeEnumAccept.String() {
-			positive++
-		} else if vote.Vote == models.VoteTypeEnumReject.String() {
-			negative++
-		}
-	}
+	elapsed := time.Since(editOpenedAt(edit)).Seconds()
 
-	if positive >= threshold && negative == 0 {
-		return models.VoteStatusEnumAccepted, nil
-	} else if negative >= threshold && positive == 0 {
-		return models.VoteStatusEnumRejected, nil
-	}
-
-	return models.VoteStatusEnumPending, nil
+	return decideEdit(editTally{
+		Accept:            accept,
+		Reject:            reject,
+		Destructive:       edit.IsDestructive(),
+		MinPeriodElapsed:  elapsed > float64(config.GetMinDestructiveVotingPeriod()),
+		FullPeriodElapsed: elapsed > float64(config.GetVotingPeriod()),
+	}), nil
 }
 
 func (s *Edit) FindPendingPerformerCreation(ctx context.Context, input models.QueryExistingPerformerInput) ([]models.Edit, error) {
@@ -1324,41 +1421,48 @@ func (s *Edit) FindPendingSceneCreation(ctx context.Context, input models.QueryE
 }
 
 func (s *Edit) CloseCompleted(ctx context.Context) ([]*models.Edit, error) {
-	edits, err := s.queries.FindCompletedEdits(ctx, queries.FindCompletedEditsParams{
+	rows, err := s.queries.FindCompletedEdits(ctx, queries.FindCompletedEditsParams{
 		VotingPeriod:        config.GetVotingPeriod(),
-		MinimumVotes:        config.GetVoteApplicationThreshold(),
 		MinimumVotingPeriod: config.GetMinDestructiveVotingPeriod(),
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	logger.Debugf("Closing %d completed edits", len(edits))
 	var closedEdits []*models.Edit
-	for _, edit := range edits {
-		e := converter.EditToModel(edit)
-		voteThreshold := 0
-		if e.IsDestructive() {
-			// Require at least +1 votes to pass destructive edits
-			voteThreshold = 1
-		}
+	var errs []error
+	for _, row := range rows {
+		e := converter.EditToModel(row.Edit)
 
 		var err error
 		var closedEdit *models.Edit
-		if e.VoteCount >= voteThreshold {
+		switch decideEdit(editTally{
+			Accept:            int(row.AcceptCount),
+			Reject:            int(row.RejectCount),
+			Destructive:       e.IsDestructive(),
+			MinPeriodElapsed:  row.MinPeriodElapsed,
+			FullPeriodElapsed: row.FullPeriodElapsed,
+		}) {
+		case models.VoteStatusEnumAccepted:
 			closedEdit, err = s.ApplyEdit(ctx, e.ID, false)
-		} else {
+		case models.VoteStatusEnumRejected:
 			closedEdit, err = s.CloseEdit(ctx, e.ID, models.VoteStatusEnumRejected)
+		default:
+			continue
 		}
 
+		// One failure must not block the rest of the queue on every subsequent run.
 		if err != nil {
-			return closedEdits, err
+			logger.Errorf("Failed to close edit %s: %v", e.ID, err)
+			errs = append(errs, err)
+			continue
 		}
 
 		closedEdits = append(closedEdits, closedEdit)
 	}
 
-	return closedEdits, nil
+	logger.Debugf("Closed %d of %d candidate edits", len(closedEdits), len(rows))
+	return closedEdits, errors.Join(errs...)
 }
 
 func (s *Edit) PromoteUserVoteRights(ctx context.Context, userID uuid.UUID, threshold int) error {
@@ -1413,41 +1517,17 @@ func (s *Edit) PromoteUserVoteRights(ctx context.Context, userID uuid.UUID, thre
 // Dataloader methods
 
 func (s *Edit) LoadIds(ctx context.Context, ids []uuid.UUID) ([]*models.Edit, []error) {
-	edits, err := s.queries.GetEditsByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	result := make([]*models.Edit, len(ids))
-	editMap := make(map[uuid.UUID]*models.Edit)
-
-	for _, edit := range edits {
-		editMap[edit.ID] = converter.EditToModelPtr(edit)
-	}
-
-	for i, id := range ids {
-		result[i] = editMap[id]
-	}
-
-	return result, make([]error, len(ids))
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.Edit, error) { return s.queries.GetEditsByIds(ctx, ids) },
+		func(edit queries.Edit) uuid.UUID { return edit.ID },
+		converter.EditToModelPtr,
+	)
 }
 
 func (s *Edit) LoadCommentsByIds(ctx context.Context, ids []uuid.UUID) ([]*models.EditComment, []error) {
-	comments, err := s.queries.GetEditCommentsByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	result := make([]*models.EditComment, len(ids))
-	commentMap := make(map[uuid.UUID]*models.EditComment)
-
-	for _, comment := range comments {
-		commentMap[comment.ID] = converter.EditCommentToModelPtr(comment)
-	}
-
-	for i, id := range ids {
-		result[i] = commentMap[id]
-	}
-
-	return result, make([]error, len(ids))
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.EditComment, error) { return s.queries.GetEditCommentsByIds(ctx, ids) },
+		func(comment queries.EditComment) uuid.UUID { return comment.ID },
+		converter.EditCommentToModelPtr,
+	)
 }

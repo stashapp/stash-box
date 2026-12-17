@@ -126,48 +126,6 @@ func (q *Queries) DeleteSceneFingerprintsByScene(ctx context.Context, sceneID uu
 	return err
 }
 
-const expandPhashNeighbors = `-- name: ExpandPhashNeighbors :many
-SELECT DISTINCT FP.id, FP.hash
-FROM UNNEST($1::BIGINT[]) phash
-JOIN fingerprints FP
-  ON FP.hash <@ (phash, $2::INTEGER)
-  AND FP.algorithm = 'PHASH'
-`
-
-type ExpandPhashNeighborsParams struct {
-	Hashes   []int64 `db:"hashes" json:"hashes"`
-	Distance int     `db:"distance" json:"distance"`
-}
-
-type ExpandPhashNeighborsRow struct {
-	ID   int   `db:"id" json:"id"`
-	Hash int64 `db:"hash" json:"hash"`
-}
-
-// The pg-spgist_hamming custom-scan hook turns this UNNEST + <@ into a single
-// batch BK-tree traversal when ≤64 hashes are supplied; caller must chunk.
-// The scene_id join is intentionally NOT here: the planner overestimates the
-// customscan's row count and picks a hash-join + seq scan of scene_fingerprints.
-func (q *Queries) ExpandPhashNeighbors(ctx context.Context, arg ExpandPhashNeighborsParams) ([]ExpandPhashNeighborsRow, error) {
-	rows, err := q.db.Query(ctx, expandPhashNeighbors, arg.Hashes, arg.Distance)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ExpandPhashNeighborsRow{}
-	for rows.Next() {
-		var i ExpandPhashNeighborsRow
-		if err := rows.Scan(&i.ID, &i.Hash); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const expandSceneCoMembers = `-- name: ExpandSceneCoMembers :many
 SELECT DISTINCT FP.id, FP.hash
 FROM scene_fingerprints SFP
@@ -594,6 +552,29 @@ func (q *Queries) PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSc
 		return nil, err
 	}
 	return items, nil
+}
+
+const reassignUniqueSceneFingerprints = `-- name: ReassignUniqueSceneFingerprints :exec
+UPDATE scene_fingerprints sf
+SET user_id = $1
+WHERE sf.user_id = $2
+  AND NOT EXISTS (
+    SELECT 1 FROM scene_fingerprints other
+    WHERE other.scene_id = sf.scene_id
+      AND other.fingerprint_id = sf.fingerprint_id
+      AND other.user_id <> $2
+  )
+`
+
+type ReassignUniqueSceneFingerprintsParams struct {
+	TargetUserID uuid.UUID `db:"target_user_id" json:"target_user_id"`
+	SourceUserID uuid.UUID `db:"source_user_id" json:"source_user_id"`
+}
+
+// Reassign to the sentinel user only the deleted user's scene fingerprints that are unique
+func (q *Queries) ReassignUniqueSceneFingerprints(ctx context.Context, arg ReassignUniqueSceneFingerprintsParams) error {
+	_, err := q.db.Exec(ctx, reassignUniqueSceneFingerprints, arg.TargetUserID, arg.SourceUserID)
+	return err
 }
 
 const submittedHashExists = `-- name: SubmittedHashExists :one

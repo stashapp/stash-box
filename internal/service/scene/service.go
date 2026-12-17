@@ -2,10 +2,8 @@ package scene
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -14,21 +12,28 @@ import (
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/converter"
+	"github.com/stashapp/stash-box/internal/mihamming"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
+	"github.com/stashapp/stash-box/internal/service/loadutil"
 )
 
 // Scene handles scene-related operations
 type Scene struct {
+	phash   *mihamming.Store
+	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewScene creates a new scene service
-func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc) *Scene {
+func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store, phash *mihamming.Store) *Scene {
 	return &Scene{
+		index:   index,
 		queries: queries,
+		phash:   phash,
 		withTxn: withTxn,
 	}
 }
@@ -110,11 +115,18 @@ func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerpr
 
 	var rows []queries.FindScenesByFullFingerprintsWithHashRow
 	var err error
-	if distance > 0 {
-		rows, err = s.queries.FindScenesByFullFingerprintsWithHash(ctx, queries.FindScenesByFullFingerprintsWithHashParams{
-			Phashes:  phashes,
-			Hashes:   hashes,
-			Distance: distance,
+	if len(phashes) > 0 {
+		err = s.phash.Read(ctx, func(q *queries.Queries, index mihamming.Snapshot) error {
+			args := queries.FindScenesByFullFingerprintsWithHashParams{Hashes: hashes}
+			err := index.Search(ctx, phashes, distance, func(target int64, match mihamming.Entry) {
+				args.FingerprintIds = append(args.FingerprintIds, match.ID)
+				args.Targets = append(args.Targets, target)
+			})
+			if err != nil {
+				return err
+			}
+			rows, err = q.FindScenesByFullFingerprintsWithHash(ctx, args)
+			return err
 		})
 	} else {
 		var exactRows []queries.FindScenesByFingerprintsExactWithHashRow
@@ -159,29 +171,17 @@ func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerpr
 }
 
 func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit int, offset int) (*models.SceneQuery, error) {
-	// Tokenize on whitespace; each token is scored independently by SearchScenes.
-	tokens := strings.Fields(term)
-	if len(tokens) == 0 {
-		return &models.SceneQuery{
-			SearchResults: &models.SceneSearchResults{Scenes: []models.Scene{}, Count: 0},
-		}, nil
-	}
-
-	rows, err := s.queries.SearchScenes(ctx, queries.SearchScenesParams{
-		Tokens: tokens,
-		Limit:  int32(limit),
-		Offset: int32(offset),
-	})
+	result, err := s.index.Search(ctx, search.Scene, term, limit, offset, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	ids := make([]uuid.UUID, len(rows))
-	for i, row := range rows {
-		ids[i] = row.SceneID
+	ids := result.IDs
+	scenePtrs, errs := s.LoadIds(ctx, ids)
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
 	}
-
-	scenePtrs, _ := s.LoadIds(ctx, ids)
 	scenes := make([]models.Scene, 0, len(scenePtrs))
 	for _, scene := range scenePtrs {
 		if scene != nil {
@@ -189,36 +189,12 @@ func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit in
 		}
 	}
 
-	count := 0
-	if len(rows) > 0 {
-		count = parseParadeDBCount(rows[0].TotalCount)
-	}
-
 	return &models.SceneQuery{
 		SearchResults: &models.SceneSearchResults{
 			Scenes: scenes,
-			Count:  count,
+			Count:  result.Count,
 		},
 	}, nil
-}
-
-type paradeDBCountResult struct {
-	Value float64 `json:"value"`
-}
-
-func parseParadeDBCount(raw any) int {
-	if raw == nil {
-		return 0
-	}
-	jsonBytes, err := json.Marshal(raw)
-	if err != nil {
-		return 0
-	}
-	var result paradeDBCountResult
-	if err := json.Unmarshal(jsonBytes, &result); err != nil {
-		return 0
-	}
-	return int(result.Value)
 }
 
 func (s *Scene) CountByPerformer(ctx context.Context, performerID uuid.UUID) (int, error) {
@@ -227,6 +203,18 @@ func (s *Scene) CountByPerformer(ctx context.Context, performerID uuid.UUID) (in
 		return 0, fmt.Errorf("failed to count scenes by performer: %w", err)
 	}
 	return int(count), nil
+}
+
+func (s *Scene) LoadCountsByPerformerIds(ctx context.Context, ids []uuid.UUID) ([]int, []error) {
+	// Performers with no scenes are absent from the result set and default to zero
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.CountScenesByPerformerIdsRow, error) {
+			return s.queries.CountScenesByPerformerIds(ctx, ids)
+		},
+		func(count queries.CountScenesByPerformerIdsRow) uuid.UUID { return count.PerformerID },
+		func(count queries.CountScenesByPerformerIdsRow) int { return int(count.SceneCount) },
+	)
+
 }
 
 func (s *Scene) GetPerformers(ctx context.Context, sceneID uuid.UUID) ([]models.PerformerAppearance, error) {
@@ -294,113 +282,62 @@ func (s *Scene) GetFingerprints(ctx context.Context, sceneID uuid.UUID) ([]model
 
 // Dataloader for fingerprints for multiple scenes
 func (s *Scene) LoadFingerprints(ctx context.Context, currentUserID uuid.UUID, ids []uuid.UUID, onlySubmitted bool) ([][]models.Fingerprint, []error) {
-	if len(ids) == 0 {
-		return make([][]models.Fingerprint, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.GetAllFingerprintsRow, error) {
+			var filterUserID uuid.NullUUID
+			if onlySubmitted {
+				filterUserID = uuid.NullUUID{UUID: currentUserID, Valid: true}
+			}
+			return s.queries.GetAllFingerprints(ctx, queries.GetAllFingerprintsParams{CurrentUserID: currentUserID, SceneIds: ids, FilterUserID: filterUserID})
+		},
+		func(row queries.GetAllFingerprintsRow) uuid.UUID { return row.SceneID },
+		func(row queries.GetAllFingerprintsRow) models.Fingerprint {
+			return models.Fingerprint{
+				Hash:          models.FingerprintHash(row.Hash),
+				Algorithm:     models.FingerprintAlgorithm(row.Algorithm),
+				Duration:      row.Duration,
+				Submissions:   int(row.Submissions),
+				Reports:       int(row.Reports),
+				UserSubmitted: row.UserSubmitted,
+				UserReported:  row.UserReported,
+				Created:       row.CreatedAt,
+				Updated:       row.UpdatedAt,
+			}
+		},
+	)
 
-	// Prepare parameters for the query
-	var filterUserID uuid.NullUUID
-	if onlySubmitted {
-		filterUserID = uuid.NullUUID{UUID: currentUserID, Valid: true}
-	}
-
-	params := queries.GetAllFingerprintsParams{
-		CurrentUserID: currentUserID, // Always pass for user_submitted/user_reported checks
-		SceneIds:      ids,           // Scene IDs to query
-		FilterUserID:  filterUserID,  // Pass user ID when filtering, nil UUID when not
-	}
-
-	rows, err := s.queries.GetAllFingerprints(ctx, params)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by scene ID
-	m := make(map[uuid.UUID][]models.Fingerprint)
-	for _, row := range rows {
-		// Convert the database row to models.Fingerprint
-		fp := models.Fingerprint{
-			Hash:          models.FingerprintHash(row.Hash),
-			Algorithm:     models.FingerprintAlgorithm(row.Algorithm),
-			Duration:      row.Duration,
-			Submissions:   int(row.Submissions),
-			Reports:       int(row.Reports),
-			UserSubmitted: row.UserSubmitted,
-			UserReported:  row.UserReported,
-			Created:       row.CreatedAt,
-			Updated:       row.UpdatedAt,
-		}
-
-		m[row.SceneID] = append(m[row.SceneID], fp)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]models.Fingerprint, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Dataloader for performer appearances for multiple scenes
 func (s *Scene) LoadAppearances(ctx context.Context, ids []uuid.UUID) ([][]models.PerformerScene, []error) {
-	if len(ids) == 0 {
-		return make([][]models.PerformerScene, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.FindSceneAppearancesByIdsRow, error) {
+			return s.queries.FindSceneAppearancesByIds(ctx, ids)
+		},
+		func(appearance queries.FindSceneAppearancesByIdsRow) uuid.UUID { return appearance.SceneID },
+		func(appearance queries.FindSceneAppearancesByIdsRow) models.PerformerScene {
+			return models.PerformerScene{
+				PerformerID: appearance.PerformerID,
+				As:          appearance.As,
+			}
+		},
+	)
 
-	appearances, err := s.queries.FindSceneAppearancesByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by scene ID
-	m := make(map[uuid.UUID][]models.PerformerScene)
-	for _, appearance := range appearances {
-		performerScene := models.PerformerScene{
-			PerformerID: appearance.PerformerID,
-			As:          appearance.As,
-		}
-		m[appearance.SceneID] = append(m[appearance.SceneID], performerScene)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]models.PerformerScene, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Dataloader for URLs for multiple scenes
 func (s *Scene) LoadURLs(ctx context.Context, ids []uuid.UUID) ([][]models.URL, []error) {
-	if len(ids) == 0 {
-		return make([][]models.URL, 0), nil
-	}
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.SceneUrl, error) { return s.queries.FindSceneUrlsByIds(ctx, ids) },
+		func(url queries.SceneUrl) uuid.UUID { return url.SceneID },
+		func(url queries.SceneUrl) models.URL {
+			return models.URL{
+				URL:    url.Url,
+				SiteID: url.SiteID,
+			}
+		},
+	)
 
-	urls, err := s.queries.FindSceneUrlsByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by scene ID
-	m := make(map[uuid.UUID][]models.URL)
-	for _, url := range urls {
-		urlModel := models.URL{
-			URL:    url.Url,
-			SiteID: url.SiteID,
-		}
-		m[url.SceneID] = append(m[url.SceneID], urlModel)
-	}
-
-	// Build result in the same order as input IDs
-	result := make([][]models.URL, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 // Mutations
@@ -976,7 +913,6 @@ func createImages(ctx context.Context, tx *queries.Queries, sceneID uuid.UUID, i
 }
 
 func updateImages(ctx context.Context, tx *queries.Queries, sceneID uuid.UUID, images []uuid.UUID) error {
-	// TODO Remove unused images
 	if err := tx.DeleteSceneImages(ctx, sceneID); err != nil {
 		return err
 	}
@@ -1071,21 +1007,9 @@ func isSameHash(f models.SceneFingerprint, ff models.FingerprintEditInput) bool 
 }
 
 func (s *Scene) LoadIds(ctx context.Context, ids []uuid.UUID) ([]*models.Scene, []error) {
-	scenes, err := s.queries.GetScenes(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	result := make([]*models.Scene, len(ids))
-	sceneMap := make(map[uuid.UUID]*models.Scene)
-
-	for _, scene := range scenes {
-		sceneMap[scene.ID] = converter.SceneToModelPtr(scene)
-	}
-
-	for i, id := range ids {
-		result[i] = sceneMap[id]
-	}
-
-	return result, make([]error, len(ids))
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.Scene, error) { return s.queries.GetScenes(ctx, ids) },
+		func(scene queries.Scene) uuid.UUID { return scene.ID },
+		converter.SceneToModelPtr,
+	)
 }

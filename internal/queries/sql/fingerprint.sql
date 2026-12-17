@@ -31,6 +31,18 @@ DO UPDATE SET
 -- name: DeleteSceneFingerprintsByScene :exec
 DELETE FROM scene_fingerprints WHERE scene_id = $1;
 
+-- name: ReassignUniqueSceneFingerprints :exec
+-- Reassign to the sentinel user only the deleted user's scene fingerprints that are unique
+UPDATE scene_fingerprints sf
+SET user_id = sqlc.arg(target_user_id)
+WHERE sf.user_id = sqlc.arg(source_user_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM scene_fingerprints other
+    WHERE other.scene_id = sf.scene_id
+      AND other.fingerprint_id = sf.fingerprint_id
+      AND other.user_id <> sqlc.arg(source_user_id)
+  );
+
 -- name: DeleteSceneFingerprint :exec
 DELETE FROM scene_fingerprints SFP
 USING fingerprints FP
@@ -111,17 +123,6 @@ SELECT DISTINCT FP.id, FP.hash
 FROM scene_fingerprints SFP
 JOIN fingerprints FP ON FP.id = SFP.fingerprint_id
 WHERE SFP.scene_id = $1
-  AND FP.algorithm = 'PHASH';
-
--- name: ExpandPhashNeighbors :many
--- The pg-spgist_hamming custom-scan hook turns this UNNEST + <@ into a single
--- batch BK-tree traversal when ≤64 hashes are supplied; caller must chunk.
--- The scene_id join is intentionally NOT here: the planner overestimates the
--- customscan's row count and picks a hash-join + seq scan of scene_fingerprints.
-SELECT DISTINCT FP.id, FP.hash
-FROM UNNEST(sqlc.arg('hashes')::BIGINT[]) phash
-JOIN fingerprints FP
-  ON FP.hash <@ (phash, sqlc.arg('distance')::INTEGER)
   AND FP.algorithm = 'PHASH';
 
 -- name: GetSceneFingerprintScenes :many

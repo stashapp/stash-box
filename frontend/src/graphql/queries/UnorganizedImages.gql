@@ -1,0 +1,19 @@
+#import "../fragments/CroppableImage.gql"
+
+query UnorganizedImages($input: UnorganizedImagesQueryInput!) {
+  queryUnorganizedImages(input: $input) {
+    count
+    images {
+      ...CroppableImage
+      categorized_at
+      categorized_by {
+        id
+        name
+      }
+      performers {
+        id
+        name
+      }
+    }
+  }
+}

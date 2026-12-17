@@ -14,7 +14,7 @@ import {
   Thumbnail,
 } from "src/components/fragments";
 import type { SearchAllQuery } from "src/graphql";
-import { getCountryByISO, getImage, performerHref } from "src/utils";
+import { getCountryByISO, performerHref } from "src/utils";
 
 export type Performer = NonNullable<
   SearchAllQuery["searchPerformers"]["performers"][number]
@@ -25,7 +25,7 @@ export const PerformerCard: FC<{ performer: Performer }> = ({ performer }) => (
     <Card>
       <Thumbnail
         orientation="portrait"
-        image={getImage(performer.images, "portrait")}
+        image={performer.thumbnail?.url}
         className="SearchPage-performer-image"
         size={300}
       />
