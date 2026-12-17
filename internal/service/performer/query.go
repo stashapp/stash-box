@@ -58,38 +58,25 @@ func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryI
 		return 0, err
 	}
 
+	// Count live matches even when a scene-based sort awaits its next refresh.
 	return queryhelper.ExecuteCountCustomPlan(ctx, query, s.queries.DB(), "QueryPerformersCount")
 }
 
 func (s *Performer) buildPerformerQuery(psql sq.StatementBuilderType, input models.PerformerQueryInput, userID uuid.UUID, forCount bool) (sq.SelectBuilder, error) {
-	var query sq.SelectBuilder
-	needsStudioJoin := input.StudioID != nil
-
-	// Build base query with studio join if needed
+	columns := "performers.id"
 	if forCount {
-		if needsStudioJoin {
-			query = psql.Select("COUNT(DISTINCT performers.id)").From("performers").
-				Join(`(
-					SELECT performer_id, MIN(date) as debut, MAX(date) AS last_scene, COUNT(*) as scene_count
-					FROM scene_performers
-					JOIN scenes ON scene_id = id AND studio_id = ?
-					GROUP BY performer_id
-				) D ON performers.id = D.performer_id`, input.StudioID)
-		} else {
-			query = psql.Select("COUNT(*)").From("performers")
+		columns = "COUNT(*)"
+		if input.StudioID != nil {
+			columns = "COUNT(DISTINCT performers.id)"
 		}
-	} else {
-		if needsStudioJoin {
-			query = psql.Select("performers.id").From("performers").
-				Join(`(
-					SELECT performer_id, MIN(date) as debut, MAX(date) AS last_scene, COUNT(*) as scene_count
-					FROM scene_performers
-					JOIN scenes ON scene_id = id AND studio_id = ?
-					GROUP BY performer_id
-				) D ON performers.id = D.performer_id`, input.StudioID)
-		} else {
-			query = psql.Select("performers.id").From("performers")
-		}
+	}
+	query := psql.Select(columns).From("performers")
+	if input.StudioID != nil {
+		query = query.Where(`EXISTS (
+			SELECT 1 FROM scene_performers sp
+			JOIN scenes ON scenes.id = sp.scene_id
+			WHERE sp.performer_id = performers.id AND scenes.studio_id = ?
+		)`, *input.StudioID)
 	}
 
 	// Filter by URL
@@ -308,6 +295,26 @@ func cupSizeOrderExpression(field string) string {
 	return fmt.Sprintf(`(CASE %s WHEN 'AAA' THEN 'A' WHEN 'A' THEN 'AAA' ELSE %s END) COLLATE "C"`, normalizedField, normalizedField)
 }
 
+const performerSceneStatsJoin = "performer_scene_stats stats ON stats.performer_id = performers.id"
+
+func performerSceneStatsSortColumn(input models.PerformerQueryInput) string {
+	switch input.Sort {
+	case models.PerformerSortEnumDebut:
+		return "debut"
+	case models.PerformerSortEnumLastScene:
+		return "last_scene"
+	case models.PerformerSortEnumSharedSceneCount:
+		if input.PerformedWith != nil {
+			return ""
+		}
+		fallthrough
+	case models.PerformerSortEnumSceneCount:
+		return "scene_count"
+	default:
+		return ""
+	}
+}
+
 func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.PerformerQueryInput) sq.SelectBuilder {
 	sortField := "name"
 	sortDir := "ASC"
@@ -315,55 +322,28 @@ func (s *Performer) applyPerformerSort(query sq.SelectBuilder, input models.Perf
 		sortDir = strings.ToUpper(input.Direction.String())
 	}
 
-	needsStudioJoin := input.StudioID != nil
-
-	switch input.Sort {
-	case models.PerformerSortEnumDebut:
-		if !needsStudioJoin {
-			query = query.LeftJoin(`(
-				SELECT performer_id, MIN(date) as debut
-				FROM scene_performers
-				JOIN scenes ON scene_id = id
-				GROUP BY performer_id
-			) D ON performers.id = D.performer_id`)
+	field := performerSceneStatsSortColumn(input)
+	switch {
+	case field != "":
+		nulls := ""
+		if input.Sort == models.PerformerSortEnumDebut || input.Sort == models.PerformerSortEnumLastScene {
+			nulls = " NULLS LAST"
 		}
-		query = query.OrderBy(fmt.Sprintf("debut %s NULLS LAST, name %s", sortDir, sortDir))
-	case models.PerformerSortEnumLastScene:
-		if !needsStudioJoin {
-			query = query.LeftJoin(`(
-				SELECT performer_id, MAX(date) as last_scene
-				FROM scene_performers
-				JOIN scenes ON scene_id = id
-				GROUP BY performer_id
-			) D ON performers.id = D.performer_id`)
-		}
-		query = query.OrderBy(fmt.Sprintf("last_scene %s NULLS LAST, name %s", sortDir, sortDir))
-	case models.PerformerSortEnumSharedSceneCount:
-		if input.PerformedWith != nil {
-			query = query.LeftJoin(`(
-				SELECT SP.performer_id, COUNT(*) as shared_scene_count
-				FROM scene_performers SP
-				JOIN scene_performers SPP ON SPP.scene_id = SP.scene_id AND SPP.performer_id = ?
-				JOIN scenes ON scenes.id = SP.scene_id AND scenes.deleted = false
-				GROUP BY SP.performer_id
-			) SS ON performers.id = SS.performer_id`, input.PerformedWith)
-			query = query.OrderBy(fmt.Sprintf("COALESCE(shared_scene_count, 0) %s, name %s", sortDir, sortDir))
-			break
-		}
-		fallthrough
-	case models.PerformerSortEnumSceneCount:
-		if !needsStudioJoin {
-			query = query.LeftJoin(`(
-				SELECT performer_id, COUNT(*) as scene_count
-				FROM scene_performers
-				GROUP BY performer_id
-			) D ON performers.id = D.performer_id`)
-		}
-		query = query.OrderBy(fmt.Sprintf("COALESCE(scene_count, 0) %s, name %s", sortDir, sortDir))
-	case models.PerformerSortEnumPopularity:
-		query = query.LeftJoin("performer_popularity_all_time ON performers.id = performer_popularity_all_time.performer_id")
-		query = query.OrderBy(fmt.Sprintf("COALESCE(performer_popularity_all_time.user_count, 0) %s, name %s", sortDir, sortDir))
-	case models.PerformerSortEnumBirthdate, models.PerformerSortEnumDeathdate, models.PerformerSortEnumCareerStartYear:
+		query = query.Join(performerSceneStatsJoin).
+			OrderBy(fmt.Sprintf("stats.%s %s%s, stats.performer_name %s", field, sortDir, nulls, sortDir))
+	case input.Sort == models.PerformerSortEnumPopularity:
+		query = query.LeftJoin("performer_popularity_all_time popularity ON popularity.performer_id = performers.id").
+			OrderBy(fmt.Sprintf("COALESCE(popularity.user_count, 0) %s, performers.name %s", sortDir, sortDir))
+	case input.Sort == models.PerformerSortEnumSharedSceneCount:
+		query = query.LeftJoin(`(
+			SELECT SP.performer_id, COUNT(*) as shared_scene_count
+			FROM scene_performers SP
+			JOIN scene_performers SPP ON SPP.scene_id = SP.scene_id AND SPP.performer_id = ?
+			JOIN scenes ON scenes.id = SP.scene_id AND scenes.deleted = false
+			GROUP BY SP.performer_id
+		) SS ON performers.id = SS.performer_id`, input.PerformedWith).
+			OrderBy(fmt.Sprintf("COALESCE(shared_scene_count, 0) %s, name %s", sortDir, sortDir))
+	case input.Sort == models.PerformerSortEnumBirthdate, input.Sort == models.PerformerSortEnumDeathdate, input.Sort == models.PerformerSortEnumCareerStartYear:
 		query = query.OrderBy(fmt.Sprintf("performers.%s %s NULLS LAST", strings.ToLower(input.Sort.String()), sortDir))
 	default:
 		if input.Sort != "" {

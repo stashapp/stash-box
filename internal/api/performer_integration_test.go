@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type performerTestRunner struct {
@@ -1492,6 +1494,25 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 	})
 	assert.NoError(s.t, err)
 
+	// The total is live even when the sorted rows still use the previous snapshot.
+	for _, sort := range []models.PerformerSortEnum{
+		models.PerformerSortEnumSceneCount,
+		models.PerformerSortEnumDebut,
+		models.PerformerSortEnumLastScene,
+		models.PerformerSortEnumSharedSceneCount, // Falls back to scene count without performed_with.
+	} {
+		beforeRefresh, err := s.client.queryPerformers(models.PerformerQueryInput{
+			Name:      &performerWithScenes.Name,
+			Sort:      sort,
+			Direction: models.SortDirectionEnumDesc,
+		})
+		require.NoError(s.t, err)
+		assert.Equal(s.t, 1, beforeRefresh.Count, "Live count for %s", sort)
+		assert.Empty(s.t, beforeRefresh.Performers, "Unrefreshed results for %s", sort)
+	}
+
+	require.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx))
+
 	// Query performers sorted by SCENE_COUNT DESC (most scenes first)
 	result, err := s.client.queryPerformers(models.PerformerQueryInput{
 		Page:      1,
@@ -1560,24 +1581,27 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
 		Page:      1,
 		PerPage:   100,
-		Direction: models.SortDirectionEnumDesc,
+		Direction: models.SortDirectionEnumAsc,
 		Sort:      models.PerformerSortEnumDebut,
 	})
 	assert.NoError(s.t, err, "Error querying performers by debut")
 
-	foundWithNoScenes = false
-	foundWithScenes = false
-	for _, p := range result.Performers {
-		if p.ID == performerWithNoScenes.ID {
-			foundWithNoScenes = true
+	assertDatedBeforeUndated := func(result *queryPerformersResultType, sort models.PerformerSortEnum) {
+		s.t.Helper()
+		withScenes, withoutScenes := -1, -1
+		for i, p := range result.Performers {
+			switch p.ID {
+			case performerWithScenes.ID:
+				withScenes = i
+			case performerWithNoScenes.ID:
+				withoutScenes = i
+			}
 		}
-		if p.ID == performerWithScenes.ID {
-			foundWithScenes = true
-		}
+		assert.NotEqual(s.t, -1, withScenes, "Dated performer missing from %s", sort)
+		assert.NotEqual(s.t, -1, withoutScenes, "Undated performer missing from %s", sort)
+		assert.Less(s.t, withScenes, withoutScenes, "%s should put null dates last", sort)
 	}
-
-	assert.True(s.t, foundWithNoScenes, "Performer with 0 scenes not found when sorting by DEBUT")
-	assert.True(s.t, foundWithScenes, "Performer with scenes not found when sorting by DEBUT")
+	assertDatedBeforeUndated(result, models.PerformerSortEnumDebut)
 
 	// Test sorting by LAST_SCENE
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
@@ -1588,19 +1612,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 	})
 	assert.NoError(s.t, err, "Error querying performers by last scene")
 
-	foundWithNoScenes = false
-	foundWithScenes = false
-	for _, p := range result.Performers {
-		if p.ID == performerWithNoScenes.ID {
-			foundWithNoScenes = true
-		}
-		if p.ID == performerWithScenes.ID {
-			foundWithScenes = true
-		}
-	}
-
-	assert.True(s.t, foundWithNoScenes, "Performer with 0 scenes not found when sorting by LAST_SCENE")
-	assert.True(s.t, foundWithScenes, "Performer with scenes not found when sorting by LAST_SCENE")
+	assertDatedBeforeUndated(result, models.PerformerSortEnumLastScene)
 
 	// Verify count matches actual performer count
 	totalCount := len(result.Performers)
@@ -1650,6 +1662,111 @@ func TestQueryPerformersByAgeAndBirthYear(t *testing.T) {
 func TestQueryPerformersSceneCountSort(t *testing.T) {
 	pt := createPerformerTestRunner(t)
 	pt.testQueryPerformersSceneCountSort()
+}
+
+func TestQueryPerformersPopularityRefreshIsIndependent(t *testing.T) {
+	runner := createPerformerTestRunner(t)
+	prefix := runner.generatePerformerName() + "-popularity-"
+	popular, err := runner.createTestPerformer(&models.PerformerCreateInput{Name: prefix + "A"})
+	require.NoError(t, err)
+	uncredited, err := runner.createTestPerformer(&models.PerformerCreateInput{Name: prefix + "B"})
+	require.NoError(t, err)
+
+	title := runner.generateSceneName()
+	_, err = runner.createTestScene(&models.SceneCreateInput{
+		Title:      &title,
+		Date:       "2020-01-15",
+		Performers: []models.PerformerAppearanceInput{{PerformerID: popular.UUID()}},
+		Fingerprints: []models.FingerprintEditInput{
+			runner.generateSceneFingerprint([]uuid.UUID{userDB.admin.ID}),
+		},
+	})
+	require.NoError(t, err)
+
+	assertPopularityOrder := func(first, second string) {
+		t.Helper()
+		result, err := runner.client.queryPerformers(models.PerformerQueryInput{
+			Name:      &prefix,
+			Sort:      models.PerformerSortEnumPopularity,
+			Direction: models.SortDirectionEnumDesc,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, result.Count)
+		require.Len(t, result.Performers, 2)
+		assert.Equal(t, first, result.Performers[0].ID)
+		assert.Equal(t, second, result.Performers[1].ID)
+	}
+
+	// Both performers initially tie at zero, so descending name breaks the tie.
+	assertPopularityOrder(uncredited.ID, popular.ID)
+	performers := dbtest.Factory().Performer()
+	require.NoError(t, performers.RefreshSceneStats(runner.ctx))
+	assertPopularityOrder(uncredited.ID, popular.ID)
+	require.NoError(t, performers.RefreshPopularityAllTime(runner.ctx))
+	assertPopularityOrder(popular.ID, uncredited.ID)
+}
+
+func TestQueryPerformersStudioFilterUsesGlobalSort(t *testing.T) {
+	runner := createPerformerTestRunner(t)
+	studio, err := runner.createTestStudio(nil)
+	require.NoError(t, err)
+	otherStudio, err := runner.createTestStudio(nil)
+	require.NoError(t, err)
+	localLeader, err := runner.createTestPerformer(nil)
+	require.NoError(t, err)
+	globalLeader, err := runner.createTestPerformer(nil)
+	require.NoError(t, err)
+	outsidePerformer, err := runner.createTestPerformer(nil)
+	require.NoError(t, err)
+
+	createScene := func(studioID uuid.UUID, date string, cast ...uuid.UUID) {
+		t.Helper()
+		appearances := make([]models.PerformerAppearanceInput, 0, len(cast))
+		for _, id := range cast {
+			appearances = append(appearances, models.PerformerAppearanceInput{PerformerID: id})
+		}
+		title := runner.generateSceneName()
+		_, err := runner.createTestScene(&models.SceneCreateInput{
+			StudioID:   &studioID,
+			Title:      &title,
+			Date:       date,
+			Performers: appearances,
+		})
+		require.NoError(t, err)
+	}
+	studioID := studio.UUID()
+	createScene(studioID, "2020-01-01", localLeader.UUID())
+	createScene(studioID, "2020-01-02", globalLeader.UUID())
+	createScene(studioID, "2020-01-03", localLeader.UUID())
+	createScene(otherStudio.UUID(), "2019-01-01", globalLeader.UUID(), outsidePerformer.UUID())
+	createScene(otherStudio.UUID(), "2021-01-01", globalLeader.UUID(), outsidePerformer.UUID())
+	require.NoError(t, dbtest.Factory().Performer().RefreshSceneStats(runner.ctx))
+
+	for _, tc := range []struct {
+		sort      models.PerformerSortEnum
+		direction models.SortDirectionEnum
+	}{
+		{models.PerformerSortEnumDebut, models.SortDirectionEnumAsc},
+		{models.PerformerSortEnumLastScene, models.SortDirectionEnumDesc},
+		{models.PerformerSortEnumSceneCount, models.SortDirectionEnumDesc},
+		{models.PerformerSortEnumSharedSceneCount, models.SortDirectionEnumDesc},
+	} {
+		t.Run(tc.sort.String(), func(t *testing.T) {
+			for i, id := range []string{globalLeader.ID, localLeader.ID} {
+				result, err := runner.client.queryPerformers(models.PerformerQueryInput{
+					StudioID:  &studioID,
+					Page:      i + 1,
+					PerPage:   1,
+					Sort:      tc.sort,
+					Direction: tc.direction,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, 2, result.Count)
+				require.Len(t, result.Performers, 1)
+				assert.Equal(t, id, result.Performers[0].ID)
+			}
+		})
+	}
 }
 
 // testQueryPerformersSharedSceneCountSort verifies that SHARED_SCENE_COUNT ranks
@@ -1710,6 +1827,10 @@ func (s *performerTestRunner) testQueryPerformersSharedSceneCountSort() {
 	assert.NotEqual(s.t, -1, sharedFrequent, "Partner missing from SHARED_SCENE_COUNT results")
 	assert.NotEqual(s.t, -1, sharedOccasional, "Partner missing from SHARED_SCENE_COUNT results")
 	assert.Less(s.t, sharedFrequent, sharedOccasional, "Partner with more shared scenes should sort first")
+
+	if !assert.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx)) {
+		return
+	}
 
 	totalFrequent := indexOf(models.PerformerSortEnumSceneCount, frequent.ID)
 	totalOccasional := indexOf(models.PerformerSortEnumSceneCount, occasional.ID)
