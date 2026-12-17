@@ -21,7 +21,7 @@ import (
 
 const (
 	postgresDriver = "postgres"
-	schemaVersion  = 80
+	schemaVersion  = 81
 )
 
 //go:embed migrations/postgres/*.sql
