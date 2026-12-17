@@ -1494,19 +1494,24 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 	})
 	assert.NoError(s.t, err)
 
-	beforeRefresh, err := s.client.queryPerformers(models.PerformerQueryInput{
-		Name:      &performerWithScenes.Name,
-		Sort:      models.PerformerSortEnumSceneCount,
-		Direction: models.SortDirectionEnumDesc,
-	})
-	if assert.NoError(s.t, err) {
-		assert.Zero(s.t, beforeRefresh.Count)
-		assert.Empty(s.t, beforeRefresh.Performers)
+	// The total is live even when the sorted rows still use the previous snapshot.
+	for _, sort := range []models.PerformerSortEnum{
+		models.PerformerSortEnumSceneCount,
+		models.PerformerSortEnumDebut,
+		models.PerformerSortEnumLastScene,
+		models.PerformerSortEnumSharedSceneCount, // Falls back to scene count without performed_with.
+	} {
+		beforeRefresh, err := s.client.queryPerformers(models.PerformerQueryInput{
+			Name:      &performerWithScenes.Name,
+			Sort:      sort,
+			Direction: models.SortDirectionEnumDesc,
+		})
+		require.NoError(s.t, err)
+		assert.Equal(s.t, 1, beforeRefresh.Count, "Live count for %s", sort)
+		assert.Empty(s.t, beforeRefresh.Performers, "Unrefreshed results for %s", sort)
 	}
 
-	if !assert.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx)) {
-		return
-	}
+	require.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx))
 
 	// Query performers sorted by SCENE_COUNT DESC (most scenes first)
 	result, err := s.client.queryPerformers(models.PerformerQueryInput{

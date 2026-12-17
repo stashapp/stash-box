@@ -57,10 +57,8 @@ func (s *Performer) QueryCount(ctx context.Context, input models.PerformerQueryI
 	if err != nil {
 		return 0, err
 	}
-	if performerSceneStatsSortColumn(input) != "" {
-		query = query.Join(performerSceneStatsJoin)
-	}
 
+	// Count live matches even when a scene-based sort awaits its next refresh.
 	return queryhelper.ExecuteCountCustomPlan(ctx, query, s.queries.DB(), "QueryPerformersCount")
 }
 

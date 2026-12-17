@@ -210,7 +210,7 @@ func Init(fac service.Factory) {
 		panic(err.Error())
 	}
 
-	_, err = c.AddFunc("@every 30m", cronJobs.refreshPerformerSceneStats)
+	_, err = c.AddFunc("@every 5m", cronJobs.refreshPerformerSceneStats)
 	if err != nil {
 		panic(err.Error())
 	}
