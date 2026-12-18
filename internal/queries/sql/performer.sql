@@ -153,6 +153,11 @@ SELECT images.* FROM images
 JOIN performer_images ON performer_images.image_id = images.id
 WHERE performer_images.performer_id = $1;
 
+-- name: TouchPerformersByImage :exec
+-- Image ranking changes can affect the thumbnail of every linked performer.
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT performer_id FROM performer_images WHERE image_id = $1);
+
 -- name: DeletePerformerImages :exec
 DELETE FROM performer_images WHERE performer_id = $1;
 

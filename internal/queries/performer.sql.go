@@ -1096,6 +1096,17 @@ func (q *Queries) SoftDeletePerformer(ctx context.Context, id uuid.UUID) (Perfor
 	return i, err
 }
 
+const touchPerformersByImage = `-- name: TouchPerformersByImage :exec
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT performer_id FROM performer_images WHERE image_id = $1)
+`
+
+// Image ranking changes can affect the thumbnail of every linked performer.
+func (q *Queries) TouchPerformersByImage(ctx context.Context, imageID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchPerformersByImage, imageID)
+	return err
+}
+
 const updatePerformer = `-- name: UpdatePerformer :one
 UPDATE performers 
 SET name = $2, disambiguation = $3, gender = $4, birthdate = $5, 

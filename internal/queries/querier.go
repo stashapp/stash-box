@@ -392,6 +392,8 @@ type Querier interface {
 	// Keyset-paginated feed of tags changed since (since, after_id), including
 	// tombstones. redirect_to is the surviving tag for merged-away tags.
 	TagChangelog(ctx context.Context, arg TagChangelogParams) ([]TagChangelogRow, error)
+	// Image ranking changes can affect the thumbnail of every linked performer.
+	TouchPerformersByImage(ctx context.Context, imageID uuid.UUID) error
 	TriggerDownvoteEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerEditCommentNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerFailedEditNotifications(ctx context.Context, id uuid.UUID) error

@@ -209,6 +209,9 @@ func (s *Image) Update(ctx context.Context, input models.ImageUpdateInput) (*mod
 			}
 		}
 		if typesChanged || dateChanged {
+			if err := tx.TouchPerformersByImage(ctx, input.ID); err != nil {
+				return err
+			}
 			return writeImageAudit(ctx, tx, auditCategorize, input.ID, imageAuditData{
 				TypesBefore: previousTypes,
 				TypesAfter:  input.Types,
@@ -257,6 +260,9 @@ func (s *Image) SetOrganized(ctx context.Context, input models.ImageSetOrganized
 			if err := tx.ResetImageRetention(ctx, []uuid.UUID{dbImage.OriginalImageID.UUID}); err != nil {
 				return err
 			}
+		}
+		if err := tx.TouchPerformersByImage(ctx, input.ID); err != nil {
+			return err
 		}
 		return writeImageAudit(ctx, tx, auditOrganize, input.ID, imageAuditData{
 			OrganizedBefore: &existing.Organized,

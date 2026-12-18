@@ -5,6 +5,7 @@ package api_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models"
@@ -369,4 +370,158 @@ func TestSceneChangelogPerformerCredits(t *testing.T) {
 		&models.PerformerEditOptionsInput{SetModifyAliases: new(true)})
 	require.NoError(t, err)
 	s.checkSceneChanges(edit, set, clearCredit)
+}
+
+// performerCursor places a sentinel after the test fixtures so only subsequent
+// changes appear in this poll.
+func (s *changelogTestRunner) performerCursor() (string, uuid.UUID) {
+	s.t.Helper()
+	p, err := s.resolver.Mutation().PerformerCreate(s.ctx, models.PerformerCreateInput{Name: s.generatePerformerName()})
+	require.NoError(s.t, err)
+	return p.Updated.Format(time.RFC3339Nano), p.ID
+}
+
+func TestPerformerChangelogEdits(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	performer, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	image, err := s.createTestImage(400, 600)
+	require.NoError(t, err)
+
+	checkEdit := func(operation models.OperationEnum, details *models.PerformerEditDetailsInput) {
+		t.Helper()
+		since, afterID := s.performerCursor()
+		edit, err := s.createTestPerformerEdit(operation, details, &models.EditInput{
+			Operation: operation, ID: new(performer.UUID()),
+		}, nil)
+		require.NoError(t, err)
+		_, err = s.approveEdit(edit.ID)
+		require.NoError(t, err)
+
+		changes, err := s.client.changelog("performerChangelog", since, &afterID, nil)
+		require.NoError(t, err)
+		require.Len(t, changes, 1)
+		assert.Equal(t, performer.ID, changes[0].ID)
+		assert.Equal(t, operation == models.OperationEnumDestroy, changes[0].Deleted)
+		assert.Nil(t, changes[0].RedirectTo)
+	}
+
+	checkEdit(models.OperationEnumModify, &models.PerformerEditDetailsInput{Height: new(170)})
+	checkEdit(models.OperationEnumModify, &models.PerformerEditDetailsInput{Aliases: []string{"Stage name"}})
+	checkEdit(models.OperationEnumModify, &models.PerformerEditDetailsInput{ImageIds: []uuid.UUID{image.ID}})
+	checkEdit(models.OperationEnumModify, &models.PerformerEditDetailsInput{ImageIds: []uuid.UUID{}})
+	checkEdit(models.OperationEnumDestroy, &models.PerformerEditDetailsInput{})
+}
+
+func TestPerformerChangelogMergePagination(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	source, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	target, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	since, afterID := s.performerCursor()
+
+	merge := &models.EditInput{Operation: models.OperationEnumMerge, ID: new(target.UUID()), MergeSourceIds: []uuid.UUID{source.UUID()}}
+	edit, err := s.createTestPerformerEdit(merge.Operation, nil, merge, nil)
+	require.NoError(t, err)
+	_, err = s.approveEdit(edit.ID)
+	require.NoError(t, err)
+
+	// A merge updates both rows in one transaction. Only the ID distinguishes their cursors.
+	ids := []string{source.ID, target.ID}
+	slices.Sort(ids)
+	for i, id := range ids {
+		page, err := s.client.changelog("performerChangelog", since, &afterID, new(1))
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		row := page[0]
+		assert.Equal(t, id, row.ID)
+		if i > 0 {
+			assert.Equal(t, since, row.UpdatedAt)
+		}
+		if id == source.ID {
+			assert.True(t, row.Deleted)
+			assert.Equal(t, &target.ID, row.RedirectTo)
+		} else {
+			assert.False(t, row.Deleted)
+			assert.Nil(t, row.RedirectTo)
+		}
+		since, afterID = row.UpdatedAt, uuid.FromStringOrNil(row.ID)
+	}
+	rest, err := s.client.changelog("performerChangelog", since, &afterID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, rest)
+}
+
+func TestPerformerChangelogImageChanges(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	image, err := s.createTestImage(400, 600)
+	require.NoError(t, err)
+	var linked []string
+	for range 2 {
+		p, err := s.createTestPerformer(&models.PerformerCreateInput{
+			Name: s.generatePerformerName(), ImageIds: []uuid.UUID{image.ID},
+		})
+		require.NoError(t, err)
+		linked = append(linked, p.ID)
+	}
+
+	since, afterID := s.performerCursor()
+	checkPoll := func(want ...string) {
+		t.Helper()
+		changes, err := s.client.changelog("performerChangelog", since, &afterID, nil)
+		require.NoError(t, err)
+		var ids []string
+		for _, change := range changes {
+			ids = append(ids, change.ID)
+			since, afterID = change.UpdatedAt, uuid.FromStringOrNil(change.ID)
+		}
+		assert.ElementsMatch(t, want, ids)
+	}
+
+	input := models.ImageUpdateInput{ID: image.ID, Types: []models.ImageTypeEnum{models.ImageTypeEnumShotPortrait}}
+	_, err = s.resolver.Mutation().ImageUpdate(s.ctx, input)
+	require.NoError(t, err)
+	checkPoll(linked...)
+
+	input.Date = new("2020-01-01")
+	_, err = s.resolver.Mutation().ImageUpdate(s.ctx, input)
+	require.NoError(t, err)
+	checkPoll(linked...)
+
+	_, err = s.resolver.Mutation().ImageUpdate(s.ctx, input)
+	require.NoError(t, err)
+	checkPoll()
+
+	err = s.client.imageRevertCategorization(models.ImageRevertCategorizationInput{ID: image.ID})
+	require.NoError(t, err)
+	checkPoll(linked...)
+
+	organize := models.ImageSetOrganizedInput{ID: image.ID, Organized: true}
+	_, err = s.client.imageSetOrganized(organize)
+	require.NoError(t, err)
+	checkPoll(linked...)
+	_, err = s.client.imageSetOrganized(organize)
+	require.NoError(t, err)
+	checkPoll()
+	organize.Organized = false
+	_, err = s.client.imageSetOrganized(organize)
+	require.NoError(t, err)
+	checkPoll(linked...)
+}
+
+func TestPerformerChangelogIgnoresSceneMembership(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	performer, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	since, afterID := s.performerCursor()
+	scene, err := s.createTestScene(&models.SceneCreateInput{
+		Date: "2020-01-01", Performers: []models.PerformerAppearanceInput{{PerformerID: performer.UUID()}},
+	})
+	require.NoError(t, err)
+	_, err = s.client.updateScene(models.SceneUpdateInput{ID: scene.UUID(), Performers: []models.PerformerAppearanceInput{}})
+	require.NoError(t, err)
+	changes, err := s.client.changelog("performerChangelog", since, &afterID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, changes)
 }
