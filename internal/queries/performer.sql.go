@@ -14,10 +14,15 @@ import (
 )
 
 const clearScenePerformerAlias = `-- name: ClearScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = NULL
-WHERE performer_id = $1
-AND "as" = $2
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = NULL
+    WHERE performer_id = $1
+    AND "as" = $2
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type ClearScenePerformerAliasParams struct {
@@ -240,7 +245,12 @@ func (q *Queries) DeletePerformerPiercings(ctx context.Context, performerID uuid
 }
 
 const deletePerformerScenes = `-- name: DeletePerformerScenes :exec
-DELETE FROM scene_performers WHERE performer_id = $1
+WITH changed AS (
+    DELETE FROM scene_performers WHERE performer_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 func (q *Queries) DeletePerformerScenes(ctx context.Context, performerID uuid.UUID) error {
@@ -988,10 +998,15 @@ func (q *Queries) PerformerChangelog(ctx context.Context, arg PerformerChangelog
 }
 
 const reassignPerformerAliases = `-- name: ReassignPerformerAliases :exec
-UPDATE scene_performers
-SET performer_id = $1
-WHERE scene_performers.performer_id = $2
-AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = $1)
+WITH changed AS (
+    UPDATE scene_performers
+    SET performer_id = $1
+    WHERE scene_performers.performer_id = $2
+    AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = $1)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type ReassignPerformerAliasesParams struct {
@@ -1026,10 +1041,15 @@ func (q *Queries) ReassignPerformerFavorites(ctx context.Context, arg ReassignPe
 }
 
 const setScenePerformerAlias = `-- name: SetScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = $2
-WHERE performer_id = $1
-AND "as" IS NULL
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = $2
+    WHERE performer_id = $1
+    AND "as" IS NULL
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type SetScenePerformerAliasParams struct {

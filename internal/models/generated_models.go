@@ -232,6 +232,18 @@ type EditVoteInput struct {
 	Vote VoteTypeEnum `json:"vote"`
 }
 
+// Latest state of a changed entity. Fetch tracked IDs with the corresponding
+// find query. A merged entity has deleted set to true and redirect_to set to
+// the surviving ID.
+//
+// For each feed, pass the last row's exact updated_at and id as since and
+// after_id to fetch the next page. Save the newest timestamp only after
+// processing all pages successfully.
+//
+// Updates are timestamped before commit. To reduce missed late commits,
+// start the next poll five minutes before the saved timestamp, omit after_id,
+// and deduplicate by (id, updated_at) across polls. Transactions that take
+// longer than the overlap can still be missed.
 type EntityChange struct {
 	ID         uuid.UUID  `json:"id"`
 	UpdatedAt  time.Time  `json:"updated_at"`

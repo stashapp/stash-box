@@ -83,7 +83,12 @@ func (q *Queries) DeleteSceneTagsByScene(ctx context.Context, sceneID uuid.UUID)
 }
 
 const deleteSceneTagsByTag = `-- name: DeleteSceneTagsByTag :exec
-DELETE FROM scene_tags WHERE tag_id = $1
+WITH changed AS (
+    DELETE FROM scene_tags WHERE tag_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 func (q *Queries) DeleteSceneTagsByTag(ctx context.Context, tagID uuid.UUID) error {
@@ -485,10 +490,15 @@ func (q *Queries) TagChangelog(ctx context.Context, arg TagChangelogParams) ([]T
 }
 
 const updateSceneTagsForMerge = `-- name: UpdateSceneTagsForMerge :exec
-UPDATE scene_tags
-SET tag_id = $1
-WHERE scene_tags.tag_id = $2
-AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = $1)
+WITH changed AS (
+    UPDATE scene_tags
+    SET tag_id = $1
+    WHERE scene_tags.tag_id = $2
+    AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = $1)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type UpdateSceneTagsForMergeParams struct {

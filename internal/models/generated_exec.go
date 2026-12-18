@@ -6158,10 +6158,20 @@ input URLInput {
   site_id: ID!
 }
 
-# A single entity change reported by the *Changelog feeds. Compact by design:
-# clients intersect the ids against their tracked set and hydrate matches via
-# the existing find* queries. redirect_to is set when the entity was merged
-# into a surviving entity (always with deleted = true).
+"""
+Latest state of a changed entity. Fetch tracked IDs with the corresponding
+find query. A merged entity has deleted set to true and redirect_to set to
+the surviving ID.
+
+For each feed, pass the last row's exact updated_at and id as since and
+after_id to fetch the next page. Save the newest timestamp only after
+processing all pages successfully.
+
+Updates are timestamped before commit. To reduce missed late commits,
+start the next poll five minutes before the saved timestamp, omit after_id,
+and deduplicate by (id, updated_at) across polls. Transactions that take
+longer than the overlap can still be missed.
+"""
 type EntityChange {
   id: ID!
   updated_at: Time!
@@ -7610,7 +7620,7 @@ type Query {
   """
   findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
   queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
-  """Incremental feed of performers changed since a keyset cursor"""
+  """Incremental feed of performers changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
   performerChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Studios ####
@@ -7626,7 +7636,7 @@ type Query {
   """
   findStudios(ids: [ID!]!): [Studio]! @hasRole(role: READ)
   queryStudios(input: StudioQueryInput!): QueryStudiosResultType! @hasRole(role: READ)
-  """Incremental feed of studios changed since a keyset cursor"""
+  """Incremental feed of studios changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
   studioChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Tags ####
@@ -7648,7 +7658,7 @@ type Query {
   """Find a tag category by ID"""
   findTagCategory(id: ID!): TagCategory @hasRole(role: READ)
   queryTagCategories: QueryTagCategoriesResultType! @hasRole(role: READ)
-  """Incremental feed of tags changed since a keyset cursor"""
+  """Incremental feed of tags changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
   tagChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Scenes ####
@@ -7668,7 +7678,7 @@ type Query {
   findScenesBySceneFingerprints(fingerprints: [[FingerprintQueryInput!]!]!): [[Scene]!]! @hasRole(role: READ)
 
   queryScenes(input: SceneQueryInput!): QueryScenesResultType! @hasRole(role: READ)
-  """Incremental feed of scenes changed since a keyset cursor"""
+  """Incremental feed of scenes changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
   sceneChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   """Find an external site by ID"""

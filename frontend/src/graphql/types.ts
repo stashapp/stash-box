@@ -348,6 +348,20 @@ export type EditVoteInput = {
   vote: VoteTypeEnum;
 };
 
+/**
+ * Latest state of a changed entity. Fetch tracked IDs with the corresponding
+ * find query. A merged entity has deleted set to true and redirect_to set to
+ * the surviving ID.
+ *
+ * For each feed, pass the last row's exact updated_at and id as since and
+ * after_id to fetch the next page. Save the newest timestamp only after
+ * processing all pages successfully.
+ *
+ * Updates are timestamped before commit. To reduce missed late commits,
+ * start the next poll five minutes before the saved timestamp, omit after_id,
+ * and deduplicate by (id, updated_at) across polls. Transactions that take
+ * longer than the overlap can still be missed.
+ */
 export type EntityChange = {
   __typename: 'EntityChange';
   deleted: Scalars['Boolean']['output'];
@@ -1825,7 +1839,7 @@ export type Query = {
   imageTypeGroups: Array<ImageTypeGroup>;
   /** Returns currently authenticated user */
   me?: Maybe<User>;
-  /** Incremental feed of performers changed since a keyset cursor */
+  /** Incremental feed of performers changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling. */
   performerChangelog: Array<EntityChange>;
   queryEdits: QueryEditsResultType;
   queryExistingPerformer: QueryExistingPerformerResult;
@@ -1842,7 +1856,7 @@ export type Query = {
   /** The moderator review feed: categorized performer images no moderator has signed off on yet, newest categorization first. */
   queryUnorganizedImages: QueryUnorganizedImagesResultType;
   queryUsers: QueryUsersResultType;
-  /** Incremental feed of scenes changed since a keyset cursor */
+  /** Incremental feed of scenes changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling. */
   sceneChangelog: Array<EntityChange>;
   /** @deprecated Use searchPerformers */
   searchPerformer: Array<Performer>;
@@ -1852,9 +1866,9 @@ export type Query = {
   searchScenes: QueryScenesResultType;
   searchStudio: Array<Studio>;
   searchTag: Array<Tag>;
-  /** Incremental feed of studios changed since a keyset cursor */
+  /** Incremental feed of studios changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling. */
   studioChangelog: Array<EntityChange>;
-  /** Incremental feed of tags changed since a keyset cursor */
+  /** Incremental feed of tags changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling. */
   tagChangelog: Array<EntityChange>;
   version: Version;
 };

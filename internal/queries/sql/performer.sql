@@ -172,25 +172,45 @@ INSERT INTO performer_piercings (performer_id, location, description) VALUES ($1
 INSERT INTO performer_urls (performer_id, url, site_id) VALUES ($1, $2, $3);
 
 -- name: SetScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = $2
-WHERE performer_id = $1
-AND "as" IS NULL;
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = $2
+    WHERE performer_id = $1
+    AND "as" IS NULL
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: ClearScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = NULL
-WHERE performer_id = $1
-AND "as" = $2;
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = NULL
+    WHERE performer_id = $1
+    AND "as" = $2
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: ReassignPerformerAliases :exec
-UPDATE scene_performers
-SET performer_id = @new_performer_id
-WHERE scene_performers.performer_id = @old_performer_id
-AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = @new_performer_id);
+WITH changed AS (
+    UPDATE scene_performers
+    SET performer_id = @new_performer_id
+    WHERE scene_performers.performer_id = @old_performer_id
+    AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = @new_performer_id)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: DeletePerformerScenes :exec
-DELETE FROM scene_performers WHERE performer_id = $1;
+WITH changed AS (
+    DELETE FROM scene_performers WHERE performer_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: FindMergeIDsByPerformerIds :many
 -- Find merge target IDs for performers (for merges where these are sources)

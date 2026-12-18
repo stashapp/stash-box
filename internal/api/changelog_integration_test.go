@@ -3,11 +3,13 @@
 package api_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // changelogEpoch is a since value far enough in the past to return everything.
@@ -82,7 +84,7 @@ func (s *changelogTestRunner) testSceneChangelogPagination() {
 	since, afterID := s.sceneCursor()
 
 	created := map[string]bool{}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		sc, err := s.createTestScene(nil)
 		assert.NoError(s.t, err)
 		created[sc.ID] = true
@@ -90,7 +92,7 @@ func (s *changelogTestRunner) testSceneChangelogPagination() {
 
 	limit := 1
 	seen := map[string]bool{}
-	for iter := 0; iter < 100; iter++ {
+	for range 100 {
 		page, err := s.client.changelog("sceneChangelog", since, &afterID, &limit)
 		assert.NoError(s.t, err)
 		if len(page) == 0 {
@@ -217,4 +219,154 @@ func TestEntityChangelogs(t *testing.T) {
 
 func TestChangelogRequiresRead(t *testing.T) {
 	createChangelogTestRunner(t).testChangelogRequiresRead()
+}
+
+func TestChangelogLimits(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	for _, feed := range []string{"sceneChangelog", "performerChangelog", "studioChangelog", "tagChangelog"} {
+		t.Run(feed, func(t *testing.T) {
+			for _, limit := range []int{-1, 0, 10001} {
+				_, err := s.client.changelog(feed, changelogEpoch, nil, &limit)
+				assert.ErrorContains(t, err, "limit must be between 1 and 10000")
+			}
+			for _, limit := range []int{1, 10000} {
+				_, err := s.client.changelog(feed, changelogEpoch, nil, &limit)
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestSceneChangelogUpdate(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	scene, err := s.createTestScene(nil)
+	require.NoError(t, err)
+	since, afterID := s.sceneCursor()
+
+	_, err = s.client.updateScene(models.SceneUpdateInput{ID: scene.UUID(), Title: new(s.generateSceneName())})
+	require.NoError(t, err)
+	changes, err := s.client.changelog("sceneChangelog", since, &afterID, nil)
+	require.NoError(t, err)
+	require.Len(t, changes, 1)
+	assert.Equal(t, scene.ID, changes[0].ID)
+}
+
+// All scenes changed by one edit share a timestamp. Fetch one at a time to
+// exercise the ID tiebreaker and check that unrelated scenes stay out.
+func (s *changelogTestRunner) checkSceneChanges(edit *models.Edit, ids ...string) {
+	s.t.Helper()
+	since, afterID := s.sceneCursor()
+	_, err := s.approveEdit(edit.ID)
+	require.NoError(s.t, err)
+
+	slices.Sort(ids)
+	for i, id := range ids {
+		page, err := s.client.changelog("sceneChangelog", since, &afterID, new(1))
+		require.NoError(s.t, err)
+		require.Len(s.t, page, 1)
+		assert.Equal(s.t, id, page[0].ID)
+		if i > 0 {
+			assert.Equal(s.t, since, page[0].UpdatedAt)
+		}
+		since = page[0].UpdatedAt
+		afterID = uuid.FromStringOrNil(page[0].ID)
+	}
+	remaining, err := s.client.changelog("sceneChangelog", since, &afterID, nil)
+	require.NoError(s.t, err)
+	assert.Empty(s.t, remaining)
+}
+
+func TestSceneChangelogStudioEdits(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	source, err := s.createTestStudio(nil)
+	require.NoError(t, err)
+	target, err := s.createTestStudio(nil)
+	require.NoError(t, err)
+	scene, err := s.createTestScene(&models.SceneCreateInput{Date: "2020-01-01", StudioID: new(source.UUID())})
+	require.NoError(t, err)
+
+	merge := &models.EditInput{Operation: models.OperationEnumMerge, ID: new(target.UUID()), MergeSourceIds: []uuid.UUID{source.UUID()}}
+	edit, err := s.createTestStudioEdit(merge.Operation, nil, merge)
+	require.NoError(t, err)
+	s.checkSceneChanges(edit, scene.ID)
+
+	destroy := &models.EditInput{Operation: models.OperationEnumDestroy, ID: new(target.UUID())}
+	edit, err = s.createTestStudioEdit(destroy.Operation, &models.StudioEditDetailsInput{}, destroy)
+	require.NoError(t, err)
+	s.checkSceneChanges(edit, scene.ID)
+}
+
+func TestSceneChangelogTagEdits(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	source, err := s.createTestTag(nil)
+	require.NoError(t, err)
+	target, err := s.createTestTag(nil)
+	require.NoError(t, err)
+	scene, err := s.createTestScene(&models.SceneCreateInput{Date: "2020-01-01", TagIds: []uuid.UUID{source.UUID()}})
+	require.NoError(t, err)
+	both, err := s.createTestScene(&models.SceneCreateInput{Date: "2020-01-01", TagIds: []uuid.UUID{source.UUID(), target.UUID()}})
+	require.NoError(t, err)
+
+	merge := &models.EditInput{Operation: models.OperationEnumMerge, ID: new(target.UUID()), MergeSourceIds: []uuid.UUID{source.UUID()}}
+	edit, err := s.createTestTagEdit(merge.Operation, nil, merge)
+	require.NoError(t, err)
+	s.checkSceneChanges(edit, scene.ID, both.ID)
+
+	destroy := &models.EditInput{Operation: models.OperationEnumDestroy, ID: new(target.UUID())}
+	edit, err = s.createTestTagEdit(destroy.Operation, &models.TagEditDetailsInput{}, destroy)
+	require.NoError(t, err)
+	s.checkSceneChanges(edit, scene.ID, both.ID)
+}
+
+func TestSceneChangelogPerformerEdits(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	source, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	target, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	sourceCredit := models.PerformerAppearanceInput{PerformerID: source.UUID()}
+	targetCredit := models.PerformerAppearanceInput{PerformerID: target.UUID()}
+	scene, err := s.createTestScene(&models.SceneCreateInput{Date: "2020-01-01", Performers: []models.PerformerAppearanceInput{sourceCredit}})
+	require.NoError(t, err)
+	both, err := s.createTestScene(&models.SceneCreateInput{Date: "2020-01-01", Performers: []models.PerformerAppearanceInput{sourceCredit, targetCredit}})
+	require.NoError(t, err)
+
+	merge := &models.EditInput{Operation: models.OperationEnumMerge, ID: new(target.UUID()), MergeSourceIds: []uuid.UUID{source.UUID()}}
+	edit, err := s.createTestPerformerEdit(merge.Operation, nil, merge, nil)
+	require.NoError(t, err)
+	s.checkSceneChanges(edit, scene.ID, both.ID)
+
+	destroy := &models.EditInput{Operation: models.OperationEnumDestroy, ID: new(target.UUID())}
+	edit, err = s.createTestPerformerEdit(destroy.Operation, &models.PerformerEditDetailsInput{}, destroy, nil)
+	require.NoError(t, err)
+	s.checkSceneChanges(edit, scene.ID, both.ID)
+}
+
+func TestSceneChangelogPerformerCredits(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	performer, err := s.createTestPerformer(nil)
+	require.NoError(t, err)
+	createScene := func(alias *string) string {
+		t.Helper()
+		scene, err := s.createTestScene(&models.SceneCreateInput{
+			Date:       "2020-01-01",
+			Performers: []models.PerformerAppearanceInput{{PerformerID: performer.UUID(), As: alias}},
+		})
+		require.NoError(t, err)
+		return scene.ID
+	}
+	nextName := s.generatePerformerName()
+	set := createScene(nil)
+	clearCredit := createScene(&nextName)
+	createScene(new("Unchanged credit"))
+
+	modify := &models.EditInput{Operation: models.OperationEnumModify, ID: new(performer.UUID())}
+	edit, err := s.createTestPerformerEdit(modify.Operation, nil, modify, nil)
+	require.NoError(t, err)
+	s.checkSceneChanges(edit)
+
+	edit, err = s.createTestPerformerEdit(modify.Operation, &models.PerformerEditDetailsInput{Name: &nextName}, modify,
+		&models.PerformerEditOptionsInput{SetModifyAliases: new(true)})
+	require.NoError(t, err)
+	s.checkSceneChanges(edit, set, clearCredit)
 }

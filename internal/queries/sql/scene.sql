@@ -20,10 +20,10 @@ UPDATE scenes SET deleted = true, updated_at = NOW() WHERE id = $1
 RETURNING *;
 
 -- name: DeleteSceneStudios :exec
-UPDATE scenes SET studio_id = NULL WHERE studio_id = $1;
+UPDATE scenes SET studio_id = NULL, updated_at = now() WHERE studio_id = $1;
 
 -- name: UpdateSceneStudios :exec
-UPDATE scenes SET studio_id = @target_id WHERE studio_id = @source_id;
+UPDATE scenes SET studio_id = @target_id, updated_at = now() WHERE studio_id = @source_id;
 
 -- name: FindScene :one
 SELECT * FROM scenes WHERE id = $1;
