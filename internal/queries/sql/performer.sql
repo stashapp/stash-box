@@ -116,7 +116,14 @@ SELECT location, description FROM performer_piercings WHERE performer_id = $1;
 INSERT INTO performer_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdatePerformerRedirects :exec
-UPDATE performer_redirects SET target_id = @new_performer_id WHERE target_id = @old_performer_id;
+WITH changed AS (
+    UPDATE performer_redirects
+    SET target_id = @new_performer_id
+    WHERE target_id = @old_performer_id
+    RETURNING source_id
+)
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- Performer favorites
 

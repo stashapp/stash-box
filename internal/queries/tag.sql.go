@@ -546,7 +546,14 @@ func (q *Queries) UpdateTag(ctx context.Context, arg UpdateTagParams) (Tag, erro
 }
 
 const updateTagRedirects = `-- name: UpdateTagRedirects :exec
-UPDATE tag_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE tag_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE tags SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdateTagRedirectsParams struct {

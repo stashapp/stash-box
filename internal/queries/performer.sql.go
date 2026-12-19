@@ -1188,7 +1188,14 @@ func (q *Queries) UpdatePerformer(ctx context.Context, arg UpdatePerformerParams
 }
 
 const updatePerformerRedirects = `-- name: UpdatePerformerRedirects :exec
-UPDATE performer_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE performer_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdatePerformerRedirectsParams struct {

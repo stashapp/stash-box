@@ -729,7 +729,14 @@ func (q *Queries) UpdateScene(ctx context.Context, arg UpdateSceneParams) (Scene
 }
 
 const updateSceneRedirects = `-- name: UpdateSceneRedirects :exec
-UPDATE scene_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE scene_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdateSceneRedirectsParams struct {

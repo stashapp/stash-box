@@ -670,7 +670,14 @@ func (q *Queries) UpdateStudio(ctx context.Context, arg UpdateStudioParams) (Stu
 }
 
 const updateStudioRedirects = `-- name: UpdateStudioRedirects :exec
-UPDATE studio_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE studio_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE studios SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdateStudioRedirectsParams struct {

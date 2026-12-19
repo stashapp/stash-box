@@ -64,7 +64,14 @@ WHERE (
 INSERT INTO tag_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdateTagRedirects :exec
-UPDATE tag_redirects SET target_id = @new_target_id WHERE target_id = @old_target_id;
+WITH changed AS (
+    UPDATE tag_redirects
+    SET target_id = @new_target_id
+    WHERE target_id = @old_target_id
+    RETURNING source_id
+)
+UPDATE tags SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- name: FindTagWithRedirect :many
 SELECT T.* FROM tags T

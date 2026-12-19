@@ -132,7 +132,14 @@ INSERT INTO scene_images (scene_id, image_id) VALUES ($1, $2);
 INSERT INTO scene_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdateSceneRedirects :exec
-UPDATE scene_redirects SET target_id = @new_target_id WHERE target_id = @old_target_id;
+WITH changed AS (
+    UPDATE scene_redirects
+    SET target_id = @new_target_id
+    WHERE target_id = @old_target_id
+    RETURNING source_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- name: FindSceneAppearancesByIds :many
 -- Get performer appearances for multiple scenes

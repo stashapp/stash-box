@@ -525,3 +525,76 @@ func TestPerformerChangelogIgnoresSceneMembership(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, changes)
 }
+
+func TestChangelogChainedMerges(t *testing.T) {
+	for _, feed := range []string{"sceneChangelog", "performerChangelog", "studioChangelog", "tagChangelog"} {
+		t.Run(feed, func(t *testing.T) {
+			s := createChangelogTestRunner(t)
+			create := func() uuid.UUID {
+				t.Helper()
+				var entity interface{ UUID() uuid.UUID }
+				var err error
+				switch feed {
+				case "sceneChangelog":
+					entity, err = s.createTestScene(nil)
+				case "performerChangelog":
+					entity, err = s.createTestPerformer(nil)
+				case "studioChangelog":
+					entity, err = s.createTestStudio(nil)
+				case "tagChangelog":
+					entity, err = s.createTestTag(nil)
+				}
+				require.NoError(t, err)
+				return entity.UUID()
+			}
+			merge := func(source, target uuid.UUID) {
+				t.Helper()
+				input := &models.EditInput{Operation: models.OperationEnumMerge, ID: &target, MergeSourceIds: []uuid.UUID{source}}
+				var edit *models.Edit
+				var err error
+				switch feed {
+				case "sceneChangelog":
+					edit, err = s.createTestSceneEdit(input.Operation, nil, input)
+				case "performerChangelog":
+					edit, err = s.createTestPerformerEdit(input.Operation, nil, input, nil)
+				case "studioChangelog":
+					edit, err = s.createTestStudioEdit(input.Operation, nil, input)
+				case "tagChangelog":
+					edit, err = s.createTestTagEdit(input.Operation, nil, input)
+				}
+				require.NoError(t, err)
+				_, err = s.approveEdit(edit.ID)
+				require.NoError(t, err)
+			}
+
+			// An unrelated redirect must stay out of the second poll.
+			merge(create(), create())
+			a, b, c := create(), create(), create()
+			merge(a, b)
+			first, err := s.client.changelog(feed, changelogEpoch, nil, nil)
+			require.NoError(t, err)
+			original := findChange(first, a.String())
+			require.NotNil(t, original)
+			require.Equal(t, new(b.String()), original.RedirectTo)
+
+			// Resume from the end of the first poll, after both A and B.
+			last := first[len(first)-1]
+			afterID := uuid.FromStringOrNil(last.ID)
+			merge(b, c)
+			changes, err := s.client.changelog(feed, last.UpdatedAt, &afterID, nil)
+			require.NoError(t, err)
+			for _, source := range []uuid.UUID{a, b} {
+				row := findChange(changes, source.String())
+				require.NotNil(t, row, "missing redirect for %s", source)
+				assert.True(t, row.Deleted)
+				assert.Equal(t, new(c.String()), row.RedirectTo)
+				assert.NotEqual(t, original.UpdatedAt, row.UpdatedAt)
+			}
+			target := findChange(changes, c.String())
+			require.NotNil(t, target)
+			assert.False(t, target.Deleted)
+			assert.Nil(t, target.RedirectTo)
+			assert.Len(t, changes, 3)
+		})
+	}
+}
