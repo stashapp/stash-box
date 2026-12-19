@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -60,6 +61,10 @@ func (s *Scene) FindByID(ctx context.Context, id uuid.UUID) (*models.Scene, erro
 		return nil, errutil.IgnoreNotFound(err)
 	}
 	return converter.SceneToModelPtr(scene), nil
+}
+
+func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	return s.queries.SceneChangelog(ctx, since, afterID, limit)
 }
 
 func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {

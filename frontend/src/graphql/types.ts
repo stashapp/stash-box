@@ -348,6 +348,19 @@ export type EditVoteInput = {
   vote: VoteTypeEnum;
 };
 
+/**
+ * Latest state per ID, excluding hard deletes and their cascades.
+ * For the next page, pass the last row's updated_at and id as since and after_id.
+ * Overlap polls and deduplicate by (id, updated_at) to catch late commits.
+ */
+export type EntityChange = {
+  __typename: 'EntityChange';
+  deleted: Scalars['Boolean']['output'];
+  id: Scalars['ID']['output'];
+  redirect_to?: Maybe<Scalars['ID']['output']>;
+  updated_at: Scalars['Time']['output'];
+};
+
 export enum EthnicityEnum {
   ASIAN = 'ASIAN',
   BLACK = 'BLACK',
@@ -1817,6 +1830,8 @@ export type Query = {
   imageTypeGroups: Array<ImageTypeGroup>;
   /** Returns currently authenticated user */
   me?: Maybe<User>;
+  /** Find performers changed since the cursor. See EntityChange for polling details. */
+  performerChangelog: Array<EntityChange>;
   queryEdits: QueryEditsResultType;
   queryExistingPerformer: QueryExistingPerformerResult;
   queryExistingScene: QueryExistingSceneResult;
@@ -1832,6 +1847,8 @@ export type Query = {
   /** The moderator review feed: categorized performer images no moderator has signed off on yet, newest categorization first. */
   queryUnorganizedImages: QueryUnorganizedImagesResultType;
   queryUsers: QueryUsersResultType;
+  /** Find scenes changed since the cursor. See EntityChange for polling details. */
+  sceneChangelog: Array<EntityChange>;
   /** @deprecated Use searchPerformers */
   searchPerformer: Array<Performer>;
   searchPerformers: QueryPerformersResultType;
@@ -1840,6 +1857,10 @@ export type Query = {
   searchScenes: QueryScenesResultType;
   searchStudio: Array<Studio>;
   searchTag: Array<Tag>;
+  /** Find studios changed since the cursor. See EntityChange for polling details. */
+  studioChangelog: Array<EntityChange>;
+  /** Find tags changed since the cursor. See EntityChange for polling details. */
+  tagChangelog: Array<EntityChange>;
   version: Version;
 };
 
@@ -1969,6 +1990,14 @@ export type QueryImageTypeGroupsArgs = {
 
 
 /** The query root for this schema */
+export type QueryPerformerChangelogArgs = {
+  after_id?: InputMaybe<Scalars['ID']['input']>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  since: Scalars['Time']['input'];
+};
+
+
+/** The query root for this schema */
 export type QueryQueryEditsArgs = {
   input: EditQueryInput;
 };
@@ -2035,6 +2064,14 @@ export type QueryQueryUsersArgs = {
 
 
 /** The query root for this schema */
+export type QuerySceneChangelogArgs = {
+  after_id?: InputMaybe<Scalars['ID']['input']>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  since: Scalars['Time']['input'];
+};
+
+
+/** The query root for this schema */
 export type QuerySearchPerformerArgs = {
   limit?: InputMaybe<Scalars['Int']['input']>;
   term: Scalars['String']['input'];
@@ -2078,6 +2115,22 @@ export type QuerySearchStudioArgs = {
 export type QuerySearchTagArgs = {
   limit?: InputMaybe<Scalars['Int']['input']>;
   term: Scalars['String']['input'];
+};
+
+
+/** The query root for this schema */
+export type QueryStudioChangelogArgs = {
+  after_id?: InputMaybe<Scalars['ID']['input']>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  since: Scalars['Time']['input'];
+};
+
+
+/** The query root for this schema */
+export type QueryTagChangelogArgs = {
+  after_id?: InputMaybe<Scalars['ID']['input']>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  since: Scalars['Time']['input'];
 };
 
 export type QueryEditsResultType = {

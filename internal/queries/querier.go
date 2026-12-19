@@ -380,6 +380,8 @@ type Querier interface {
 	SoftDeleteStudio(ctx context.Context, id uuid.UUID) (Studio, error)
 	SoftDeleteTag(ctx context.Context, id uuid.UUID) (Tag, error)
 	SubmittedHashExists(ctx context.Context, arg SubmittedHashExistsParams) (bool, error)
+	// Image ranking changes can affect the thumbnail of every linked performer.
+	TouchPerformersByImage(ctx context.Context, imageID uuid.UUID) error
 	TriggerDownvoteEditNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerEditCommentNotifications(ctx context.Context, id uuid.UUID) error
 	TriggerFailedEditNotifications(ctx context.Context, id uuid.UUID) error

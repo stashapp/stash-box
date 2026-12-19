@@ -167,7 +167,7 @@ func (q *Queries) DeleteScenePerformers(ctx context.Context, sceneID uuid.UUID) 
 }
 
 const deleteSceneStudios = `-- name: DeleteSceneStudios :exec
-UPDATE scenes SET studio_id = NULL WHERE studio_id = $1
+UPDATE scenes SET studio_id = NULL, updated_at = now() WHERE studio_id = $1
 `
 
 func (q *Queries) DeleteSceneStudios(ctx context.Context, studioID uuid.NullUUID) error {
@@ -679,7 +679,14 @@ func (q *Queries) UpdateScene(ctx context.Context, arg UpdateSceneParams) (Scene
 }
 
 const updateSceneRedirects = `-- name: UpdateSceneRedirects :exec
-UPDATE scene_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE scene_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdateSceneRedirectsParams struct {
@@ -693,7 +700,7 @@ func (q *Queries) UpdateSceneRedirects(ctx context.Context, arg UpdateSceneRedir
 }
 
 const updateSceneStudios = `-- name: UpdateSceneStudios :exec
-UPDATE scenes SET studio_id = $1 WHERE studio_id = $2
+UPDATE scenes SET studio_id = $1, updated_at = now() WHERE studio_id = $2
 `
 
 type UpdateSceneStudiosParams struct {

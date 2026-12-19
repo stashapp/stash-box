@@ -13,10 +13,15 @@ import (
 )
 
 const clearScenePerformerAlias = `-- name: ClearScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = NULL
-WHERE performer_id = $1
-AND "as" = $2
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = NULL
+    WHERE performer_id = $1
+    AND "as" = $2
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type ClearScenePerformerAliasParams struct {
@@ -239,7 +244,12 @@ func (q *Queries) DeletePerformerPiercings(ctx context.Context, performerID uuid
 }
 
 const deletePerformerScenes = `-- name: DeletePerformerScenes :exec
-DELETE FROM scene_performers WHERE performer_id = $1
+WITH changed AS (
+    DELETE FROM scene_performers WHERE performer_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 func (q *Queries) DeletePerformerScenes(ctx context.Context, performerID uuid.UUID) error {
@@ -938,10 +948,15 @@ func (q *Queries) GetPerformerURLs(ctx context.Context, performerID uuid.UUID) (
 }
 
 const reassignPerformerAliases = `-- name: ReassignPerformerAliases :exec
-UPDATE scene_performers
-SET performer_id = $1
-WHERE scene_performers.performer_id = $2
-AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = $1)
+WITH changed AS (
+    UPDATE scene_performers
+    SET performer_id = $1
+    WHERE scene_performers.performer_id = $2
+    AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = $1)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type ReassignPerformerAliasesParams struct {
@@ -976,10 +991,15 @@ func (q *Queries) ReassignPerformerFavorites(ctx context.Context, arg ReassignPe
 }
 
 const setScenePerformerAlias = `-- name: SetScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = $2
-WHERE performer_id = $1
-AND "as" IS NULL
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = $2
+    WHERE performer_id = $1
+    AND "as" IS NULL
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type SetScenePerformerAliasParams struct {
@@ -1024,6 +1044,17 @@ func (q *Queries) SoftDeletePerformer(ctx context.Context, id uuid.UUID) (Perfor
 		&i.Deathdate,
 	)
 	return i, err
+}
+
+const touchPerformersByImage = `-- name: TouchPerformersByImage :exec
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT performer_id FROM performer_images WHERE image_id = $1)
+`
+
+// Image ranking changes can affect the thumbnail of every linked performer.
+func (q *Queries) TouchPerformersByImage(ctx context.Context, imageID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchPerformersByImage, imageID)
+	return err
 }
 
 const updatePerformer = `-- name: UpdatePerformer :one
@@ -1107,7 +1138,14 @@ func (q *Queries) UpdatePerformer(ctx context.Context, arg UpdatePerformerParams
 }
 
 const updatePerformerRedirects = `-- name: UpdatePerformerRedirects :exec
-UPDATE performer_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE performer_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdatePerformerRedirectsParams struct {

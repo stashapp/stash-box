@@ -3,6 +3,7 @@ package tag
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/gofrs/uuid"
 
@@ -48,6 +49,10 @@ func (s *Tag) FindByID(ctx context.Context, id uuid.UUID) (*models.Tag, error) {
 // Find is an alias for FindByID to match repository interface
 func (s *Tag) Find(ctx context.Context, id uuid.UUID) (*models.Tag, error) {
 	return s.FindByID(ctx, id)
+}
+
+func (s *Tag) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	return s.queries.TagChangelog(ctx, since, afterID, limit)
 }
 
 func (s *Tag) FindByName(ctx context.Context, name string) (*models.Tag, error) {

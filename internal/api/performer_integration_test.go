@@ -1467,16 +1467,18 @@ func (s *performerTestRunner) testQueryPerformersByAgeAndBirthYear() {
 }
 
 func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
-	// Test that performers with 0 scenes are returned when sorting by SCENE_COUNT
+	// Limit the sort checks to these two performers.
+	prefix := s.generatePerformerName() + "-scene-count-"
+
 	// Create performer with no scenes
 	performerWithNoScenes, err := s.createTestPerformer(&models.PerformerCreateInput{
-		Name: s.generatePerformerName(),
+		Name: prefix + "A",
 	})
 	assert.NoError(s.t, err)
 
 	// Create performer with scenes
 	performerWithScenes, err := s.createTestPerformer(&models.PerformerCreateInput{
-		Name: s.generatePerformerName(),
+		Name: prefix + "B",
 	})
 	assert.NoError(s.t, err)
 
@@ -1515,8 +1517,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 
 	// Query performers sorted by SCENE_COUNT DESC (most scenes first)
 	result, err := s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
+		Name:      &prefix,
 		Direction: models.SortDirectionEnumDesc,
 		Sort:      models.PerformerSortEnumSceneCount,
 	})
@@ -1548,8 +1549,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 
 	// Query performers sorted by SCENE_COUNT ASC (fewest scenes first)
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
+		Name:      &prefix,
 		Direction: models.SortDirectionEnumAsc,
 		Sort:      models.PerformerSortEnumSceneCount,
 	})
@@ -1579,8 +1579,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 
 	// Test sorting by DEBUT
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
+		Name:      &prefix,
 		Direction: models.SortDirectionEnumAsc,
 		Sort:      models.PerformerSortEnumDebut,
 	})
@@ -1605,8 +1604,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 
 	// Test sorting by LAST_SCENE
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
+		Name:      &prefix,
 		Direction: models.SortDirectionEnumDesc,
 		Sort:      models.PerformerSortEnumLastScene,
 	})
@@ -1614,9 +1612,8 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 
 	assertDatedBeforeUndated(result, models.PerformerSortEnumLastScene)
 
-	// Verify count matches actual performer count
-	totalCount := len(result.Performers)
-	assert.Equal(s.t, result.Count, totalCount, "Count field should match number of performers returned")
+	assert.Equal(s.t, 2, result.Count)
+	assert.Len(s.t, result.Performers, result.Count)
 }
 
 func TestQueryPerformers(t *testing.T) {

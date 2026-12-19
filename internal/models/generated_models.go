@@ -232,6 +232,16 @@ type EditVoteInput struct {
 	Vote VoteTypeEnum `json:"vote"`
 }
 
+// Latest state per ID, excluding hard deletes and their cascades.
+// For the next page, pass the last row's updated_at and id as since and after_id.
+// Overlap polls and deduplicate by (id, updated_at) to catch late commits.
+type EntityChange struct {
+	ID         uuid.UUID  `json:"id"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	Deleted    bool       `json:"deleted"`
+	RedirectTo *uuid.UUID `json:"redirect_to,omitempty"`
+}
+
 type EyeColorCriterionInput struct {
 	Value    *EyeColorEnum     `json:"value,omitempty"`
 	Modifier CriterionModifier `json:"modifier"`

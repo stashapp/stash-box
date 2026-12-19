@@ -82,7 +82,12 @@ func (q *Queries) DeleteSceneTagsByScene(ctx context.Context, sceneID uuid.UUID)
 }
 
 const deleteSceneTagsByTag = `-- name: DeleteSceneTagsByTag :exec
-DELETE FROM scene_tags WHERE tag_id = $1
+WITH changed AS (
+    DELETE FROM scene_tags WHERE tag_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 func (q *Queries) DeleteSceneTagsByTag(ctx context.Context, tagID uuid.UUID) error {
@@ -435,10 +440,15 @@ func (q *Queries) SoftDeleteTag(ctx context.Context, id uuid.UUID) (Tag, error) 
 }
 
 const updateSceneTagsForMerge = `-- name: UpdateSceneTagsForMerge :exec
-UPDATE scene_tags
-SET tag_id = $1
-WHERE scene_tags.tag_id = $2
-AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = $1)
+WITH changed AS (
+    UPDATE scene_tags
+    SET tag_id = $1
+    WHERE scene_tags.tag_id = $2
+    AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = $1)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type UpdateSceneTagsForMergeParams struct {
@@ -486,7 +496,14 @@ func (q *Queries) UpdateTag(ctx context.Context, arg UpdateTagParams) (Tag, erro
 }
 
 const updateTagRedirects = `-- name: UpdateTagRedirects :exec
-UPDATE tag_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE tag_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE tags SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdateTagRedirectsParams struct {

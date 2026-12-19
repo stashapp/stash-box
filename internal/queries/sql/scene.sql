@@ -20,10 +20,10 @@ UPDATE scenes SET deleted = true, updated_at = NOW() WHERE id = $1
 RETURNING *;
 
 -- name: DeleteSceneStudios :exec
-UPDATE scenes SET studio_id = NULL WHERE studio_id = $1;
+UPDATE scenes SET studio_id = NULL, updated_at = now() WHERE studio_id = $1;
 
 -- name: UpdateSceneStudios :exec
-UPDATE scenes SET studio_id = @target_id WHERE studio_id = @source_id;
+UPDATE scenes SET studio_id = @target_id, updated_at = now() WHERE studio_id = @source_id;
 
 -- name: FindScene :one
 SELECT * FROM scenes WHERE id = $1;
@@ -132,7 +132,14 @@ INSERT INTO scene_images (scene_id, image_id) VALUES ($1, $2);
 INSERT INTO scene_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdateSceneRedirects :exec
-UPDATE scene_redirects SET target_id = @new_target_id WHERE target_id = @old_target_id;
+WITH changed AS (
+    UPDATE scene_redirects
+    SET target_id = @new_target_id
+    WHERE target_id = @old_target_id
+    RETURNING source_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- name: FindSceneAppearancesByIds :many
 -- Get performer appearances for multiple scenes

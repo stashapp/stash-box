@@ -106,7 +106,14 @@ WHERE UPPER(sa.alias) = UPPER($1) AND s.deleted = false;
 INSERT INTO studio_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdateStudioRedirects :exec
-UPDATE studio_redirects SET target_id = @new_target_id WHERE target_id = @old_target_id;
+WITH changed AS (
+    UPDATE studio_redirects
+    SET target_id = @new_target_id
+    WHERE target_id = @old_target_id
+    RETURNING source_id
+)
+UPDATE studios SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- name: FindStudioWithRedirect :one
 SELECT S.* FROM studios S
