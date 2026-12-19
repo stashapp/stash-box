@@ -15,7 +15,7 @@ type Query {
   """
   findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
   queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
-  """Incremental feed of performers changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find performers changed since the cursor. See EntityChange for polling details."""
   performerChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Studios ####
@@ -31,7 +31,7 @@ type Query {
   """
   findStudios(ids: [ID!]!): [Studio]! @hasRole(role: READ)
   queryStudios(input: StudioQueryInput!): QueryStudiosResultType! @hasRole(role: READ)
-  """Incremental feed of studios changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find studios changed since the cursor. See EntityChange for polling details."""
   studioChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Tags ####
@@ -53,7 +53,7 @@ type Query {
   """Find a tag category by ID"""
   findTagCategory(id: ID!): TagCategory @hasRole(role: READ)
   queryTagCategories: QueryTagCategoriesResultType! @hasRole(role: READ)
-  """Incremental feed of tags changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find tags changed since the cursor. See EntityChange for polling details."""
   tagChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Scenes ####
@@ -73,7 +73,7 @@ type Query {
   findScenesBySceneFingerprints(fingerprints: [[FingerprintQueryInput!]!]!): [[Scene]!]! @hasRole(role: READ)
 
   queryScenes(input: SceneQueryInput!): QueryScenesResultType! @hasRole(role: READ)
-  """Incremental feed of scenes changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find scenes changed since the cursor. See EntityChange for polling details."""
   sceneChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   """Find an external site by ID"""

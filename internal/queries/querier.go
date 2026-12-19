@@ -341,8 +341,6 @@ type Querier interface {
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
 	MoveSceneFingerprintSubmissions(ctx context.Context, arg MoveSceneFingerprintSubmissionsParams) ([]uuid.UUID, error)
 	PendingImageFileDeletions(ctx context.Context, imageID uuid.UUID) ([]uuid.UUID, error)
-	// Keyset-paginated feed of performers changed since (since, after_id), including
-	// tombstones. redirect_to is the surviving performer for merged-away performers.
 	PerformerChangelog(ctx context.Context, arg PerformerChangelogParams) ([]PerformerChangelogRow, error)
 	// Prepare a fingerprint move by dropping reports and dupe fingerprint submissions
 	PruneSceneFingerprintsForMove(ctx context.Context, arg PruneSceneFingerprintsForMoveParams) ([]PruneSceneFingerprintsForMoveRow, error)
@@ -365,8 +363,6 @@ type Querier interface {
 	// Lock the match and its source while clearing their countdowns. If cleanup
 	// already deleted the match, the caller can store the upload as a new image.
 	ReuseImageByChecksum(ctx context.Context, checksum string) (ReuseImageByChecksumRow, error)
-	// Keyset-paginated feed of scenes changed since (since, after_id), including
-	// tombstones. redirect_to is the surviving scene for merged-away scenes.
 	SceneChangelog(ctx context.Context, arg SceneChangelogParams) ([]SceneChangelogRow, error)
 	SetEditCommentHidden(ctx context.Context, arg SetEditCommentHiddenParams) (EditComment, error)
 	SetImageFileMetadata(ctx context.Context, arg SetImageFileMetadataParams) (Image, error)
@@ -385,12 +381,8 @@ type Querier interface {
 	SoftDeleteScene(ctx context.Context, id uuid.UUID) (Scene, error)
 	SoftDeleteStudio(ctx context.Context, id uuid.UUID) (Studio, error)
 	SoftDeleteTag(ctx context.Context, id uuid.UUID) (Tag, error)
-	// Keyset-paginated feed of studios changed since (since, after_id), including
-	// tombstones. redirect_to is the surviving studio for merged-away studios.
 	StudioChangelog(ctx context.Context, arg StudioChangelogParams) ([]StudioChangelogRow, error)
 	SubmittedHashExists(ctx context.Context, arg SubmittedHashExistsParams) (bool, error)
-	// Keyset-paginated feed of tags changed since (since, after_id), including
-	// tombstones. redirect_to is the surviving tag for merged-away tags.
 	TagChangelog(ctx context.Context, arg TagChangelogParams) ([]TagChangelogRow, error)
 	// Image ranking changes can affect the thumbnail of every linked performer.
 	TouchPerformersByImage(ctx context.Context, imageID uuid.UUID) error

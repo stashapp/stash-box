@@ -59,11 +59,9 @@ func (s *Performer) FindByID(ctx context.Context, id uuid.UUID) (*models.Perform
 	return converter.PerformerToModelPtr(performer), nil
 }
 
-// Changelog returns performers changed since the (since, afterID) keyset cursor,
-// including deleted/merged performers, ordered by (updated_at, id) for pagination.
 func (s *Performer) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
 	rows, err := s.queries.PerformerChangelog(ctx, queries.PerformerChangelogParams{
-		Since:   since,
+		Since:   since.UTC(),
 		AfterID: afterID,
 		Limit:   limit,
 	})

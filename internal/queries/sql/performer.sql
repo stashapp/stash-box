@@ -249,8 +249,6 @@ SELECT performer_id, location, description FROM performer_piercings WHERE perfor
 SELECT performer_id, url, site_id FROM performer_urls WHERE performer_id = ANY(sqlc.arg(performer_ids)::UUID[]);
 
 -- name: PerformerChangelog :many
--- Keyset-paginated feed of performers changed since (since, after_id), including
--- tombstones. redirect_to is the surviving performer for merged-away performers.
 SELECT P.id, P.updated_at, P.deleted, R.target_id AS redirect_to
 FROM performers P
 LEFT JOIN performer_redirects R ON R.source_id = P.id

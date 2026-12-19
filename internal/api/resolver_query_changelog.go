@@ -15,10 +15,8 @@ const (
 	maxChangelogLimit     = 10000
 )
 
-// changelogArgs normalises the optional cursor/limit args shared by every
-// *Changelog query. after_id is the keyset tiebreaker (nil → the zero UUID, so
-// the first page starts at the beginning of the since timestamp).
 func changelogArgs(afterID *uuid.UUID, limit *int) (uuid.UUID, int32, error) {
+	// Start before all IDs at the cursor timestamp when after_id is omitted.
 	after := uuid.Nil
 	if afterID != nil {
 		after = *afterID

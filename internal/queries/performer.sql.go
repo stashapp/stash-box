@@ -970,8 +970,6 @@ type PerformerChangelogRow struct {
 	RedirectTo uuid.NullUUID `db:"redirect_to" json:"redirect_to"`
 }
 
-// Keyset-paginated feed of performers changed since (since, after_id), including
-// tombstones. redirect_to is the surviving performer for merged-away performers.
 func (q *Queries) PerformerChangelog(ctx context.Context, arg PerformerChangelogParams) ([]PerformerChangelogRow, error) {
 	rows, err := q.db.Query(ctx, performerChangelog, arg.Since, arg.AfterID, arg.Limit)
 	if err != nil {

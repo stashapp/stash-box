@@ -462,8 +462,6 @@ type TagChangelogRow struct {
 	RedirectTo uuid.NullUUID `db:"redirect_to" json:"redirect_to"`
 }
 
-// Keyset-paginated feed of tags changed since (since, after_id), including
-// tombstones. redirect_to is the surviving tag for merged-away tags.
 func (q *Queries) TagChangelog(ctx context.Context, arg TagChangelogParams) ([]TagChangelogRow, error) {
 	rows, err := q.db.Query(ctx, tagChangelog, arg.Since, arg.AfterID, arg.Limit)
 	if err != nil {

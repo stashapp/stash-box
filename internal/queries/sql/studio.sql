@@ -160,8 +160,6 @@ UPDATE studio_favorites
   );
 
 -- name: StudioChangelog :many
--- Keyset-paginated feed of studios changed since (since, after_id), including
--- tombstones. redirect_to is the surviving studio for merged-away studios.
 SELECT S.id, S.updated_at, S.deleted, R.target_id AS redirect_to
 FROM studios S
 LEFT JOIN studio_redirects R ON R.source_id = S.id

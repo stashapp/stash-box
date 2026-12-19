@@ -615,8 +615,6 @@ type StudioChangelogRow struct {
 	RedirectTo uuid.NullUUID `db:"redirect_to" json:"redirect_to"`
 }
 
-// Keyset-paginated feed of studios changed since (since, after_id), including
-// tombstones. redirect_to is the surviving studio for merged-away studios.
 func (q *Queries) StudioChangelog(ctx context.Context, arg StudioChangelogParams) ([]StudioChangelogRow, error) {
 	rows, err := q.db.Query(ctx, studioChangelog, arg.Since, arg.AfterID, arg.Limit)
 	if err != nil {

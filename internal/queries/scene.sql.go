@@ -626,8 +626,6 @@ type SceneChangelogRow struct {
 	RedirectTo uuid.NullUUID `db:"redirect_to" json:"redirect_to"`
 }
 
-// Keyset-paginated feed of scenes changed since (since, after_id), including
-// tombstones. redirect_to is the surviving scene for merged-away scenes.
 func (q *Queries) SceneChangelog(ctx context.Context, arg SceneChangelogParams) ([]SceneChangelogRow, error) {
 	rows, err := q.db.Query(ctx, sceneChangelog, arg.Since, arg.AfterID, arg.Limit)
 	if err != nil {

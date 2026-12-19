@@ -63,11 +63,9 @@ func (s *Scene) FindByID(ctx context.Context, id uuid.UUID) (*models.Scene, erro
 	return converter.SceneToModelPtr(scene), nil
 }
 
-// Changelog returns scenes changed since the (since, afterID) keyset cursor,
-// including deleted/merged scenes, ordered by (updated_at, id) for pagination.
 func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
 	rows, err := s.queries.SceneChangelog(ctx, queries.SceneChangelogParams{
-		Since:   since,
+		Since:   since.UTC(),
 		AfterID: afterID,
 		Limit:   limit,
 	})

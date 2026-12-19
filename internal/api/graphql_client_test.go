@@ -325,8 +325,6 @@ type entityChange struct {
 	RedirectTo *string `json:"redirect_to"`
 }
 
-// changelog queries one of the *Changelog feeds. field is the query name, e.g.
-// "sceneChangelog". afterID/limit may be nil to send null.
 func (c *graphqlClient) changelog(field, since string, afterID *uuid.UUID, limit *int) ([]entityChange, error) {
 	q := `
 	query Changelog($since: Time!, $after_id: ID, $limit: Int) {

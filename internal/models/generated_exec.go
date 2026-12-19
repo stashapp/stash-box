@@ -6159,18 +6159,19 @@ input URLInput {
 }
 
 """
-Latest state of a changed entity. Fetch tracked IDs with the corresponding
-find query. A merged entity has deleted set to true and redirect_to set to
-the surviving ID.
+Each changelog returns the latest state per ID, including soft deletes.
+Merged IDs have deleted set to true and redirect_to set to the surviving ID.
+Hard deletes and their cascading changes are excluded. Use the corresponding
+find query to fetch details for IDs you track.
 
-For each feed, pass the last row's exact updated_at and id as since and
-after_id to fetch the next page. Save the newest timestamp only after
-processing all pages successfully.
+Results are ordered by updated_at and id. The page limit is 1–10000 (default
+5000). Omit after_id to include changes at the since timestamp. For the next
+page, pass the last row's exact updated_at and id as since and after_id.
+Save each feed's newest timestamp after processing all pages successfully.
 
-Updates are timestamped before commit. To reduce missed late commits,
+Transactions get timestamps before they commit. To catch late commits,
 start the next poll five minutes before the saved timestamp, omit after_id,
-and deduplicate by (id, updated_at) across polls. Transactions that take
-longer than the overlap can still be missed.
+and deduplicate by (id, updated_at). Longer transactions can still be missed.
 """
 type EntityChange {
   id: ID!
@@ -7620,7 +7621,7 @@ type Query {
   """
   findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
   queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
-  """Incremental feed of performers changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find performers changed since the cursor. See EntityChange for polling details."""
   performerChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Studios ####
@@ -7636,7 +7637,7 @@ type Query {
   """
   findStudios(ids: [ID!]!): [Studio]! @hasRole(role: READ)
   queryStudios(input: StudioQueryInput!): QueryStudiosResultType! @hasRole(role: READ)
-  """Incremental feed of studios changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find studios changed since the cursor. See EntityChange for polling details."""
   studioChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Tags ####
@@ -7658,7 +7659,7 @@ type Query {
   """Find a tag category by ID"""
   findTagCategory(id: ID!): TagCategory @hasRole(role: READ)
   queryTagCategories: QueryTagCategoriesResultType! @hasRole(role: READ)
-  """Incremental feed of tags changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find tags changed since the cursor. See EntityChange for polling details."""
   tagChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Scenes ####
@@ -7678,7 +7679,7 @@ type Query {
   findScenesBySceneFingerprints(fingerprints: [[FingerprintQueryInput!]!]!): [[Scene]!]! @hasRole(role: READ)
 
   queryScenes(input: SceneQueryInput!): QueryScenesResultType! @hasRole(role: READ)
-  """Incremental feed of scenes changed since a keyset cursor. Limit 1–10000, default 5000. See EntityChange for polling."""
+  """Find scenes changed since the cursor. See EntityChange for polling details."""
   sceneChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   """Find an external site by ID"""

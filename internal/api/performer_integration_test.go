@@ -1467,7 +1467,7 @@ func (s *performerTestRunner) testQueryPerformersByAgeAndBirthYear() {
 }
 
 func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
-	// Keep both fixtures on the first page regardless of the other performers in the test database.
+	// Limit the sort checks to these two performers.
 	prefix := s.generatePerformerName() + "-scene-count-"
 
 	// Create performer with no scenes

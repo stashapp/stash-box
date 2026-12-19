@@ -48,11 +48,9 @@ func (s *Studio) FindByID(ctx context.Context, id uuid.UUID) (*models.Studio, er
 	return converter.StudioToModelPtr(studio), nil
 }
 
-// Changelog returns studios changed since the (since, afterID) keyset cursor,
-// including deleted/merged studios, ordered by (updated_at, id) for pagination.
 func (s *Studio) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
 	rows, err := s.queries.StudioChangelog(ctx, queries.StudioChangelogParams{
-		Since:   since,
+		Since:   since.UTC(),
 		AfterID: afterID,
 		Limit:   limit,
 	})

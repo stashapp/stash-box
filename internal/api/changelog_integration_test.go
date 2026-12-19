@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// changelogEpoch is a since value far enough in the past to return everything.
 const changelogEpoch = "1970-01-01T00:00:00Z"
 
 type changelogTestRunner struct {
@@ -35,10 +34,7 @@ func findChange(changes []entityChange, id string) *entityChange {
 	return nil
 }
 
-// sceneCursor creates a sentinel scene and returns a keyset cursor positioned at
-// it. Scenes created afterwards get strictly greater updated_at (separate
-// transactions -> distinct now()), so the cursor cleanly excludes the sentinel
-// and isolates the test from data created by earlier tests sharing the DB.
+// Use a new scene's database timestamp to skip changes from earlier tests.
 func (s *changelogTestRunner) sceneCursor() (since string, afterID uuid.UUID) {
 	sentinelScene, err := s.createTestScene(nil)
 	assert.NoError(s.t, err)
@@ -77,10 +73,6 @@ func (s *changelogTestRunner) testSceneChangelogCursor() {
 	}
 }
 
-// testSceneChangelogPagination walks the feed one row at a time and asserts that
-// every created scene is returned exactly once. Completeness + no duplicates is
-// a full end-to-end check of the (updated_at, id) keyset: a skip breaks
-// completeness, a repeat breaks uniqueness.
 func (s *changelogTestRunner) testSceneChangelogPagination() {
 	since, afterID := s.sceneCursor()
 
@@ -169,8 +161,6 @@ func (s *changelogTestRunner) testSceneChangelogMerge() {
 	}
 }
 
-// testEntityChangelogs exercises the performer/studio/tag feeds, which share the
-// resolver/query/index pattern with scenes.
 func (s *changelogTestRunner) testEntityChangelogs() {
 	performer, err := s.createTestPerformer(nil)
 	assert.NoError(s.t, err)
@@ -200,6 +190,37 @@ func (s *changelogTestRunner) testChangelogRequiresRead() {
 
 func TestSceneChangelogCursor(t *testing.T) {
 	createChangelogTestRunner(t).testSceneChangelogCursor()
+}
+
+func TestChangelogTimezoneOffsets(t *testing.T) {
+	s := createChangelogTestRunner(t)
+	since, afterID := s.sceneCursor()
+	cursor, err := time.Parse(time.RFC3339Nano, since)
+	require.NoError(t, err)
+
+	_, err = s.createTestScene(nil)
+	require.NoError(t, err)
+	_, err = s.createTestPerformer(nil)
+	require.NoError(t, err)
+	_, err = s.createTestStudio(nil)
+	require.NoError(t, err)
+	_, err = s.createTestTag(nil)
+	require.NoError(t, err)
+
+	for _, feed := range []string{"sceneChangelog", "performerChangelog", "studioChangelog", "tagChangelog"} {
+		t.Run(feed, func(t *testing.T) {
+			want, err := s.client.changelog(feed, since, &afterID, nil)
+			require.NoError(t, err)
+			require.Len(t, want, 1)
+
+			for _, hours := range []int{2, -5} {
+				offset := cursor.In(time.FixedZone("", hours*3600)).Format(time.RFC3339Nano)
+				got, err := s.client.changelog(feed, offset, &afterID, nil)
+				require.NoError(t, err)
+				assert.Equal(t, want, got, "cursor %s", offset)
+			}
+		})
+	}
 }
 
 func TestSceneChangelogPagination(t *testing.T) {
@@ -252,8 +273,7 @@ func TestSceneChangelogUpdate(t *testing.T) {
 	assert.Equal(t, scene.ID, changes[0].ID)
 }
 
-// All scenes changed by one edit share a timestamp. Fetch one at a time to
-// exercise the ID tiebreaker and check that unrelated scenes stay out.
+// One edit gives all affected scenes the same timestamp. Page by ID to break ties.
 func (s *changelogTestRunner) checkSceneChanges(edit *models.Edit, ids ...string) {
 	s.t.Helper()
 	since, afterID := s.sceneCursor()
@@ -372,8 +392,6 @@ func TestSceneChangelogPerformerCredits(t *testing.T) {
 	s.checkSceneChanges(edit, set, clearCredit)
 }
 
-// performerCursor places a sentinel after the test fixtures so only subsequent
-// changes appear in this poll.
 func (s *changelogTestRunner) performerCursor() (string, uuid.UUID) {
 	s.t.Helper()
 	p, err := s.resolver.Mutation().PerformerCreate(s.ctx, models.PerformerCreateInput{Name: s.generatePerformerName()})
@@ -427,7 +445,7 @@ func TestPerformerChangelogMergePagination(t *testing.T) {
 	_, err = s.approveEdit(edit.ID)
 	require.NoError(t, err)
 
-	// A merge updates both rows in one transaction. Only the ID distinguishes their cursors.
+	// Both sides of the merge share a timestamp.
 	ids := []string{source.ID, target.ID}
 	slices.Sort(ids)
 	for i, id := range ids {
@@ -577,7 +595,6 @@ func TestChangelogChainedMerges(t *testing.T) {
 			require.NotNil(t, original)
 			require.Equal(t, new(b.String()), original.RedirectTo)
 
-			// Resume from the end of the first poll, after both A and B.
 			last := first[len(first)-1]
 			afterID := uuid.FromStringOrNil(last.ID)
 			merge(b, c)

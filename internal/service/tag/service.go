@@ -51,11 +51,9 @@ func (s *Tag) Find(ctx context.Context, id uuid.UUID) (*models.Tag, error) {
 	return s.FindByID(ctx, id)
 }
 
-// Changelog returns tags changed since the (since, afterID) keyset cursor,
-// including deleted/merged tags, ordered by (updated_at, id) for pagination.
 func (s *Tag) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
 	rows, err := s.queries.TagChangelog(ctx, queries.TagChangelogParams{
-		Since:   since,
+		Since:   since.UTC(),
 		AfterID: afterID,
 		Limit:   limit,
 	})
