@@ -60,25 +60,7 @@ func (s *Performer) FindByID(ctx context.Context, id uuid.UUID) (*models.Perform
 }
 
 func (s *Performer) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
-	rows, err := s.queries.PerformerChangelog(ctx, queries.PerformerChangelogParams{
-		Since:   since.UTC(),
-		AfterID: afterID,
-		Limit:   limit,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	changes := make([]models.EntityChange, len(rows))
-	for i, row := range rows {
-		changes[i] = models.EntityChange{
-			ID:         row.ID,
-			UpdatedAt:  row.UpdatedAt,
-			Deleted:    row.Deleted,
-			RedirectTo: converter.NullUUIDToPtr(row.RedirectTo),
-		}
-	}
-	return changes, nil
+	return s.queries.Changelog(ctx, models.TargetTypeEnumPerformer, since, afterID, limit)
 }
 
 func (s *Performer) FindByName(ctx context.Context, name string) (*models.Performer, error) {

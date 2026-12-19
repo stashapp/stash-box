@@ -64,25 +64,7 @@ func (s *Scene) FindByID(ctx context.Context, id uuid.UUID) (*models.Scene, erro
 }
 
 func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
-	rows, err := s.queries.SceneChangelog(ctx, queries.SceneChangelogParams{
-		Since:   since.UTC(),
-		AfterID: afterID,
-		Limit:   limit,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	changes := make([]models.EntityChange, len(rows))
-	for i, row := range rows {
-		changes[i] = models.EntityChange{
-			ID:         row.ID,
-			UpdatedAt:  row.UpdatedAt,
-			Deleted:    row.Deleted,
-			RedirectTo: converter.NullUUIDToPtr(row.RedirectTo),
-		}
-	}
-	return changes, nil
+	return s.queries.Changelog(ctx, models.TargetTypeEnumScene, since, afterID, limit)
 }
 
 func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {
