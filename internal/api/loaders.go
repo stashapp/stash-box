@@ -41,14 +41,21 @@ func imageList(ctx context.Context, imageIDs []uuid.UUID) ([]*models.Image, erro
 // maxBulkFindIDs is the maximum number of ids accepted by the bulk find queries.
 const maxBulkFindIDs = 100
 
+func validateBulkFindIDs(ids []uuid.UUID) error {
+	if len(ids) > maxBulkFindIDs {
+		return fmt.Errorf("too many ids: %d, maximum is %d", len(ids), maxBulkFindIDs)
+	}
+	return nil
+}
+
 // loadByIDs resolves a list of ids using a dataloader, returning the results in
 // the same order as the ids, with nil in the place of any id that was not found.
 func loadByIDs[T any](ids []uuid.UUID, loadAll func([]uuid.UUID) ([]*T, []error)) ([]*T, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	if len(ids) > maxBulkFindIDs {
-		return nil, fmt.Errorf("too many ids: %d, maximum is %d", len(ids), maxBulkFindIDs)
+	if err := validateBulkFindIDs(ids); err != nil {
+		return nil, err
 	}
 
 	result, errors := loadAll(ids)

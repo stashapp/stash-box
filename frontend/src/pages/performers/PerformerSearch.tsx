@@ -373,7 +373,7 @@ const StudioFilter: FC<{
     <StudioSelect
       key={`${id}:${loading}`}
       inputId="advanced-performer-studio"
-      initialStudio={studio ?? (id ? { id, name: id } : null)}
+      studio={studio ?? (id ? { id, name: id } : null)}
       isClearable
       onChange={(selected) => onChange(selected?.id ?? "")}
     />

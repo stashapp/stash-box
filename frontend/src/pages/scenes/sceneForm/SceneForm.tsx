@@ -14,6 +14,7 @@ import { renderSceneDetails } from "src/components/editCard/ModifyEdit";
 import EditImages from "src/components/editImages";
 import { EditNote, NavButtons, SubmitButtons } from "src/components/form";
 import { GenderIcon, Icon } from "src/components/fragments";
+import MergeConflicts from "src/components/mergeConflicts";
 import SearchField, {
   type PerformerResult,
   SearchType,
@@ -33,6 +34,7 @@ import { useBeforeUnload } from "src/hooks/useBeforeUnload";
 import { formatDuration, parseDuration, performerHref } from "src/utils";
 import DiffScene from "./diff";
 import ExistingSceneAlert from "./ExistingSceneAlert";
+import type { SceneMergeConflict } from "./merge";
 import { type SceneFormData, SceneSchema } from "./schema";
 import type { InitialScene } from "./types";
 
@@ -42,6 +44,8 @@ const CLASS_NAME_PERFORMER_CHANGE = `${CLASS_NAME}-performer-change`;
 interface SceneProps {
   scene?: Scene | null;
   initial?: InitialScene;
+  conflicts?: SceneMergeConflict[];
+  aliasConflicts?: ReadonlyMap<string, string[]>;
   callback: (updateData: SceneEditDetailsInput, editNote: string) => void;
   saving: boolean;
   isCreate?: boolean;
@@ -55,6 +59,8 @@ interface SceneProps {
 const SceneForm: FC<SceneProps> = ({
   scene,
   initial,
+  conflicts,
+  aliasConflicts,
   callback,
   saving,
   isCreate = false,
@@ -66,6 +72,7 @@ const SceneForm: FC<SceneProps> = ({
     control,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: yupResolver(SceneSchema),
@@ -182,7 +189,7 @@ const SceneForm: FC<SceneProps> = ({
   const currentPerformerIds = performerFields.map((p) => p.performerId);
 
   const performerList = performerFields.map((p, index) => (
-    <Row className="performer-item d-flex g-0" key={p.performerId}>
+    <Row className="performer-item d-flex g-0" key={p.key}>
       <Form.Control
         type="hidden"
         defaultValue={p.performerId}
@@ -300,6 +307,30 @@ const SceneForm: FC<SceneProps> = ({
             )}
           />
         </InputGroup>
+        {aliasConflicts?.has(p.performerId) && (
+          <div className="d-flex align-items-center flex-wrap gap-2 mt-1">
+            <strong>Conflicting aliases</strong>
+            {aliasConflicts.get(p.performerId)?.map((alias) => (
+              <Button
+                key={alias}
+                size="sm"
+                variant={
+                  fieldData.performers?.[index]?.alias === alias
+                    ? "primary"
+                    : "outline-secondary"
+                }
+                onClick={() =>
+                  updatePerformer(index, {
+                    ...(fieldData.performers?.[index] ?? p),
+                    alias,
+                  })
+                }
+              >
+                {alias}
+              </Button>
+            ))}
+          </div>
+        )}
       </Col>
     </Row>
   ));
@@ -321,6 +352,23 @@ const SceneForm: FC<SceneProps> = ({
 
   return (
     <Form className={CLASS_NAME} onSubmit={handleSubmit(onSubmit)}>
+      {conflicts && conflicts.length > 0 && (
+        <Row>
+          <Col xs={9}>
+            <MergeConflicts
+              conflicts={conflicts}
+              values={fieldData}
+              onSelect={(field, value) =>
+                // RHF cannot infer the value type from a dynamic field name.
+                setValue(field, value as never, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            />
+          </Col>
+        </Row>
+      )}
       {isCreate && (
         <Row>
           <Col xs={9}>
@@ -412,7 +460,7 @@ const SceneForm: FC<SceneProps> = ({
                 control={control}
                 render={({ field: { onChange, onBlur, value } }) => (
                   <StudioSelect
-                    initialStudio={value}
+                    studio={value}
                     onChange={onChange}
                     onBlur={onBlur}
                     isClearable

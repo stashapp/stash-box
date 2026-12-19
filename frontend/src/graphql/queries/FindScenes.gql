@@ -1,0 +1,6 @@
+#import "../fragments/SceneFragment.gql"
+query FindScenes($ids: [ID!]!) {
+  findScenes(ids: $ids) {
+    ...SceneFragment
+  }
+}

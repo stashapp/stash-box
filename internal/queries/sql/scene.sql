@@ -31,6 +31,13 @@ SELECT * FROM scenes WHERE id = $1;
 -- name: GetScenes :many
 SELECT * FROM scenes WHERE id = ANY($1::UUID[]) ORDER BY title;
 
+-- name: FindScenesWithRedirects :many
+-- Merges retarget existing redirects, so a single hop resolves chained merges.
+SELECT requested.id::uuid AS requested_id, sqlc.embed(s)
+FROM unnest(@ids::uuid[]) AS requested(id)
+LEFT JOIN scene_redirects r ON r.source_id = requested.id
+JOIN scenes s ON s.id = COALESCE(r.target_id, requested.id);
+
 -- name: FindExistingScenes :many
 SELECT * FROM scenes WHERE (
     (sqlc.narg('title')::text IS NOT NULL AND sqlc.narg('studio_id')::uuid IS NOT NULL

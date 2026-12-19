@@ -144,7 +144,7 @@ const StudioForm: FC<StudioProps> = ({
                 render={({ field: { onChange, value } }) => (
                   <StudioSelect
                     excludeStudio={studio?.id}
-                    initialStudio={value}
+                    studio={value}
                     onChange={onChange}
                     isClearable
                     networkSelect

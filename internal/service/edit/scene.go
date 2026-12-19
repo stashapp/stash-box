@@ -258,14 +258,21 @@ func (m *SceneEditProcessor) mergeEdit(input models.SceneEditInput, inputArgs ut
 		return fmt.Errorf("%w: target scene, %s: %w", ErrEntityNotFound, sceneID.String(), err)
 	}
 
+	if dbScene.Deleted {
+		return fmt.Errorf("%w: target scene, %s", ErrEntityDeleted, sceneID)
+	}
+
 	scene := converter.SceneToModel(dbScene)
 	var mergeSources []uuid.UUID
 	for _, sourceID := range input.Edit.MergeSourceIds {
-		_, err := m.queries.FindScene(m.context, sourceID)
+		source, err := m.queries.FindScene(m.context, sourceID)
 		if err != nil {
 			return fmt.Errorf("%w: source scene, %s: %w", ErrEntityNotFound, sourceID.String(), err)
 		}
 
+		if source.Deleted {
+			return fmt.Errorf("%w: source scene, %s", ErrEntityDeleted, sourceID)
+		}
 		if sceneID == sourceID {
 			return ErrMergeTargetIsSource
 		}
@@ -642,6 +649,13 @@ func (m *SceneEditProcessor) MergeInto(source queries.Scene, target queries.Scen
 	}
 
 	if _, err := m.queries.SoftDeleteScene(m.context, source.ID); err != nil {
+		return err
+	}
+
+	if err := m.queries.MergeSceneFingerprints(m.context, queries.MergeSceneFingerprintsParams{
+		SourceSceneID: source.ID,
+		TargetSceneID: target.ID,
+	}); err != nil {
 		return err
 	}
 
