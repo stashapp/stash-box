@@ -17,6 +17,7 @@ import (
 	"github.com/stashapp/stash-box/internal/models/validator"
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/service/errutil"
+	"github.com/stashapp/stash-box/internal/service/loadutil"
 	"github.com/stashapp/stash-box/pkg/logger"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
@@ -32,6 +33,20 @@ var ErrAmendPendingEdit = fmt.Errorf("cannot amend pending edit - only closed ed
 var ErrNoChangesToAmend = fmt.Errorf("must specify at least one field or item to remove")
 var ErrAmendEmptyResult = fmt.Errorf("cannot remove all fields - edit must retain some content")
 var ErrHidePrimaryComment = fmt.Errorf("cannot hide the edit's primary comment")
+var ErrUnauthorizedDraft = fmt.Errorf("you do not have permission to delete this draft")
+
+func destroySubmittedDraft(ctx context.Context, tx *queries.Queries, draftID uuid.UUID, userID uuid.UUID) error {
+	draft, err := tx.FindDraft(ctx, draftID)
+	if err != nil {
+		return errutil.IgnoreNotFound(err)
+	}
+
+	if draft.UserID != userID {
+		return ErrUnauthorizedDraft
+	}
+
+	return tx.DeleteDraft(ctx, draftID)
+}
 
 // Edit handles edit-related operations
 type Edit struct {
@@ -85,26 +100,11 @@ func (s *Edit) GetVotes(ctx context.Context, editID uuid.UUID) ([]models.EditVot
 
 // LoadVotesByEditIDs returns votes grouped in the same order as the supplied edit IDs.
 func (s *Edit) LoadVotesByEditIDs(ctx context.Context, ids []uuid.UUID) ([][]models.EditVote, []error) {
-	if len(ids) == 0 {
-		return make([][]models.EditVote, 0), nil
-	}
-
-	votes, err := s.queries.GetEditVotesByEditIDs(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	byEditID := make(map[uuid.UUID][]models.EditVote, len(ids))
-	for _, vote := range converter.EditVotesToModels(votes) {
-		byEditID[vote.EditID] = append(byEditID[vote.EditID], vote)
-	}
-
-	result := make([][]models.EditVote, len(ids))
-	for i, id := range ids {
-		result[i] = byEditID[id]
-	}
-
-	return result, nil
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.EditVote, error) { return s.queries.GetEditVotesByEditIDs(ctx, ids) },
+		func(vote queries.EditVote) uuid.UUID { return vote.EditID },
+		converter.EditVoteToModel,
+	)
 }
 
 func (s *Edit) Delete(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -214,14 +214,14 @@ func (s *Edit) AmendEdit(ctx context.Context, input models.AmendEditInput) (*mod
 			return ErrAmendPendingEdit
 		}
 
-		var editData map[string]interface{}
+		var editData map[string]any
 		if err := json.Unmarshal(dbEdit.Data, &editData); err != nil {
 			return fmt.Errorf("failed to parse edit data: %w", err)
 		}
 
-		newData, _ := editData["new_data"].(map[string]interface{})
-		oldData, _ := editData["old_data"].(map[string]interface{})
-		removedData := make(map[string]interface{})
+		newData, _ := editData["new_data"].(map[string]any)
+		oldData, _ := editData["old_data"].(map[string]any)
+		removedData := make(map[string]any)
 
 		// Remove scalar fields
 		for _, field := range input.RemoveFields {
@@ -270,7 +270,7 @@ func (s *Edit) AmendEdit(ctx context.Context, input models.AmendEditInput) (*mod
 	return updatedEdit, err
 }
 
-func (s *Edit) createAmendAudit(ctx context.Context, tx *queries.Queries, editID, userID uuid.UUID, reason string, removedData map[string]interface{}) error {
+func (s *Edit) createAmendAudit(ctx context.Context, tx *queries.Queries, editID, userID uuid.UUID, reason string, removedData map[string]any) error {
 	removedDataJSON, err := json.Marshal(removedData)
 	if err != nil {
 		return fmt.Errorf("failed to marshal removed data: %w", err)
@@ -427,14 +427,14 @@ func (s *Edit) createCommentAudit(ctx context.Context, tx *queries.Queries, acti
 	return nil
 }
 
-func removeArrayItems(data map[string]interface{}, field string, indices []int, removed map[string]interface{}) {
-	arr, ok := data[field].([]interface{})
+func removeArrayItems(data map[string]any, field string, indices []int, removed map[string]any) {
+	arr, ok := data[field].([]any)
 	if !ok {
 		return
 	}
 
 	// Collect removed items
-	var removedItems []interface{}
+	var removedItems []any
 	for _, idx := range indices {
 		if idx >= 0 && idx < len(arr) {
 			removedItems = append(removedItems, arr[idx])
@@ -684,28 +684,15 @@ func (s *Edit) FindByTagID(ctx context.Context, tagID uuid.UUID) ([]models.Edit,
 
 // Dataloader for edits for multiple scenes
 func (s *Edit) LoadEditsBySceneIds(ctx context.Context, ids []uuid.UUID) ([][]models.Edit, []error) {
-	if len(ids) == 0 {
-		return make([][]models.Edit, 0), nil
-	}
+	// The query sorts globally, so each group stays in created_at DESC order.
+	return loadutil.Many(ids,
+		func(ids []uuid.UUID) ([]queries.GetEditsBySceneIdsRow, error) {
+			return s.queries.GetEditsBySceneIds(ctx, ids)
+		},
+		func(row queries.GetEditsBySceneIdsRow) uuid.UUID { return row.SceneID },
+		func(row queries.GetEditsBySceneIdsRow) models.Edit { return converter.EditToModel(row.Edit) },
+	)
 
-	rows, err := s.queries.GetEditsBySceneIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	// Group results by scene ID. The query sorts globally, so each group stays
-	// in created_at DESC order.
-	m := make(map[uuid.UUID][]models.Edit)
-	for _, row := range rows {
-		m[row.SceneID] = append(m[row.SceneID], converter.EditToModel(row.Edit))
-	}
-
-	result := make([][]models.Edit, len(ids))
-	for i, id := range ids {
-		result[i] = m[id]
-	}
-
-	return result, nil
 }
 
 func (s *Edit) CreateSceneEdit(ctx context.Context, input models.SceneEditInput) (*models.Edit, error) {
@@ -750,7 +737,7 @@ func (s *Edit) CreateSceneEdit(ctx context.Context, input models.SceneEditInput)
 		}
 
 		if input.Details != nil && input.Details.DraftID != nil {
-			if err := tx.DeleteDraft(ctx, *input.Details.DraftID); err != nil {
+			if err := destroySubmittedDraft(ctx, tx, *input.Details.DraftID, currentUser.ID); err != nil {
 				return err
 			}
 		}
@@ -966,7 +953,7 @@ func (s *Edit) CreatePerformerEdit(ctx context.Context, input models.PerformerEd
 		}
 
 		if input.Details != nil && input.Details.DraftID != nil {
-			if err := tx.DeleteDraft(ctx, *input.Details.DraftID); err != nil {
+			if err := destroySubmittedDraft(ctx, tx, *input.Details.DraftID, currentUser.ID); err != nil {
 				return err
 			}
 		}
@@ -1530,41 +1517,17 @@ func (s *Edit) PromoteUserVoteRights(ctx context.Context, userID uuid.UUID, thre
 // Dataloader methods
 
 func (s *Edit) LoadIds(ctx context.Context, ids []uuid.UUID) ([]*models.Edit, []error) {
-	edits, err := s.queries.GetEditsByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	result := make([]*models.Edit, len(ids))
-	editMap := make(map[uuid.UUID]*models.Edit)
-
-	for _, edit := range edits {
-		editMap[edit.ID] = converter.EditToModelPtr(edit)
-	}
-
-	for i, id := range ids {
-		result[i] = editMap[id]
-	}
-
-	return result, make([]error, len(ids))
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.Edit, error) { return s.queries.GetEditsByIds(ctx, ids) },
+		func(edit queries.Edit) uuid.UUID { return edit.ID },
+		converter.EditToModelPtr,
+	)
 }
 
 func (s *Edit) LoadCommentsByIds(ctx context.Context, ids []uuid.UUID) ([]*models.EditComment, []error) {
-	comments, err := s.queries.GetEditCommentsByIds(ctx, ids)
-	if err != nil {
-		return nil, errutil.DuplicateError(err, len(ids))
-	}
-
-	result := make([]*models.EditComment, len(ids))
-	commentMap := make(map[uuid.UUID]*models.EditComment)
-
-	for _, comment := range comments {
-		commentMap[comment.ID] = converter.EditCommentToModelPtr(comment)
-	}
-
-	for i, id := range ids {
-		result[i] = commentMap[id]
-	}
-
-	return result, make([]error, len(ids))
+	return loadutil.One(ids,
+		func(ids []uuid.UUID) ([]queries.EditComment, error) { return s.queries.GetEditCommentsByIds(ctx, ids) },
+		func(comment queries.EditComment) uuid.UUID { return comment.ID },
+		converter.EditCommentToModelPtr,
+	)
 }

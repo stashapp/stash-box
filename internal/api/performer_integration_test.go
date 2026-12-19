@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type performerTestRunner struct {
@@ -332,22 +334,65 @@ func (s *performerTestRunner) testQueryPerformers() {
 	assert.True(s.t, result.Count >= 2, "Expected at least 2 performers in count")
 	assert.True(s.t, len(result.Performers) >= 2, "Expected at least 2 performers in results")
 
-	// Verify our created performers are in the results
-	found1 := false
-	found2 := false
-	for _, p := range result.Performers {
-		if p.ID == performer1.ID {
-			found1 = true
-			assert.Equal(s.t, name1, p.Name)
-		}
-		if p.ID == performer2.ID {
-			found2 = true
-			assert.Equal(s.t, name2, p.Name)
-		}
-	}
+	// Verify our created performers are in the results. Filtered by name
+	// rather than scanned out of the first page: the suite creates more than
+	// PerPage performers, so an unfiltered page 1 need not contain them.
+	for _, created := range []struct{ id, name string }{
+		{performer1.ID, name1},
+		{performer2.ID, name2},
+	} {
+		filtered, err := s.client.queryPerformers(models.PerformerQueryInput{
+			Page:      1,
+			PerPage:   25,
+			Direction: models.SortDirectionEnumAsc,
+			Sort:      models.PerformerSortEnumName,
+			Name:      &created.name,
+		})
+		assert.NoError(s.t, err, "Error querying performers by name")
 
-	assert.True(s.t, found1, "Created performer 1 not found in query results")
-	assert.True(s.t, found2, "Created performer 2 not found in query results")
+		found := false
+		for _, p := range filtered.Performers {
+			if p.ID == created.id {
+				found = true
+				assert.Equal(s.t, created.name, p.Name)
+			}
+		}
+		assert.True(s.t, found, "Created performer %s not found in query results", created.name)
+	}
+}
+
+func (s *performerTestRunner) testQueryPerformersURLCaseInsensitive() {
+	site, err := s.createTestSite(nil)
+	assert.NoError(s.t, err)
+	otherSite, err := s.createTestSite(nil)
+	assert.NoError(s.t, err)
+
+	const storedURL = "https://Example.com/Performer/MixedCase"
+	performer, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name: s.generatePerformerName(),
+		Urls: []models.URL{{
+			URL:    storedURL,
+			SiteID: site.ID,
+		}, {
+			URL:    "https://example.com/performer/mixedcase",
+			SiteID: otherSite.ID,
+		}},
+	})
+	assert.NoError(s.t, err)
+
+	queryURL := "https://EXAMPLE.COM/PERFORMER/MIXEDCASE"
+	result, err := s.client.queryPerformers(models.PerformerQueryInput{
+		URL:       &queryURL,
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by differently-cased URL")
+	assert.Equal(s.t, 1, result.Count)
+	if assert.Len(s.t, result.Performers, 1) {
+		assert.Equal(s.t, performer.ID, result.Performers[0].ID)
+	}
 }
 
 func (s *performerTestRunner) testQueryPerformersBirthdate() {
@@ -485,6 +530,757 @@ func (s *performerTestRunner) testQueryPerformersBirthdate() {
 		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with matching birthdate should not be in NOT_EQUALS results")
 	}
 	assert.True(s.t, foundNe2, "Performer 2 with different birthdate should be in NOT_EQUALS results")
+}
+
+func (s *performerTestRunner) testQueryPerformersMeasurementFilters() {
+	namePrefix := s.generatePerformerName() + "-measurement-filter"
+	heightOne := 165
+	heightTwo := 175
+	heightFour := 185
+	bandOne := 32
+	bandTwo := 34
+	bandFour := 36
+	waistOne := 24
+	waistTwo := 26
+	waistFour := 28
+	hipOne := 34
+	hipTwo := 36
+	hipFour := 38
+
+	performer1, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:      namePrefix + "-one",
+		Height:    &heightOne,
+		BandSize:  &bandOne,
+		WaistSize: &waistOne,
+		HipSize:   &hipOne,
+	})
+	assert.NoError(s.t, err)
+
+	performer2, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:      namePrefix + "-two",
+		Height:    &heightTwo,
+		BandSize:  &bandTwo,
+		WaistSize: &waistTwo,
+		HipSize:   &hipTwo,
+	})
+	assert.NoError(s.t, err)
+
+	performer3, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name: namePrefix + "-three",
+	})
+	assert.NoError(s.t, err)
+
+	performer4, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:      namePrefix + "-four",
+		Height:    &heightFour,
+		BandSize:  &bandFour,
+		WaistSize: &waistFour,
+		HipSize:   &hipFour,
+	})
+	assert.NoError(s.t, err)
+
+	heightResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		Height: &models.IntCriterionInput{
+			Value:    heightOne,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by height")
+	assert.Equal(s.t, 1, heightResult.Count, "Expected exactly 1 performer with matching height")
+	assert.Len(s.t, heightResult.Performers, 1, "Expected exactly 1 performer in height results")
+	assert.Equal(s.t, performer1.ID, heightResult.Performers[0].ID, "Only performer 1 should match the height filter")
+	assert.NotEqual(s.t, performer2.ID, heightResult.Performers[0].ID, "Performer 2 should not match the height filter")
+	assert.NotEqual(s.t, performer3.ID, heightResult.Performers[0].ID, "Performer 3 should not match the height filter")
+	assert.NotEqual(s.t, performer4.ID, heightResult.Performers[0].ID, "Performer 4 should not match the height filter")
+
+	heightNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		Height: &models.IntCriterionInput{
+			Modifier: models.CriterionModifierIsNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by height IS_NULL")
+	assert.Equal(s.t, 1, heightNullResult.Count, "Expected exactly 1 performer with null height")
+	assert.Len(s.t, heightNullResult.Performers, 1, "Expected exactly 1 performer in null height results")
+	assert.Equal(s.t, performer3.ID, heightNullResult.Performers[0].ID, "Only performer 3 should match the height IS_NULL filter")
+
+	bandSizeResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		BandSize: &models.IntCriterionInput{
+			Value:    bandTwo,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by band size")
+	assert.Equal(s.t, 1, bandSizeResult.Count, "Expected exactly 1 performer with matching band size")
+	assert.Len(s.t, bandSizeResult.Performers, 1, "Expected exactly 1 performer in band size results")
+	assert.Equal(s.t, performer2.ID, bandSizeResult.Performers[0].ID, "Only performer 2 should match the band size filter")
+
+	bandSizeNotNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		BandSize: &models.IntCriterionInput{
+			Modifier: models.CriterionModifierNotNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by band size NOT_NULL")
+	assert.Equal(s.t, 3, bandSizeNotNullResult.Count, "Expected exactly 3 performers with non-null band size")
+	foundBandOne := false
+	foundBandTwo := false
+	foundBandFour := false
+	for _, p := range bandSizeNotNullResult.Performers {
+		if p.ID == performer1.ID {
+			foundBandOne = true
+		}
+		if p.ID == performer2.ID {
+			foundBandTwo = true
+		}
+		if p.ID == performer4.ID {
+			foundBandFour = true
+		}
+		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with null band size should not be returned")
+	}
+	assert.True(s.t, foundBandOne, "Performer 1 with non-null band size not found")
+	assert.True(s.t, foundBandTwo, "Performer 2 with non-null band size not found")
+	assert.True(s.t, foundBandFour, "Performer 4 with non-null band size not found")
+
+	waistSizeResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		WaistSize: &models.IntCriterionInput{
+			Value:    waistFour,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by waist size")
+	assert.Equal(s.t, 1, waistSizeResult.Count, "Expected exactly 1 performer with matching waist size")
+	assert.Len(s.t, waistSizeResult.Performers, 1, "Expected exactly 1 performer in waist size results")
+	assert.Equal(s.t, performer4.ID, waistSizeResult.Performers[0].ID, "Only performer 4 should match the waist size filter")
+
+	waistSizeNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		WaistSize: &models.IntCriterionInput{
+			Modifier: models.CriterionModifierIsNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by waist size IS_NULL")
+	assert.Equal(s.t, 1, waistSizeNullResult.Count, "Expected exactly 1 performer with null waist size")
+	assert.Len(s.t, waistSizeNullResult.Performers, 1, "Expected exactly 1 performer in null waist size results")
+	assert.Equal(s.t, performer3.ID, waistSizeNullResult.Performers[0].ID, "Only performer 3 should match the waist size IS_NULL filter")
+
+	hipSizeResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		HipSize: &models.IntCriterionInput{
+			Value:    hipOne,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by hip size")
+	assert.Equal(s.t, 1, hipSizeResult.Count, "Expected exactly 1 performer with matching hip size")
+	assert.Len(s.t, hipSizeResult.Performers, 1, "Expected exactly 1 performer in hip size results")
+	assert.Equal(s.t, performer1.ID, hipSizeResult.Performers[0].ID, "Only performer 1 should match the hip size filter")
+
+	hipSizeNotNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		HipSize: &models.IntCriterionInput{
+			Modifier: models.CriterionModifierNotNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by hip size NOT_NULL")
+	assert.Equal(s.t, 3, hipSizeNotNullResult.Count, "Expected exactly 3 performers with non-null hip size")
+	foundHipOne := false
+	foundHipTwo := false
+	foundHipFour := false
+	for _, p := range hipSizeNotNullResult.Performers {
+		if p.ID == performer1.ID {
+			foundHipOne = true
+		}
+		if p.ID == performer2.ID {
+			foundHipTwo = true
+		}
+		if p.ID == performer4.ID {
+			foundHipFour = true
+		}
+		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with null hip size should not be returned")
+	}
+	assert.True(s.t, foundHipOne, "Performer 1 with non-null hip size not found")
+	assert.True(s.t, foundHipTwo, "Performer 2 with non-null hip size not found")
+	assert.True(s.t, foundHipFour, "Performer 4 with non-null hip size not found")
+}
+
+func (s *performerTestRunner) testQueryPerformersCareerYearFilters() {
+	namePrefix := s.generatePerformerName() + "-career-filter"
+	careerStartOne := 2010
+	careerStartTwo := 2014
+	careerStartFour := 2020
+	careerEndOne := 2018
+	careerEndTwo := 2022
+
+	performer1, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:            namePrefix + "-one",
+		CareerStartYear: &careerStartOne,
+		CareerEndYear:   &careerEndOne,
+	})
+	assert.NoError(s.t, err)
+
+	performer2, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:            namePrefix + "-two",
+		CareerStartYear: &careerStartTwo,
+		CareerEndYear:   &careerEndTwo,
+	})
+	assert.NoError(s.t, err)
+
+	performer3, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name: namePrefix + "-three",
+	})
+	assert.NoError(s.t, err)
+
+	performer4, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:            namePrefix + "-four",
+		CareerStartYear: &careerStartFour,
+	})
+	assert.NoError(s.t, err)
+
+	careerStartYearResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CareerStartYear: &models.IntCriterionInput{
+			Value:    careerStartTwo,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by career start year")
+	assert.Equal(s.t, 1, careerStartYearResult.Count, "Expected exactly 1 performer with matching career start year")
+	assert.Len(s.t, careerStartYearResult.Performers, 1, "Expected exactly 1 performer in career start year results")
+	assert.Equal(s.t, performer2.ID, careerStartYearResult.Performers[0].ID, "Only performer 2 should match the career start year filter")
+	assert.NotEqual(s.t, performer1.ID, careerStartYearResult.Performers[0].ID, "Performer 1 should not match the career start year filter")
+	assert.NotEqual(s.t, performer3.ID, careerStartYearResult.Performers[0].ID, "Performer 3 should not match the career start year filter")
+	assert.NotEqual(s.t, performer4.ID, careerStartYearResult.Performers[0].ID, "Performer 4 should not match the career start year filter")
+
+	careerStartYearNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CareerStartYear: &models.IntCriterionInput{
+			Modifier: models.CriterionModifierIsNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by career start year IS_NULL")
+	assert.Equal(s.t, 1, careerStartYearNullResult.Count, "Expected exactly 1 performer with null career start year")
+	assert.Len(s.t, careerStartYearNullResult.Performers, 1, "Expected exactly 1 performer in null career start year results")
+	assert.Equal(s.t, performer3.ID, careerStartYearNullResult.Performers[0].ID, "Only performer 3 should match the career start year IS_NULL filter")
+
+	careerEndYearResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CareerEndYear: &models.IntCriterionInput{
+			Value:    careerEndTwo,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by career end year")
+	assert.Equal(s.t, 1, careerEndYearResult.Count, "Expected exactly 1 performer with matching career end year")
+	assert.Len(s.t, careerEndYearResult.Performers, 1, "Expected exactly 1 performer in career end year results")
+	assert.Equal(s.t, performer2.ID, careerEndYearResult.Performers[0].ID, "Only performer 2 should match the career end year filter")
+	assert.NotEqual(s.t, performer1.ID, careerEndYearResult.Performers[0].ID, "Performer 1 should not match the career end year filter")
+	assert.NotEqual(s.t, performer3.ID, careerEndYearResult.Performers[0].ID, "Performer 3 should not match the career end year filter")
+	assert.NotEqual(s.t, performer4.ID, careerEndYearResult.Performers[0].ID, "Performer 4 should not match the career end year filter")
+
+	careerEndYearNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CareerEndYear: &models.IntCriterionInput{
+			Modifier: models.CriterionModifierIsNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by career end year IS_NULL")
+	assert.Equal(s.t, 2, careerEndYearNullResult.Count, "Expected exactly 2 performers with null career end year")
+	foundCareerEndNullThree := false
+	foundCareerEndNullFour := false
+	for _, p := range careerEndYearNullResult.Performers {
+		if p.ID == performer3.ID {
+			foundCareerEndNullThree = true
+		}
+		if p.ID == performer4.ID {
+			foundCareerEndNullFour = true
+		}
+		assert.NotEqual(s.t, performer1.ID, p.ID, "Performer 1 should not match the career end year IS_NULL filter")
+		assert.NotEqual(s.t, performer2.ID, p.ID, "Performer 2 should not match the career end year IS_NULL filter")
+	}
+	assert.True(s.t, foundCareerEndNullThree, "Performer 3 with null career end year not found")
+	assert.True(s.t, foundCareerEndNullFour, "Performer 4 with null career end year not found")
+}
+
+func (s *performerTestRunner) testQueryPerformersEnumColumnFilters() {
+	namePrefix := s.generatePerformerName() + "-enum-filter"
+	eyeColorOne := models.EyeColorEnumBlue
+	eyeColorTwo := models.EyeColorEnumBrown
+	eyeColorFour := models.EyeColorEnumGreen
+	hairColorOne := models.HairColorEnumBlonde
+	hairColorTwo := models.HairColorEnumBlack
+	hairColorFour := models.HairColorEnumRed
+	breastTypeOne := models.BreastTypeEnumNatural
+	breastTypeTwo := models.BreastTypeEnumFake
+	breastTypeFour := models.BreastTypeEnumNa
+
+	performer1, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:       namePrefix + "-one",
+		EyeColor:   &eyeColorOne,
+		HairColor:  &hairColorOne,
+		BreastType: &breastTypeOne,
+	})
+	assert.NoError(s.t, err)
+
+	performer2, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:       namePrefix + "-two",
+		EyeColor:   &eyeColorTwo,
+		HairColor:  &hairColorTwo,
+		BreastType: &breastTypeTwo,
+	})
+	assert.NoError(s.t, err)
+
+	performer3, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name: namePrefix + "-three",
+	})
+	assert.NoError(s.t, err)
+
+	performer4, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:       namePrefix + "-four",
+		EyeColor:   &eyeColorFour,
+		HairColor:  &hairColorFour,
+		BreastType: &breastTypeFour,
+	})
+	assert.NoError(s.t, err)
+
+	eyeColorResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		EyeColor: &models.EyeColorCriterionInput{
+			Value:    &eyeColorOne,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by eye color")
+	assert.Equal(s.t, 1, eyeColorResult.Count, "Expected exactly 1 performer with matching eye color")
+	assert.Len(s.t, eyeColorResult.Performers, 1, "Expected exactly 1 performer in eye color results")
+	assert.Equal(s.t, performer1.ID, eyeColorResult.Performers[0].ID, "Only performer 1 should match the eye color filter")
+	assert.NotEqual(s.t, performer2.ID, eyeColorResult.Performers[0].ID, "Performer 2 should not match the eye color filter")
+	assert.NotEqual(s.t, performer3.ID, eyeColorResult.Performers[0].ID, "Performer 3 should not match the eye color filter")
+	assert.NotEqual(s.t, performer4.ID, eyeColorResult.Performers[0].ID, "Performer 4 should not match the eye color filter")
+
+	eyeColorNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		EyeColor: &models.EyeColorCriterionInput{
+			Modifier: models.CriterionModifierIsNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by eye color IS_NULL")
+	assert.Equal(s.t, 1, eyeColorNullResult.Count, "Expected exactly 1 performer with null eye color")
+	assert.Len(s.t, eyeColorNullResult.Performers, 1, "Expected exactly 1 performer in null eye color results")
+	assert.Equal(s.t, performer3.ID, eyeColorNullResult.Performers[0].ID, "Only performer 3 should match the eye color IS_NULL filter")
+
+	hairColorResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		HairColor: &models.HairColorCriterionInput{
+			Value:    &hairColorOne,
+			Modifier: models.CriterionModifierNotEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by hair color NOT_EQUALS")
+	assert.Equal(s.t, 2, hairColorResult.Count, "Expected exactly 2 performers with hair color not equal to BLONDE")
+	foundHairTwo := false
+	foundHairFour := false
+	for _, p := range hairColorResult.Performers {
+		if p.ID == performer2.ID {
+			foundHairTwo = true
+		}
+		if p.ID == performer4.ID {
+			foundHairFour = true
+		}
+		assert.NotEqual(s.t, performer1.ID, p.ID, "Performer 1 should not match the hair color NOT_EQUALS filter")
+		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with null hair color should not match the hair color NOT_EQUALS filter")
+	}
+	assert.True(s.t, foundHairTwo, "Performer 2 with non-matching hair color not found")
+	assert.True(s.t, foundHairFour, "Performer 4 with non-matching hair color not found")
+
+	hairColorNotNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		HairColor: &models.HairColorCriterionInput{
+			Modifier: models.CriterionModifierNotNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by hair color NOT_NULL")
+	assert.Equal(s.t, 3, hairColorNotNullResult.Count, "Expected exactly 3 performers with non-null hair color")
+
+	breastTypeResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		BreastType: &models.BreastTypeCriterionInput{
+			Value:    &breastTypeOne,
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by breast type")
+	assert.Equal(s.t, 1, breastTypeResult.Count, "Expected exactly 1 performer with matching breast type")
+	assert.Len(s.t, breastTypeResult.Performers, 1, "Expected exactly 1 performer in breast type results")
+	assert.Equal(s.t, performer1.ID, breastTypeResult.Performers[0].ID, "Only performer 1 should match the breast type filter")
+	assert.NotEqual(s.t, performer2.ID, breastTypeResult.Performers[0].ID, "Performer 2 should not match the breast type filter")
+	assert.NotEqual(s.t, performer3.ID, breastTypeResult.Performers[0].ID, "Performer 3 should not match the breast type filter")
+	assert.NotEqual(s.t, performer4.ID, breastTypeResult.Performers[0].ID, "Performer 4 should not match the breast type filter")
+
+	breastTypeNotNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		BreastType: &models.BreastTypeCriterionInput{
+			Modifier: models.CriterionModifierNotNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by breast type NOT_NULL")
+	assert.Equal(s.t, 3, breastTypeNotNullResult.Count, "Expected exactly 3 performers with non-null breast type")
+}
+
+func (s *performerTestRunner) testQueryPerformersCupSizeFilters() {
+	namePrefix := s.generatePerformerName() + "-cup-filter"
+	cupOne := "C"
+	cupTwo := "e"
+	cupFour := "AA"
+	cupFive := "ZZ"
+	cupSix := "AAA"
+	cupSeven := "A"
+
+	performer1, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:    namePrefix + "-one",
+		CupSize: &cupOne,
+	})
+	assert.NoError(s.t, err)
+
+	performer2, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:    namePrefix + "-two",
+		CupSize: &cupTwo,
+	})
+	assert.NoError(s.t, err)
+
+	performer3, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name: namePrefix + "-three",
+	})
+	assert.NoError(s.t, err)
+
+	performer4, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:    namePrefix + "-four",
+		CupSize: &cupFour,
+	})
+	assert.NoError(s.t, err)
+
+	performer5, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:    namePrefix + "-five",
+		CupSize: &cupFive,
+	})
+	assert.NoError(s.t, err)
+
+	performer6, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:    namePrefix + "-six",
+		CupSize: &cupSix,
+	})
+	assert.NoError(s.t, err)
+
+	performer7, err := s.createTestPerformer(&models.PerformerCreateInput{
+		Name:    namePrefix + "-seven",
+		CupSize: &cupSeven,
+	})
+	assert.NoError(s.t, err)
+
+	cupEqualsResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Value:    " c ",
+			Modifier: models.CriterionModifierEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size equals")
+	assert.Equal(s.t, 1, cupEqualsResult.Count, "Expected exactly 1 performer with matching normalized cup size")
+	assert.Len(s.t, cupEqualsResult.Performers, 1, "Expected exactly 1 performer in cup size equals results")
+	assert.Equal(s.t, performer1.ID, cupEqualsResult.Performers[0].ID, "Only performer 1 should match the cup size EQUALS filter")
+
+	cupNotEqualsResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Value:    "c",
+			Modifier: models.CriterionModifierNotEquals,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size not equals")
+	assert.Equal(s.t, 5, cupNotEqualsResult.Count, "Expected exactly 5 performers with cup size not equal to C")
+	foundCupNotEqualsTwo := false
+	foundCupNotEqualsFour := false
+	foundCupNotEqualsFive := false
+	foundCupNotEqualsSix := false
+	foundCupNotEqualsSeven := false
+	for _, p := range cupNotEqualsResult.Performers {
+		if p.ID == performer2.ID {
+			foundCupNotEqualsTwo = true
+		}
+		if p.ID == performer4.ID {
+			foundCupNotEqualsFour = true
+		}
+		if p.ID == performer5.ID {
+			foundCupNotEqualsFive = true
+		}
+		if p.ID == performer6.ID {
+			foundCupNotEqualsSix = true
+		}
+		if p.ID == performer7.ID {
+			foundCupNotEqualsSeven = true
+		}
+		assert.NotEqual(s.t, performer1.ID, p.ID, "Performer 1 should not match the cup size NOT_EQUALS filter")
+		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with null cup size should not match the cup size NOT_EQUALS filter")
+	}
+	assert.True(s.t, foundCupNotEqualsTwo, "Performer 2 with different cup size not found")
+	assert.True(s.t, foundCupNotEqualsFour, "Performer 4 with different cup size not found")
+	assert.True(s.t, foundCupNotEqualsFive, "Performer 5 with different cup size not found")
+	assert.True(s.t, foundCupNotEqualsSix, "Performer 6 with different cup size not found")
+	assert.True(s.t, foundCupNotEqualsSeven, "Performer 7 with different cup size not found")
+
+	cupGreaterThanResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Value:    " c ",
+			Modifier: models.CriterionModifierGreaterThan,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size greater than")
+	assert.Equal(s.t, 2, cupGreaterThanResult.Count, "Expected exactly 2 performers with cup size greater than C")
+	foundCupGreaterThanTwo := false
+	foundCupGreaterThanFive := false
+	for _, p := range cupGreaterThanResult.Performers {
+		if p.ID == performer2.ID {
+			foundCupGreaterThanTwo = true
+		}
+		if p.ID == performer5.ID {
+			foundCupGreaterThanFive = true
+		}
+		assert.NotEqual(s.t, performer1.ID, p.ID, "Performer 1 with equal cup size should not match the cup size GREATER_THAN filter")
+		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with null cup size should not match the cup size GREATER_THAN filter")
+		assert.NotEqual(s.t, performer4.ID, p.ID, "Performer 4 with smaller cup size should not match the cup size GREATER_THAN filter")
+		assert.NotEqual(s.t, performer6.ID, p.ID, "Performer 6 with smaller cup size should not match the cup size GREATER_THAN filter")
+		assert.NotEqual(s.t, performer7.ID, p.ID, "Performer 7 with smaller cup size should not match the cup size GREATER_THAN filter")
+	}
+	assert.True(s.t, foundCupGreaterThanTwo, "Performer 2 with larger cup size not found in GREATER_THAN results")
+	assert.True(s.t, foundCupGreaterThanFive, "Performer 5 with larger cup size not found in GREATER_THAN results")
+
+	cupLessThanResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Value:    " c ",
+			Modifier: models.CriterionModifierLessThan,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size less than")
+	assert.Equal(s.t, 3, cupLessThanResult.Count, "Expected exactly 3 performers with cup size less than C")
+	foundCupLessThanFour := false
+	foundCupLessThanSix := false
+	foundCupLessThanSeven := false
+	for _, p := range cupLessThanResult.Performers {
+		if p.ID == performer4.ID {
+			foundCupLessThanFour = true
+		}
+		if p.ID == performer6.ID {
+			foundCupLessThanSix = true
+		}
+		if p.ID == performer7.ID {
+			foundCupLessThanSeven = true
+		}
+		assert.NotEqual(s.t, performer1.ID, p.ID, "Performer 1 with equal cup size should not match the cup size LESS_THAN filter")
+		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with null cup size should not match the cup size LESS_THAN filter")
+		assert.NotEqual(s.t, performer5.ID, p.ID, "Performer 5 with larger cup size should not match the cup size LESS_THAN filter")
+	}
+	assert.True(s.t, foundCupLessThanFour, "Performer 4 with smaller cup size not found in LESS_THAN results")
+	assert.True(s.t, foundCupLessThanSix, "Performer 6 with smaller cup size not found in LESS_THAN results")
+	assert.True(s.t, foundCupLessThanSeven, "Performer 7 with smaller cup size not found in LESS_THAN results")
+
+	cupGreaterThanAResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Value:    " a ",
+			Modifier: models.CriterionModifierGreaterThan,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size greater than A")
+	assert.Equal(s.t, 3, cupGreaterThanAResult.Count, "Expected exactly 3 performers with cup size greater than A")
+	for _, p := range cupGreaterThanAResult.Performers {
+		assert.NotEqual(s.t, performer4.ID, p.ID, "AA should not be greater than A")
+		assert.NotEqual(s.t, performer6.ID, p.ID, "AAA should not be greater than A")
+		assert.NotEqual(s.t, performer7.ID, p.ID, "A should not be greater than itself")
+	}
+
+	cupLessThanAResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Value:    " a ",
+			Modifier: models.CriterionModifierLessThan,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size less than A")
+	assert.Equal(s.t, 2, cupLessThanAResult.Count, "Expected exactly 2 performers with cup size less than A")
+	foundCupLessThanAFour := false
+	foundCupLessThanASix := false
+	for _, p := range cupLessThanAResult.Performers {
+		if p.ID == performer4.ID {
+			foundCupLessThanAFour = true
+		}
+		if p.ID == performer6.ID {
+			foundCupLessThanASix = true
+		}
+	}
+	assert.True(s.t, foundCupLessThanAFour, "Performer 4 with cup size AA should be less than A")
+	assert.True(s.t, foundCupLessThanASix, "Performer 6 with cup size AAA should be less than A")
+
+	cupNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Modifier: models.CriterionModifierIsNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size IS_NULL")
+	assert.Equal(s.t, 1, cupNullResult.Count, "Expected exactly 1 performer with null cup size")
+	assert.Len(s.t, cupNullResult.Performers, 1, "Expected exactly 1 performer in null cup size results")
+	assert.Equal(s.t, performer3.ID, cupNullResult.Performers[0].ID, "Only performer 3 should match the cup size IS_NULL filter")
+
+	cupNotNullResult, err := s.client.queryPerformers(models.PerformerQueryInput{
+		Name: &namePrefix,
+		CupSize: &models.StringCriterionInput{
+			Modifier: models.CriterionModifierNotNull,
+		},
+		Page:      1,
+		PerPage:   100,
+		Direction: models.SortDirectionEnumAsc,
+		Sort:      models.PerformerSortEnumName,
+	})
+	assert.NoError(s.t, err, "Error querying performers by cup size NOT_NULL")
+	assert.Equal(s.t, 6, cupNotNullResult.Count, "Expected exactly 6 performers with non-null cup size")
+	foundCupNotNullOne := false
+	foundCupNotNullTwo := false
+	foundCupNotNullFour := false
+	foundCupNotNullFive := false
+	foundCupNotNullSix := false
+	foundCupNotNullSeven := false
+	for _, p := range cupNotNullResult.Performers {
+		if p.ID == performer1.ID {
+			foundCupNotNullOne = true
+		}
+		if p.ID == performer2.ID {
+			foundCupNotNullTwo = true
+		}
+		if p.ID == performer4.ID {
+			foundCupNotNullFour = true
+		}
+		if p.ID == performer5.ID {
+			foundCupNotNullFive = true
+		}
+		if p.ID == performer6.ID {
+			foundCupNotNullSix = true
+		}
+		if p.ID == performer7.ID {
+			foundCupNotNullSeven = true
+		}
+		assert.NotEqual(s.t, performer3.ID, p.ID, "Performer with null cup size should not match the cup size NOT_NULL filter")
+	}
+	assert.True(s.t, foundCupNotNullOne, "Performer 1 with non-null cup size not found")
+	assert.True(s.t, foundCupNotNullTwo, "Performer 2 with non-null cup size not found")
+	assert.True(s.t, foundCupNotNullFour, "Performer 4 with non-null cup size not found")
+	assert.True(s.t, foundCupNotNullFive, "Performer 5 with non-null cup size not found")
+	assert.True(s.t, foundCupNotNullSix, "Performer 6 with non-null cup size not found")
+	assert.True(s.t, foundCupNotNullSeven, "Performer 7 with non-null cup size not found")
 }
 
 func TestCreatePerformer(t *testing.T) {
@@ -671,16 +1467,18 @@ func (s *performerTestRunner) testQueryPerformersByAgeAndBirthYear() {
 }
 
 func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
-	// Test that performers with 0 scenes are returned when sorting by SCENE_COUNT
+	// Limit the sort checks to these two performers.
+	prefix := s.generatePerformerName() + "-scene-count-"
+
 	// Create performer with no scenes
 	performerWithNoScenes, err := s.createTestPerformer(&models.PerformerCreateInput{
-		Name: s.generatePerformerName(),
+		Name: prefix + "A",
 	})
 	assert.NoError(s.t, err)
 
 	// Create performer with scenes
 	performerWithScenes, err := s.createTestPerformer(&models.PerformerCreateInput{
-		Name: s.generatePerformerName(),
+		Name: prefix + "B",
 	})
 	assert.NoError(s.t, err)
 
@@ -698,10 +1496,28 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 	})
 	assert.NoError(s.t, err)
 
+	// The total is live even when the sorted rows still use the previous snapshot.
+	for _, sort := range []models.PerformerSortEnum{
+		models.PerformerSortEnumSceneCount,
+		models.PerformerSortEnumDebut,
+		models.PerformerSortEnumLastScene,
+		models.PerformerSortEnumSharedSceneCount, // Falls back to scene count without performed_with.
+	} {
+		beforeRefresh, err := s.client.queryPerformers(models.PerformerQueryInput{
+			Name:      &performerWithScenes.Name,
+			Sort:      sort,
+			Direction: models.SortDirectionEnumDesc,
+		})
+		require.NoError(s.t, err)
+		assert.Equal(s.t, 1, beforeRefresh.Count, "Live count for %s", sort)
+		assert.Empty(s.t, beforeRefresh.Performers, "Unrefreshed results for %s", sort)
+	}
+
+	require.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx))
+
 	// Query performers sorted by SCENE_COUNT DESC (most scenes first)
 	result, err := s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
+		Name:      &prefix,
 		Direction: models.SortDirectionEnumDesc,
 		Sort:      models.PerformerSortEnumSceneCount,
 	})
@@ -733,8 +1549,7 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 
 	// Query performers sorted by SCENE_COUNT ASC (fewest scenes first)
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
+		Name:      &prefix,
 		Direction: models.SortDirectionEnumAsc,
 		Sort:      models.PerformerSortEnumSceneCount,
 	})
@@ -764,53 +1579,41 @@ func (s *performerTestRunner) testQueryPerformersSceneCountSort() {
 
 	// Test sorting by DEBUT
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
-		Direction: models.SortDirectionEnumDesc,
+		Name:      &prefix,
+		Direction: models.SortDirectionEnumAsc,
 		Sort:      models.PerformerSortEnumDebut,
 	})
 	assert.NoError(s.t, err, "Error querying performers by debut")
 
-	foundWithNoScenes = false
-	foundWithScenes = false
-	for _, p := range result.Performers {
-		if p.ID == performerWithNoScenes.ID {
-			foundWithNoScenes = true
+	assertDatedBeforeUndated := func(result *queryPerformersResultType, sort models.PerformerSortEnum) {
+		s.t.Helper()
+		withScenes, withoutScenes := -1, -1
+		for i, p := range result.Performers {
+			switch p.ID {
+			case performerWithScenes.ID:
+				withScenes = i
+			case performerWithNoScenes.ID:
+				withoutScenes = i
+			}
 		}
-		if p.ID == performerWithScenes.ID {
-			foundWithScenes = true
-		}
+		assert.NotEqual(s.t, -1, withScenes, "Dated performer missing from %s", sort)
+		assert.NotEqual(s.t, -1, withoutScenes, "Undated performer missing from %s", sort)
+		assert.Less(s.t, withScenes, withoutScenes, "%s should put null dates last", sort)
 	}
-
-	assert.True(s.t, foundWithNoScenes, "Performer with 0 scenes not found when sorting by DEBUT")
-	assert.True(s.t, foundWithScenes, "Performer with scenes not found when sorting by DEBUT")
+	assertDatedBeforeUndated(result, models.PerformerSortEnumDebut)
 
 	// Test sorting by LAST_SCENE
 	result, err = s.client.queryPerformers(models.PerformerQueryInput{
-		Page:      1,
-		PerPage:   100,
+		Name:      &prefix,
 		Direction: models.SortDirectionEnumDesc,
 		Sort:      models.PerformerSortEnumLastScene,
 	})
 	assert.NoError(s.t, err, "Error querying performers by last scene")
 
-	foundWithNoScenes = false
-	foundWithScenes = false
-	for _, p := range result.Performers {
-		if p.ID == performerWithNoScenes.ID {
-			foundWithNoScenes = true
-		}
-		if p.ID == performerWithScenes.ID {
-			foundWithScenes = true
-		}
-	}
+	assertDatedBeforeUndated(result, models.PerformerSortEnumLastScene)
 
-	assert.True(s.t, foundWithNoScenes, "Performer with 0 scenes not found when sorting by LAST_SCENE")
-	assert.True(s.t, foundWithScenes, "Performer with scenes not found when sorting by LAST_SCENE")
-
-	// Verify count matches actual performer count
-	totalCount := len(result.Performers)
-	assert.Equal(s.t, result.Count, totalCount, "Count field should match number of performers returned")
+	assert.Equal(s.t, 2, result.Count)
+	assert.Len(s.t, result.Performers, result.Count)
 }
 
 func TestQueryPerformers(t *testing.T) {
@@ -818,9 +1621,34 @@ func TestQueryPerformers(t *testing.T) {
 	pt.testQueryPerformers()
 }
 
+func TestQueryPerformersURLCaseInsensitive(t *testing.T) {
+	pt := createPerformerTestRunner(t)
+	pt.testQueryPerformersURLCaseInsensitive()
+}
+
 func TestQueryPerformersBirthdate(t *testing.T) {
 	pt := createPerformerTestRunner(t)
 	pt.testQueryPerformersBirthdate()
+}
+
+func TestQueryPerformersMeasurementFilters(t *testing.T) {
+	pt := createPerformerTestRunner(t)
+	pt.testQueryPerformersMeasurementFilters()
+}
+
+func TestQueryPerformersCareerYearFilters(t *testing.T) {
+	pt := createPerformerTestRunner(t)
+	pt.testQueryPerformersCareerYearFilters()
+}
+
+func TestQueryPerformersEnumColumnFilters(t *testing.T) {
+	pt := createPerformerTestRunner(t)
+	pt.testQueryPerformersEnumColumnFilters()
+}
+
+func TestQueryPerformersCupSizeFilters(t *testing.T) {
+	pt := createPerformerTestRunner(t)
+	pt.testQueryPerformersCupSizeFilters()
 }
 
 func TestQueryPerformersByAgeAndBirthYear(t *testing.T) {
@@ -831,6 +1659,111 @@ func TestQueryPerformersByAgeAndBirthYear(t *testing.T) {
 func TestQueryPerformersSceneCountSort(t *testing.T) {
 	pt := createPerformerTestRunner(t)
 	pt.testQueryPerformersSceneCountSort()
+}
+
+func TestQueryPerformersPopularityRefreshIsIndependent(t *testing.T) {
+	runner := createPerformerTestRunner(t)
+	prefix := runner.generatePerformerName() + "-popularity-"
+	popular, err := runner.createTestPerformer(&models.PerformerCreateInput{Name: prefix + "A"})
+	require.NoError(t, err)
+	uncredited, err := runner.createTestPerformer(&models.PerformerCreateInput{Name: prefix + "B"})
+	require.NoError(t, err)
+
+	title := runner.generateSceneName()
+	_, err = runner.createTestScene(&models.SceneCreateInput{
+		Title:      &title,
+		Date:       "2020-01-15",
+		Performers: []models.PerformerAppearanceInput{{PerformerID: popular.UUID()}},
+		Fingerprints: []models.FingerprintEditInput{
+			runner.generateSceneFingerprint([]uuid.UUID{userDB.admin.ID}),
+		},
+	})
+	require.NoError(t, err)
+
+	assertPopularityOrder := func(first, second string) {
+		t.Helper()
+		result, err := runner.client.queryPerformers(models.PerformerQueryInput{
+			Name:      &prefix,
+			Sort:      models.PerformerSortEnumPopularity,
+			Direction: models.SortDirectionEnumDesc,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, result.Count)
+		require.Len(t, result.Performers, 2)
+		assert.Equal(t, first, result.Performers[0].ID)
+		assert.Equal(t, second, result.Performers[1].ID)
+	}
+
+	// Both performers initially tie at zero, so descending name breaks the tie.
+	assertPopularityOrder(uncredited.ID, popular.ID)
+	performers := dbtest.Factory().Performer()
+	require.NoError(t, performers.RefreshSceneStats(runner.ctx))
+	assertPopularityOrder(uncredited.ID, popular.ID)
+	require.NoError(t, performers.RefreshPopularityAllTime(runner.ctx))
+	assertPopularityOrder(popular.ID, uncredited.ID)
+}
+
+func TestQueryPerformersStudioFilterUsesGlobalSort(t *testing.T) {
+	runner := createPerformerTestRunner(t)
+	studio, err := runner.createTestStudio(nil)
+	require.NoError(t, err)
+	otherStudio, err := runner.createTestStudio(nil)
+	require.NoError(t, err)
+	localLeader, err := runner.createTestPerformer(nil)
+	require.NoError(t, err)
+	globalLeader, err := runner.createTestPerformer(nil)
+	require.NoError(t, err)
+	outsidePerformer, err := runner.createTestPerformer(nil)
+	require.NoError(t, err)
+
+	createScene := func(studioID uuid.UUID, date string, cast ...uuid.UUID) {
+		t.Helper()
+		appearances := make([]models.PerformerAppearanceInput, 0, len(cast))
+		for _, id := range cast {
+			appearances = append(appearances, models.PerformerAppearanceInput{PerformerID: id})
+		}
+		title := runner.generateSceneName()
+		_, err := runner.createTestScene(&models.SceneCreateInput{
+			StudioID:   &studioID,
+			Title:      &title,
+			Date:       date,
+			Performers: appearances,
+		})
+		require.NoError(t, err)
+	}
+	studioID := studio.UUID()
+	createScene(studioID, "2020-01-01", localLeader.UUID())
+	createScene(studioID, "2020-01-02", globalLeader.UUID())
+	createScene(studioID, "2020-01-03", localLeader.UUID())
+	createScene(otherStudio.UUID(), "2019-01-01", globalLeader.UUID(), outsidePerformer.UUID())
+	createScene(otherStudio.UUID(), "2021-01-01", globalLeader.UUID(), outsidePerformer.UUID())
+	require.NoError(t, dbtest.Factory().Performer().RefreshSceneStats(runner.ctx))
+
+	for _, tc := range []struct {
+		sort      models.PerformerSortEnum
+		direction models.SortDirectionEnum
+	}{
+		{models.PerformerSortEnumDebut, models.SortDirectionEnumAsc},
+		{models.PerformerSortEnumLastScene, models.SortDirectionEnumDesc},
+		{models.PerformerSortEnumSceneCount, models.SortDirectionEnumDesc},
+		{models.PerformerSortEnumSharedSceneCount, models.SortDirectionEnumDesc},
+	} {
+		t.Run(tc.sort.String(), func(t *testing.T) {
+			for i, id := range []string{globalLeader.ID, localLeader.ID} {
+				result, err := runner.client.queryPerformers(models.PerformerQueryInput{
+					StudioID:  &studioID,
+					Page:      i + 1,
+					PerPage:   1,
+					Sort:      tc.sort,
+					Direction: tc.direction,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, 2, result.Count)
+				require.Len(t, result.Performers, 1)
+				assert.Equal(t, id, result.Performers[0].ID)
+			}
+		})
+	}
 }
 
 // testQueryPerformersSharedSceneCountSort verifies that SHARED_SCENE_COUNT ranks
@@ -891,6 +1824,10 @@ func (s *performerTestRunner) testQueryPerformersSharedSceneCountSort() {
 	assert.NotEqual(s.t, -1, sharedFrequent, "Partner missing from SHARED_SCENE_COUNT results")
 	assert.NotEqual(s.t, -1, sharedOccasional, "Partner missing from SHARED_SCENE_COUNT results")
 	assert.Less(s.t, sharedFrequent, sharedOccasional, "Partner with more shared scenes should sort first")
+
+	if !assert.NoError(s.t, dbtest.Factory().Performer().RefreshSceneStats(s.ctx)) {
+		return
+	}
 
 	totalFrequent := indexOf(models.PerformerSortEnumSceneCount, frequent.ID)
 	totalOccasional := indexOf(models.PerformerSortEnumSceneCount, occasional.ID)

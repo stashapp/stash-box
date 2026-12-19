@@ -2,7 +2,6 @@ import {
   faSortAmountDown,
   faSortAmountUp,
 } from "@fortawesome/free-solid-svg-icons";
-import { debounce } from "lodash-es";
 import { type FC, Fragment } from "react";
 import { Button, Form, InputGroup } from "react-bootstrap";
 import Select from "react-select";
@@ -15,7 +14,7 @@ import {
   SortDirectionEnum,
   useStudioPerformers,
 } from "src/graphql";
-import { usePagination, useQueryParams } from "src/hooks";
+import { useDebouncedCallback, usePagination, useQueryParams } from "src/hooks";
 import { ensureEnum, resolveEnum } from "src/utils";
 import { StudioPerformerRow } from "./studioPerformerRow";
 
@@ -27,10 +26,10 @@ const genderOptions = Object.entries(GenderFilterEnum).map(([, value]) => ({
   label: GenderFilterTypes[value],
 }));
 const sortOptions = [
-  { value: PerformerSortEnum.LAST_SCENE, label: "Latest Scene" },
-  { value: PerformerSortEnum.DEBUT, label: "First Scene" },
+  { value: PerformerSortEnum.LAST_SCENE, label: "Latest Scene (All Studios)" },
+  { value: PerformerSortEnum.DEBUT, label: "First Scene (All Studios)" },
   { value: PerformerSortEnum.NAME, label: "Name" },
-  { value: PerformerSortEnum.SCENE_COUNT, label: "Scene Count" },
+  { value: PerformerSortEnum.SCENE_COUNT, label: "Scene Count (All Studios)" },
 ];
 
 interface Props {
@@ -70,7 +69,7 @@ export const StudioPerformers: FC<Props> = ({ id }) => {
 
   const performers = data?.queryPerformers.performers;
 
-  const debouncedHandler = debounce(setParams, 200);
+  const debouncedHandler = useDebouncedCallback(setParams, 200);
 
   const filters = (
     <>

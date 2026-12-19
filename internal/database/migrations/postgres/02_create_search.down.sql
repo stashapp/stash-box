@@ -1,5 +1,5 @@
 DROP TABLE scene_search;
-DROP INDEX name_trgm_idx;
+DROP INDEX IF EXISTS name_trgm_idx;
 
 DROP FUNCTION update_performers CASCADE;
 

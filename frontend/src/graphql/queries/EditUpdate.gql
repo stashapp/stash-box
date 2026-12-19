@@ -1,3 +1,4 @@
+#import "../fragments/CroppableImage.gql"
 #import "../fragments/PerformerFragment.gql"
 #import "../fragments/StudioFragment.gql"
 #import "../fragments/SceneFragment.gql"
@@ -45,6 +46,9 @@ query EditUpdate($id: ID!) {
       }
       ... on Performer {
         ...PerformerFragment
+        images {
+          ...CroppableImage
+        }
       }
       ... on Studio {
         ...StudioFragment
@@ -94,7 +98,7 @@ query EditUpdate($id: ID!) {
           description
         }
         images {
-          ...ImageFragment
+          ...CroppableImage
         }
         draft_id
       }

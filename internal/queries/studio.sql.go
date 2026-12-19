@@ -452,7 +452,7 @@ SELECT
     studios.id, studios.name, studios.parent_studio_id, studios.created_at, studios.updated_at, studios.deleted,
     COUNT(scenes.id) as scene_count
 FROM studios
-JOIN scenes ON studios.id = scenes.studio_id
+JOIN scenes ON studios.id = scenes.studio_id AND scenes.deleted = FALSE
 JOIN scene_performers SP ON scenes.id = SP.scene_id
 WHERE SP.performer_id = $1
 GROUP BY studios.id
@@ -506,7 +506,7 @@ SELECT
     studios.id, studios.name, studios.parent_studio_id, studios.created_at, studios.updated_at, studios.deleted,
     COUNT(scenes.id) as scene_count
 FROM studios
-JOIN scenes ON studios.id = scenes.studio_id
+JOIN scenes ON studios.id = scenes.studio_id AND scenes.deleted = FALSE
 JOIN scene_performers SP ON scenes.id = SP.scene_id
 WHERE SP.performer_id = $1
   AND studios.id IN (SELECT id FROM studio_network WHERE id IS NOT NULL)
@@ -573,50 +573,6 @@ func (q *Queries) ReassignStudioFavorites(ctx context.Context, arg ReassignStudi
 	return err
 }
 
-const searchStudios = `-- name: SearchStudios :many
-SELECT
-    studio_id,
-    pdb.agg('{"value_count": {"field": "studio_id"}}') OVER () as total_count
-FROM studio_search
-WHERE studio_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boost(factor => 2, query => paradedb.match(field => 'name', value => $1::TEXT)),
-    paradedb.match(field => 'network', value => $1::TEXT),
-    paradedb.match(field => 'aliases', value => $1::TEXT)
-])
-ORDER BY pdb.score(studio_id) DESC
-LIMIT $2
-`
-
-type SearchStudiosParams struct {
-	Term  *string `db:"term" json:"term"`
-	Limit int32   `db:"limit" json:"limit"`
-}
-
-type SearchStudiosRow struct {
-	StudioID   uuid.UUID   `db:"studio_id" json:"studio_id"`
-	TotalCount interface{} `db:"total_count" json:"total_count"`
-}
-
-func (q *Queries) SearchStudios(ctx context.Context, arg SearchStudiosParams) ([]SearchStudiosRow, error) {
-	rows, err := q.db.Query(ctx, searchStudios, arg.Term, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SearchStudiosRow{}
-	for rows.Next() {
-		var i SearchStudiosRow
-		if err := rows.Scan(&i.StudioID, &i.TotalCount); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const softDeleteStudio = `-- name: SoftDeleteStudio :one
 UPDATE studios SET deleted = true, updated_at = NOW() WHERE id = $1
 RETURNING id, name, parent_studio_id, created_at, updated_at, deleted
@@ -664,7 +620,14 @@ func (q *Queries) UpdateStudio(ctx context.Context, arg UpdateStudioParams) (Stu
 }
 
 const updateStudioRedirects = `-- name: UpdateStudioRedirects :exec
-UPDATE studio_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE studio_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE studios SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdateStudioRedirectsParams struct {

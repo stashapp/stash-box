@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -158,11 +159,61 @@ type Fingerprint struct {
 }
 
 type Image struct {
-	ID       uuid.UUID `db:"id" json:"id"`
-	Url      *string   `db:"url" json:"url"`
-	Width    int       `db:"width" json:"width"`
-	Height   int       `db:"height" json:"height"`
-	Checksum string    `db:"checksum" json:"checksum"`
+	ID              uuid.UUID     `db:"id" json:"id"`
+	Url             *string       `db:"url" json:"url"`
+	Width           int           `db:"width" json:"width"`
+	Height          int           `db:"height" json:"height"`
+	Checksum        string        `db:"checksum" json:"checksum"`
+	Date            *string       `db:"date" json:"date"`
+	Organized       bool          `db:"organized" json:"organized"`
+	CategorizedAt   *time.Time    `db:"categorized_at" json:"categorized_at"`
+	CategorizedBy   uuid.NullUUID `db:"categorized_by" json:"categorized_by"`
+	OriginalImageID uuid.NullUUID `db:"original_image_id" json:"original_image_id"`
+}
+
+type ImageAudit struct {
+	ID        uuid.UUID       `db:"id" json:"id"`
+	Action    string          `db:"action" json:"action"`
+	UserID    uuid.NullUUID   `db:"user_id" json:"user_id"`
+	ImageID   uuid.UUID       `db:"image_id" json:"image_id"`
+	Data      json.RawMessage `db:"data" json:"data"`
+	CreatedAt time.Time       `db:"created_at" json:"created_at"`
+}
+
+type ImageFileDeletion struct {
+	ImageID uuid.UUID `db:"image_id" json:"image_id"`
+}
+
+type ImageOrphan struct {
+	ImageID        uuid.UUID          `db:"image_id" json:"image_id"`
+	RetentionClass string             `db:"retention_class" json:"retention_class"`
+	OrphanedAt     pgtype.Timestamptz `db:"orphaned_at" json:"orphaned_at"`
+}
+
+type ImageType struct {
+	ID          int16    `db:"id" json:"id"`
+	Key         string   `db:"key" json:"key"`
+	Name        string   `db:"name" json:"name"`
+	Description *string  `db:"description" json:"description"`
+	GroupKey    string   `db:"group_key" json:"group_key"`
+	SortOrder   int      `db:"sort_order" json:"sort_order"`
+	EntityType  string   `db:"entity_type" json:"entity_type"`
+	Enabled     bool     `db:"enabled" json:"enabled"`
+	Conflicts   []string `db:"conflicts" json:"conflicts"`
+}
+
+type ImageTypeAssignment struct {
+	ImageID uuid.UUID `db:"image_id" json:"image_id"`
+	TypeID  int16     `db:"type_id" json:"type_id"`
+}
+
+type ImageTypeGroup struct {
+	Key         string  `db:"key" json:"key"`
+	Name        string  `db:"name" json:"name"`
+	Description *string `db:"description" json:"description"`
+	SortOrder   int     `db:"sort_order" json:"sort_order"`
+	Exclusive   bool    `db:"exclusive" json:"exclusive"`
+	Enabled     bool    `db:"enabled" json:"enabled"`
 }
 
 type InviteKey struct {
@@ -254,12 +305,12 @@ type PerformerRedirect struct {
 	TargetID uuid.UUID `db:"target_id" json:"target_id"`
 }
 
-type PerformerSearch struct {
-	PerformerID    uuid.UUID `db:"performer_id" json:"performer_id"`
-	Name           *string   `db:"name" json:"name"`
-	Disambiguation *string   `db:"disambiguation" json:"disambiguation"`
-	Aliases        []string  `db:"aliases" json:"aliases"`
-	Gender         *string   `db:"gender" json:"gender"`
+type PerformerSceneStat struct {
+	PerformerID   uuid.UUID `db:"performer_id" json:"performer_id"`
+	PerformerName string    `db:"performer_name" json:"performer_name"`
+	Debut         *string   `db:"debut" json:"debut"`
+	LastScene     *string   `db:"last_scene" json:"last_scene"`
+	SceneCount    int64     `db:"scene_count" json:"scene_count"`
 }
 
 type PerformerTattoo struct {
@@ -272,6 +323,11 @@ type PerformerUrl struct {
 	PerformerID uuid.UUID `db:"performer_id" json:"performer_id"`
 	Url         string    `db:"url" json:"url"`
 	SiteID      uuid.UUID `db:"site_id" json:"site_id"`
+}
+
+type PublishedCrop struct {
+	OriginalImageID uuid.NullUUID `db:"original_image_id" json:"original_image_id"`
+	Organized       bool          `db:"organized" json:"organized"`
 }
 
 type Scene struct {
@@ -327,18 +383,6 @@ type ScenePopularityTrending struct {
 type SceneRedirect struct {
 	SourceID uuid.UUID `db:"source_id" json:"source_id"`
 	TargetID uuid.UUID `db:"target_id" json:"target_id"`
-}
-
-type SceneSearch struct {
-	SceneID        uuid.UUID `db:"scene_id" json:"scene_id"`
-	SceneTitle     *string   `db:"scene_title" json:"scene_title"`
-	SceneDate      *string   `db:"scene_date" json:"scene_date"`
-	StudioName     *string   `db:"studio_name" json:"studio_name"`
-	NetworkName    *string   `db:"network_name" json:"network_name"`
-	StudioAliases  []string  `db:"studio_aliases" json:"studio_aliases"`
-	NetworkAliases []string  `db:"network_aliases" json:"network_aliases"`
-	PerformerNames []string  `db:"performer_names" json:"performer_names"`
-	SceneCode      *string   `db:"scene_code" json:"scene_code"`
 }
 
 type SceneTag struct {
@@ -409,13 +453,6 @@ type StudioRedirect struct {
 	TargetID uuid.UUID `db:"target_id" json:"target_id"`
 }
 
-type StudioSearch struct {
-	StudioID uuid.UUID `db:"studio_id" json:"studio_id"`
-	Name     *string   `db:"name" json:"name"`
-	Network  *string   `db:"network" json:"network"`
-	Aliases  []string  `db:"aliases" json:"aliases"`
-}
-
 type StudioUrl struct {
 	StudioID uuid.UUID `db:"studio_id" json:"studio_id"`
 	Url      string    `db:"url" json:"url"`
@@ -456,10 +493,8 @@ type TagRedirect struct {
 	TargetID uuid.UUID `db:"target_id" json:"target_id"`
 }
 
-type TagSearch struct {
-	TagID   uuid.UUID `db:"tag_id" json:"tag_id"`
-	Name    *string   `db:"name" json:"name"`
-	Aliases []string  `db:"aliases" json:"aliases"`
+type UnreferencedImage struct {
+	ID uuid.UUID `db:"id" json:"id"`
 }
 
 type User struct {
@@ -474,6 +509,18 @@ type User struct {
 	UpdatedAt    time.Time     `db:"updated_at" json:"updated_at"`
 	InvitedBy    uuid.NullUUID `db:"invited_by" json:"invited_by"`
 	InviteTokens int           `db:"invite_tokens" json:"invite_tokens"`
+}
+
+type UserImageTypeGroupPreference struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	GroupKey  string    `db:"group_key" json:"group_key"`
+	SortOrder int       `db:"sort_order" json:"sort_order"`
+}
+
+type UserImageTypePreference struct {
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	TypeID    int16     `db:"type_id" json:"type_id"`
+	SortOrder int       `db:"sort_order" json:"sort_order"`
 }
 
 type UserNotification struct {

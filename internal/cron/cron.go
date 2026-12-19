@@ -100,6 +100,16 @@ func (c Cron) refreshPopularityTrending() {
 	}
 }
 
+func (c Cron) refreshPerformerSceneStats() {
+	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.refreshPerformerSceneStats")
+	defer span.End()
+
+	if err := c.fac.Performer().RefreshSceneStats(ctx); err != nil {
+		tracing.RecordError(span, err)
+		logger.Errorf("Error refreshing performer scene stats: %s", err)
+	}
+}
+
 func (c Cron) refreshPopularityAllTime() {
 	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.refreshPopularityAllTime")
 	defer span.End()
@@ -111,6 +121,32 @@ func (c Cron) refreshPopularityAllTime() {
 	if err := c.fac.Performer().RefreshPopularityAllTime(ctx); err != nil {
 		tracing.RecordError(span, err)
 		logger.Errorf("Error refreshing performer popularity all_time: %s", err)
+	}
+}
+
+func (c Cron) cleanImages() {
+	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.cleanImages")
+	defer span.End()
+
+	if err := c.fac.Image().CleanExpiredImages(ctx); err != nil {
+		tracing.RecordError(span, err)
+		logger.Errorf("Error cleaning expired images: %s", err)
+	}
+}
+
+func (c Cron) cleanImageAudits() {
+	retentionDays := config.GetImageAuditRetentionDays()
+	if retentionDays <= 0 {
+		return
+	}
+
+	ctx, span := otel.Tracer(tracerName).Start(context.Background(), "cron.cleanImageAudits")
+	defer span.End()
+
+	err := c.fac.Image().DeleteExpiredAudits(ctx, retentionDays)
+	tracing.RecordError(span, err)
+	if err != nil {
+		logger.Errorf("Error cleaning image audit logs: %s", err)
 	}
 }
 
@@ -159,7 +195,22 @@ func Init(fac service.Factory) {
 		panic(err.Error())
 	}
 
+	_, err = c.AddFunc("@daily", cronJobs.cleanImages)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	_, err = c.AddFunc("@every 12h", cronJobs.cleanImageAudits)
+	if err != nil {
+		panic(err.Error())
+	}
+
 	_, err = c.AddFunc("@every 1h", cronJobs.refreshPopularityTrending)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	_, err = c.AddFunc("@every 5m", cronJobs.refreshPerformerSceneStats)
 	if err != nil {
 		panic(err.Error())
 	}
@@ -178,12 +229,13 @@ func Init(fac service.Factory) {
 
 	interval := config.GetVoteCronInterval()
 	if interval != "" {
-		_, err := c.AddFunc("@every "+config.GetVoteCronInterval(), cronJobs.processEdits)
+		_, err = c.AddFunc("@every "+interval, cronJobs.processEdits)
 		if err != nil {
 			panic(err.Error())
 		}
 
-		c.Start()
 		logger.Debugf("Edit cronjob initialized to run every %s", interval)
 	}
+
+	c.Start()
 }

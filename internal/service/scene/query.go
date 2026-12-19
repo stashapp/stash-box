@@ -21,7 +21,7 @@ func (s *Scene) QueryForPerformer(ctx context.Context, input models.SceneQueryIn
 	user := auth.GetCurrentUser(ctx)
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, err := s.buildSceneQuery(psql, input, performerID, user.ID, false)
+	query, err := s.buildSceneQuery(ctx, psql, input, performerID, user.ID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -56,17 +56,17 @@ func (s *Scene) QueryCountForPerformer(ctx context.Context, input models.SceneQu
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
-	innerQuery, err := s.buildSceneQuery(psql, input, performerID, user.ID, true)
+	innerQuery, err := s.buildSceneQuery(ctx, psql, input, performerID, user.ID, true)
 	if err != nil {
 		return 0, err
 	}
 
 	countQuery := psql.Select("COUNT(*)").FromSelect(innerQuery, "subquery")
 
-	return queryhelper.ExecuteCount(ctx, countQuery, s.queries.DB(), "QueryScenesCount")
+	return queryhelper.ExecuteCountCustomPlan(ctx, countQuery, s.queries.DB(), "QueryScenesCount")
 }
 
-func (s *Scene) buildSceneQuery(psql sq.StatementBuilderType, input models.SceneQueryInput, performerID *uuid.UUID, userID uuid.UUID, forCount bool) (sq.SelectBuilder, error) {
+func (s *Scene) buildSceneQuery(ctx context.Context, psql sq.StatementBuilderType, input models.SceneQueryInput, performerID *uuid.UUID, userID uuid.UUID, forCount bool) (sq.SelectBuilder, error) {
 	query := psql.Select("scenes.id").From("scenes")
 
 	// Scope to a single performer
@@ -112,23 +112,54 @@ func (s *Scene) buildSceneQuery(psql sq.StatementBuilderType, input models.Scene
 
 	// Filter by fingerprints
 	if input.Fingerprints != nil && len(input.Fingerprints.Value) > 0 {
-		placeholders := make([]string, len(input.Fingerprints.Value))
-		args := make([]interface{}, len(input.Fingerprints.Value))
-		for i, hash := range input.Fingerprints.Value {
-			placeholders[i] = "?"
+		// Duplicate hashes are dropped so that the "includes all" count below
+		// matches the number of hashes the subquery can actually return.
+		seen := make(map[int64]struct{}, len(input.Fingerprints.Value))
+		var args []any
+		for _, hash := range input.Fingerprints.Value {
 			h, err := models.UnmarshalFingerprintHash(hash)
 			if err != nil {
 				return query, fmt.Errorf("invalid fingerprint hash %q: %w", hash, err)
 			}
-			args[i] = h.Int64()
+			if _, dup := seen[h.Int64()]; dup {
+				continue
+			}
+			seen[h.Int64()] = struct{}{}
+			args = append(args, h.Int64())
 		}
-		query = query.Join(fmt.Sprintf(`(
-			SELECT scene_id
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
+
+		matchingScene := fmt.Sprintf(`(
+			SELECT 1
 			FROM scene_fingerprints SFP
 			JOIN fingerprints FP ON SFP.fingerprint_id = FP.id
-			WHERE FP.hash IN (%s)
-			GROUP BY scene_id
-		) T ON scenes.id = T.scene_id`, strings.Join(placeholders, ",")), args...)
+			WHERE SFP.scene_id = scenes.id AND FP.hash IN (%s)
+		)`, placeholders)
+
+		// For a single value, "includes all" is identical to "includes".
+		mod := input.Fingerprints.Modifier
+		if mod == models.CriterionModifierIncludesAll && len(args) == 1 {
+			mod = models.CriterionModifierIncludes
+		}
+
+		switch mod {
+		case models.CriterionModifierIncludes:
+			query = query.Where("EXISTS "+matchingScene, args...)
+		case models.CriterionModifierExcludes:
+			query = query.Where("NOT EXISTS "+matchingScene, args...)
+		case models.CriterionModifierIncludesAll:
+			// len > 1 only; "match all of these" has no semi-join equivalent.
+			query = query.Join(fmt.Sprintf(`(
+				SELECT SFP.scene_id
+				FROM scene_fingerprints SFP
+				JOIN fingerprints FP ON SFP.fingerprint_id = FP.id
+				WHERE FP.hash IN (%s)
+				GROUP BY SFP.scene_id
+				HAVING COUNT(DISTINCT FP.hash) = %d
+			) fingerprint_filter ON scenes.id = fingerprint_filter.scene_id`, placeholders, len(args)), args...)
+		default:
+			return query, fmt.Errorf("unsupported modifier %s for scene_fingerprints.hash", input.Fingerprints.Modifier)
+		}
 	}
 
 	// Filter by has fingerprint submissions
@@ -141,15 +172,12 @@ func (s *Scene) buildSceneQuery(psql sq.StatementBuilderType, input models.Scene
 		) SFP ON scenes.id = SFP.scene_id`, userID)
 	}
 
-	// Deprecated free-text filter. Matched against the BM25 title index rather
-	// than a substring scan, since callers pass whole titles.
 	if input.Text != nil && *input.Text != "" {
-		query = query.
-			Join("scene_search ON scene_search.scene_id = scenes.id").
-			Where(
-				"scene_search.scene_id @@@ paradedb.match(field => 'scene_title', value => ?, conjunction_mode => true)",
-				*input.Text,
-			)
+		ids, err := s.index.SceneMatches(ctx, *input.Text)
+		if err != nil {
+			return query, err
+		}
+		query = query.Where("scenes.id=ANY(?::uuid[])", ids)
 	}
 
 	// Filter by title only
@@ -206,7 +234,7 @@ func (s *Scene) buildSceneQuery(psql sq.StatementBuilderType, input models.Scene
 	// Filter by favorites
 	if input.Favorites != nil {
 		var clauses []string
-		var args []interface{}
+		var args []any
 
 		if *input.Favorites == models.FavoriteFilterPerformer || *input.Favorites == models.FavoriteFilterAll {
 			clauses = append(clauses, `(
@@ -230,8 +258,8 @@ func (s *Scene) buildSceneQuery(psql sq.StatementBuilderType, input models.Scene
 		}
 	}
 
-	// Only non-deleted scenes
-	query = query.Where(sq.Eq{"scenes.deleted": false})
+	// Only non-deleted scenes. Inlined to ensure correct index is used.
+	query = query.Where("scenes.deleted = false")
 
 	// Apply sort and pagination
 	switch input.Sort {

@@ -5,18 +5,85 @@ type Image {
   url: String!
   width: Int!
   height: Int!
+  types: [ImageTypeEnum!]!
+  """When the image is from. Partial ISO 8601: 2019, 2019-06, or 2019-06-15."""
+  date: String
+  organized: Boolean!
+  categorized_at: Time
+  categorized_by: User
+  """Edits which added or removed this image, newest first."""
+  edits: [Edit!]
+  performers: [Performer!]!
+  scenes: [Scene!]!
+  studios: [Studio!]!
+  """The uncropped image this was cropped from, if one was retained."""
+  originalImage: Image
 }
 
 input ImageCreateInput {
   url: String
   file: Upload
+  crop: ImageCropInput
+  types: [ImageTypeEnum!]
+  date: String
+}
+
+"""A frame to cut an upload down to, in the coordinates the client is looking at"""
+input ImageCropInput {
+  """Distance from the left edge, as a fraction of the width"""
+  x: Float!
+  """Distance from the top edge, as a fraction of the height"""
+  y: Float!
+  """Fraction of the width to keep"""
+  width: Float!
+  """Fraction of the height to keep"""
+  height: Float!
+  """Degrees to rotate clockwise before cutting; the frame is measured against the rotated, EXIF-oriented image"""
+  angle: Float! = 0
 }
 
 input ImageUpdateInput {
   id: ID!
   url: String
+  """
+  Replaces the image's current labels entirely; send back the current value to
+  leave labels untouched while only changing `date`.
+  """
+  types: [ImageTypeEnum!]
+  date: String
+}
+
+"""Crops from the retained original and returns the stored image. Identical output reuses the existing image."""
+input ImageRecropInput {
+  image_id: ID!
+  crop: ImageCropInput!
+  """Replaces the source's labels on the new row; omit to carry them across unchanged"""
+  types: [ImageTypeEnum!]
+  """Omit to inherit the source date, or send null to clear it on the new image."""
+  date: String
 }
 
 input ImageDestroyInput {
+  id: ID!
+}
+
+input ImageSetOrganizedInput {
+  id: ID!
+  organized: Boolean!
+}
+
+type QueryUnorganizedImagesResultType {
+  count: Int!
+  images: [Image!]!
+}
+
+input UnorganizedImagesQueryInput {
+  page: Int! = 1
+  per_page: Int! = 25
+  performer_id: ID
+  user_id: ID
+}
+
+input ImageRevertCategorizationInput {
   id: ID!
 }

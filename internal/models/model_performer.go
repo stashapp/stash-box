@@ -39,14 +39,6 @@ type PerformerQuery struct {
 	Filter PerformerQueryInput
 
 	SearchResults *PerformerSearchResults
-	Search        *PerformerSearchParams
-}
-
-type PerformerSearchParams struct {
-	Term         string
-	FilterGender *string
-	Limit        int
-	Offset       int
 }
 
 type GenderFacet struct {
@@ -59,6 +51,7 @@ type PerformerSearchFacets struct {
 }
 
 type PerformerSearchResults struct {
+	IDs        []uuid.UUID
 	Performers []Performer
 	Count      int
 	Facets     *PerformerSearchFacets

@@ -2,6 +2,7 @@ import { generatePath, matchPath } from "react-router-dom";
 import {
   ROUTE_CATEGORY,
   ROUTE_EDIT,
+  ROUTE_IMAGE,
   ROUTE_PERFORMER,
   ROUTE_SCENE,
   ROUTE_SITE,
@@ -10,6 +11,9 @@ import {
   ROUTE_USER,
 } from "src/constants/route";
 import { isUUID } from "./general";
+
+// The template file served for a crop type, for download
+export const cropTemplateHref = (key: string) => `/crop-templates/${key}`;
 
 export const userHref = (obj: { name: string }, route: string = ROUTE_USER) =>
   generatePath(route, { name: obj.name ?? "_" });
@@ -21,6 +25,9 @@ export const studioHref = (obj: { id: string }, route: string = ROUTE_STUDIO) =>
   generatePath(route, obj);
 
 export const editHref = (obj: { id: string }, route: string = ROUTE_EDIT) =>
+  generatePath(route, obj);
+
+export const imageHref = (obj: { id: string }, route: string = ROUTE_IMAGE) =>
   generatePath(route, obj);
 
 export const categoryHref = (
