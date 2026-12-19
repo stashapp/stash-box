@@ -24,6 +24,7 @@ export type InitialScene = {
   studio?: {
     id: string;
     name: string;
+    parent?: { id: string; name: string } | null;
   } | null;
   tags?: {
     id: string;

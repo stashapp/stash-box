@@ -1,4 +1,4 @@
-import { uniq, uniqBy } from "lodash-es";
+import { groupBy, uniq, uniqBy } from "lodash-es";
 import type { MergeConflict } from "src/components/mergeConflicts";
 import type { SceneFragment as Scene } from "src/graphql";
 import { formatDuration } from "src/utils";
@@ -62,10 +62,7 @@ const isSet = (value: Scalar | null | undefined): value is Scalar =>
 // the target. Empty target fields are filled from the first source that has a
 // value; multi-value fields are combined; single-value fields that differ
 // across scenes are returned as conflicts for the user to resolve.
-export const buildSceneMerge = (
-  target: Scene,
-  sources: Scene[],
-): { initial: InitialScene; conflicts: SceneMergeConflict[] } => {
+export const buildSceneMerge = (target: Scene, sources: Scene[]) => {
   const all = [target, ...sources];
   const initial: InitialScene = {};
   const conflicts: SceneMergeConflict[] = [];
@@ -118,32 +115,29 @@ export const buildSceneMerge = (
     });
   }
 
-  const studios = all
-    .map((scene) => scene.studio)
-    .filter((s): s is NonNullable<Scene["studio"]> => s != null)
-    .map(({ id, name }) => ({ id, name }));
+  const studios = uniqBy(
+    all.flatMap(({ studio }) =>
+      studio
+        ? [{ id: studio.id, name: studio.name, parent: studio.parent ?? null }]
+        : [],
+    ),
+    (studio) => studio.id,
+  );
   if (studios.length > 0) initial.studio = studios[0];
 
-  const distinctStudioIds = uniq(studios.map((s) => s.id));
-  if (distinctStudioIds.length > 1) {
+  if (studios.length > 1) {
     conflicts.push({
       field: "studio",
       label: "Studio",
       currentKey: (value) => (value as { id?: string } | null)?.id ?? "",
-      options: distinctStudioIds.map((id) => {
-        const studio = studios.find((s) => s.id === id) as {
-          id: string;
-          name: string;
-        };
-        return {
-          key: id,
-          value: { id: studio.id, name: studio.name },
-          display: studio.name,
-          sources: all
-            .filter((scene) => scene.studio?.id === id)
-            .map(sceneLabel),
-        };
-      }),
+      options: studios.map((studio) => ({
+        key: studio.id,
+        value: studio,
+        display: studio.name,
+        sources: all
+          .filter((scene) => scene.studio?.id === studio.id)
+          .map(sceneLabel),
+      })),
     });
   }
 
@@ -159,10 +153,23 @@ export const buildSceneMerge = (
     all.flatMap((scene) => scene.tags),
     (tag) => tag.id,
   );
-  initial.performers = uniqBy(
+  const appearances = groupBy(
     all.flatMap((scene) => scene.performers),
     (performance) => performance.performer.id,
   );
+  const aliasConflicts = new Map<string, string[]>();
+  initial.performers = Object.values(appearances).map((group) => {
+    const { performer } = group[0];
+    const aliases = uniq(
+      group
+        .map((p) => p.as?.trim())
+        .filter(
+          (alias): alias is string => !!alias && alias !== performer.name,
+        ),
+    );
+    if (aliases.length > 1) aliasConflicts.set(performer.id, aliases);
+    return { performer, as: aliases[0] ?? null };
+  });
 
-  return { initial, conflicts };
+  return { initial, conflicts, aliasConflicts };
 };

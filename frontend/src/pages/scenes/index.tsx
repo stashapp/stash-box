@@ -1,9 +1,10 @@
 import type { FC } from "react";
-import { Route, Routes, useParams } from "react-router-dom";
+import { Navigate, Route, Routes, useParams } from "react-router-dom";
 
 import { ErrorMessage, LoadingIndicator } from "src/components/fragments";
 import Title from "src/components/title";
 import { useScene } from "src/graphql";
+import { sceneHref } from "src/utils";
 import { SceneFingerprintClustersPage } from "./fingerprintClusters/SceneFingerprintClustersPage";
 import Scene from "./Scene";
 import SceneAdd from "./SceneAdd";
@@ -22,6 +23,7 @@ const SceneLoader: FC = () => {
 
   const scene = data?.findScene;
   if (!scene) return <ErrorMessage error="Scene not found." />;
+  if (scene.id !== id) return <Navigate to={sceneHref(scene)} replace />;
 
   return (
     <Routes>
@@ -30,7 +32,7 @@ const SceneLoader: FC = () => {
         element={
           <>
             <Title page={`Merge Into "${scene.title}"`} />
-            <SceneMerge scene={scene} />
+            <SceneMerge key={scene.id} scene={scene} />
           </>
         }
       />

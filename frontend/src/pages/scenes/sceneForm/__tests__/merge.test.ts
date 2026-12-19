@@ -81,17 +81,37 @@ describe("buildSceneMerge", () => {
 
   it("reports a studio conflict keyed by id", () => {
     const target = scene("target", { studio: { id: "s1", name: "Studio A" } });
-    const source = scene("source", { studio: { id: "s2", name: "Studio B" } });
+    const parent = { id: "network", name: "Network" };
+    const source = scene("source", {
+      studio: { id: "s2", name: "Studio B", parent },
+    });
 
-    const { conflicts } = buildSceneMerge(target, [source]);
+    const { initial, conflicts } = buildSceneMerge(target, [source]);
+    expect(initial.studio?.parent).toBeNull();
 
     const conflict = conflicts.find((c) => c.field === "studio");
     expect(conflict?.options.map((o) => o.display)).toEqual([
       "Studio A",
       "Studio B",
     ]);
-    expect(conflict?.options[1].value).toEqual({ id: "s2", name: "Studio B" });
+    expect(conflict?.options[1].value).toEqual({
+      id: "s2",
+      name: "Studio B",
+      parent,
+    });
     expect(conflict?.currentKey({ id: "s2", name: "Studio B" })).toBe("s2");
+  });
+
+  it("keeps one appearance and prefers a populated scene alias", () => {
+    const performer = { id: "p", name: "Alice" };
+    const credit = (id: string, as: string | null) =>
+      scene(id, { performers: [{ performer, as }] });
+    const { initial, aliasConflicts } = buildSceneMerge(
+      credit("target", null),
+      [credit("a", "Alice"), credit("b", " Ally "), credit("c", "Ally")],
+    );
+    expect(initial.performers).toEqual([{ performer, as: "Ally" }]);
+    expect(aliasConflicts.size).toBe(0);
   });
 
   it("reports a duration conflict with formatted values", () => {

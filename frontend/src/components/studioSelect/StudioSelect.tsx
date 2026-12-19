@@ -28,7 +28,7 @@ interface IOptionType {
 }
 
 interface StudioSelectProps {
-  initialStudio?: StudioSlim | null;
+  studio?: StudioSlim | null;
   excludeStudio?: string;
   onChange: (studio: StudioSlim | null) => void;
   onBlur?: React.FocusEventHandler;
@@ -48,7 +48,7 @@ const CLASSNAME = "StudioSelect";
 const CLASSNAME_SELECT = `${CLASSNAME}-select`;
 
 const StudioSelect: FC<StudioSelectProps> = ({
-  initialStudio,
+  studio,
   excludeStudio,
   onChange,
   onBlur,
@@ -113,14 +113,14 @@ const StudioSelect: FC<StudioSelectProps> = ({
 
   const debouncedLoad = debounce(fetchStudios, 200);
 
-  const defaultValue = initialStudio
+  const selectedStudio = studio
     ? {
-        value: initialStudio.id,
-        label: initialStudio.name,
-        sublabel: initialStudio.parent?.name,
-        parent: initialStudio.parent ?? null,
+        value: studio.id,
+        label: studio.name,
+        sublabel: studio.parent?.name,
+        parent: studio.parent ?? null,
       }
-    : undefined;
+    : null;
 
   const formatStudioName = (opt: IOptionType) => (
     <>
@@ -142,7 +142,7 @@ const StudioSelect: FC<StudioSelectProps> = ({
           onChange(s ? { id: s.value, name: s.label, parent: s.parent } : null)
         }
         onBlur={onBlur}
-        defaultValue={defaultValue}
+        value={selectedStudio}
         loadOptions={debouncedLoad}
         placeholder="Search for studio"
         noOptionsMessage={({ inputValue }) =>

@@ -9,6 +9,7 @@ import {
 } from "src/test/graphqlMocks";
 import { renderForm } from "src/test/renderForm";
 import { describe, expect, it, vi } from "vitest";
+import { buildSceneMerge } from "../merge";
 import SceneForm from "../SceneForm";
 
 vi.mock("src/components/editImages", () => ({
@@ -198,6 +199,81 @@ describe("SceneForm", () => {
       expect(data.urls).toEqual([
         { url: "https://scene.example", site_id: "site-scene-1" },
       ]);
+    });
+  });
+
+  describe("merge", () => {
+    it("submits a prefilled studio without reselecting it", async () => {
+      const callback = vi.fn();
+      const source = { ...baseScene, id: "source" };
+      const { user } = renderForm(
+        <SceneForm
+          scene={baseScene}
+          {...buildSceneMerge(baseScene, [source])}
+          callback={callback}
+          saving={false}
+        />,
+        { mocks },
+      );
+      await submit(user);
+      await waitFor(() => expect(callback).toHaveBeenCalledOnce());
+      expect(lastCallback(callback).studio_id).toBe("stu-existing");
+    });
+
+    it("shows and submits the selected studio and alias after removing another performer", async () => {
+      const credit = (
+        name: string,
+        as: string,
+      ): SceneFragment["performers"][number] => ({
+        __typename: "PerformerAppearance",
+        performer: {
+          __typename: "Performer",
+          id: name,
+          name,
+          deleted: false,
+          aliases: [],
+        },
+        as,
+      });
+      const target = {
+        ...baseScene,
+        performers: [credit("Bob", ""), credit("Alice", "Ally")],
+      };
+      const source: SceneFragment = {
+        ...baseScene,
+        id: "source",
+        performers: [credit("Alice", "Al")],
+        studio: {
+          __typename: "Studio",
+          id: "s2",
+          name: "Other Studio",
+          parent: null,
+        },
+      };
+      const callback = vi.fn();
+      const { user } = renderForm(
+        <SceneForm
+          scene={target}
+          {...buildSceneMerge(target, [source])}
+          callback={callback}
+          saving={false}
+        />,
+        { mocks },
+      );
+      await user.click(screen.getByRole("button", { name: "Other Studio" }));
+      expect(
+        document.querySelector(".StudioSelect .react-select__single-value"),
+      ).toHaveTextContent("Other Studio");
+      await user.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+      expect(screen.getByPlaceholderText("Alice")).toHaveValue("Ally");
+      await user.click(screen.getByRole("button", { name: "Al" }));
+      expect(screen.getByPlaceholderText("Alice")).toHaveValue("Al");
+      await submit(user);
+      await waitFor(() => expect(callback).toHaveBeenCalledOnce());
+      expect(lastCallback(callback)).toMatchObject({
+        studio_id: "s2",
+        performers: [{ performer_id: "Alice", as: "Al" }],
+      });
     });
   });
 

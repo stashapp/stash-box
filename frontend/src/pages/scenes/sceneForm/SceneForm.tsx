@@ -45,6 +45,7 @@ interface SceneProps {
   scene?: Scene | null;
   initial?: InitialScene;
   conflicts?: SceneMergeConflict[];
+  aliasConflicts?: ReadonlyMap<string, string[]>;
   callback: (updateData: SceneEditDetailsInput, editNote: string) => void;
   saving: boolean;
   isCreate?: boolean;
@@ -59,6 +60,7 @@ const SceneForm: FC<SceneProps> = ({
   scene,
   initial,
   conflicts,
+  aliasConflicts,
   callback,
   saving,
   isCreate = false,
@@ -188,7 +190,7 @@ const SceneForm: FC<SceneProps> = ({
   const currentPerformerIds = performerFields.map((p) => p.performerId);
 
   const performerList = performerFields.map((p, index) => (
-    <Row className="performer-item d-flex g-0" key={p.performerId}>
+    <Row className="performer-item d-flex g-0" key={p.key}>
       <Form.Control
         type="hidden"
         defaultValue={p.performerId}
@@ -306,6 +308,30 @@ const SceneForm: FC<SceneProps> = ({
             )}
           />
         </InputGroup>
+        {aliasConflicts?.has(p.performerId) && (
+          <div className="d-flex align-items-center flex-wrap gap-2 mt-1">
+            <strong>Conflicting aliases</strong>
+            {aliasConflicts.get(p.performerId)?.map((alias) => (
+              <Button
+                key={alias}
+                size="sm"
+                variant={
+                  fieldData.performers?.[index]?.alias === alias
+                    ? "primary"
+                    : "outline-secondary"
+                }
+                onClick={() =>
+                  updatePerformer(index, {
+                    ...(fieldData.performers?.[index] ?? p),
+                    alias,
+                  })
+                }
+              >
+                {alias}
+              </Button>
+            ))}
+          </div>
+        )}
       </Col>
     </Row>
   ));
@@ -435,7 +461,7 @@ const SceneForm: FC<SceneProps> = ({
                 control={control}
                 render={({ field: { onChange, onBlur, value } }) => (
                   <StudioSelect
-                    initialStudio={value}
+                    studio={value}
                     onChange={onChange}
                     onBlur={onBlur}
                     isClearable

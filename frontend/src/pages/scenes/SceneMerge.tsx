@@ -36,13 +36,20 @@ const SceneMerge: FC<Props> = ({ scene }) => {
   } = useQuery(FindScenesDocument, {
     variables: { ids: mergeSources.map((source) => source.id) },
     skip: !mergeActive,
+    fetchPolicy: "network-only",
   });
-  const loadedSources = (data?.findScenes ?? []).filter(
-    (source): source is Scene => source != null,
+  const loadedSources = useMemo(
+    () =>
+      (data?.findScenes ?? []).filter(
+        (source, index): source is Scene =>
+          !!source && !source.deleted && source.id === mergeSources[index]?.id,
+      ),
+    [data, mergeSources],
   );
   const sourcesReady =
     mergeActive &&
     !sourcesLoading &&
+    !sourcesError &&
     loadedSources.length === mergeSources.length;
 
   const [insertSceneEdit, { loading: saving }] = useSceneEdit({
@@ -69,7 +76,7 @@ const SceneMerge: FC<Props> = ({ scene }) => {
     });
   };
 
-  const { initial, conflicts } = useMemo(
+  const { initial, conflicts, aliasConflicts } = useMemo(
     () => buildSceneMerge(scene, loadedSources),
     [scene, loadedSources],
   );
@@ -88,10 +95,10 @@ const SceneMerge: FC<Props> = ({ scene }) => {
                 Merge sources
               </label>
               <SceneSelect
-                scenes={[]}
-                onChange={(scenes) => setMergeSources(scenes)}
+                scenes={mergeSources}
+                onChange={setMergeSources}
                 message="Select scenes to merge:"
-                excludeScenes={[scene.id, ...mergeSources.map((s) => s.id)]}
+                excludeScenes={[scene.id]}
                 inputId="scene-merge-source-select"
               />
               {mergeSources.length > 0 && (
@@ -112,10 +119,8 @@ const SceneMerge: FC<Props> = ({ scene }) => {
               </Col>
               <Col xs={8}>
                 <h6 className="text-center">Merge Sources</h6>
-                {sourcesError ? (
-                  <div className="text-danger">
-                    Failed to load scene details: {sourcesError.message}
-                  </div>
+                {sourcesLoading ? (
+                  <LoadingIndicator message="Loading scene details..." />
                 ) : sourcesReady ? (
                   <div className="d-flex flex-column gap-3">
                     {loadedSources.map((source) => (
@@ -123,7 +128,16 @@ const SceneMerge: FC<Props> = ({ scene }) => {
                     ))}
                   </div>
                 ) : (
-                  <LoadingIndicator message="Loading scene details..." />
+                  <div role="alert" className="text-danger">
+                    {sourcesError?.message ??
+                      "A selected scene is missing, deleted, or already merged."}
+                    <Button
+                      variant="link"
+                      onClick={() => setMergeActive(false)}
+                    >
+                      Change selection
+                    </Button>
+                  </div>
                 )}
               </Col>
             </Row>
@@ -131,13 +145,14 @@ const SceneMerge: FC<Props> = ({ scene }) => {
         </Col>
         <Col xs={6}>
           <p>
-            Merging scenes deletes the source scenes and redirects them to the
-            target scene. Previously generated content referencing the source
-            scenes will resolve to the target scene.
+            Applying this edit deletes the source scenes. Their IDs will resolve
+            to the target scene. Fingerprint submissions and reports move to the
+            target, which keeps its existing vote if a user voted on the same
+            fingerprint on both scenes.
           </p>
           <p>
-            This operation is not easily reversible and attention should be paid
-            that all scenes are truly the same.
+            Merges are hard to undo. Verify that all selected scenes are the
+            same before submitting.
           </p>
         </Col>
       </Row>
@@ -158,6 +173,7 @@ const SceneMerge: FC<Props> = ({ scene }) => {
               saving={saving}
               initial={initial}
               conflicts={conflicts}
+              aliasConflicts={aliasConflicts}
             />
           </Row>
         </>
