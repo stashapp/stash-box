@@ -31,19 +31,9 @@ input URLInput {
 }
 
 """
-Each changelog returns the latest state per ID, including soft deletes.
-Merged IDs have deleted set to true and redirect_to set to the surviving ID.
-Hard deletes and their cascading changes are excluded. Use the corresponding
-find query to fetch details for IDs you track.
-
-Results are ordered by updated_at and id. The page limit is 1–10000 (default
-5000). Omit after_id to include changes at the since timestamp. For the next
-page, pass the last row's exact updated_at and id as since and after_id.
-Save each feed's newest timestamp after processing all pages successfully.
-
-Transactions get timestamps before they commit. To catch late commits,
-start the next poll five minutes before the saved timestamp, omit after_id,
-and deduplicate by (id, updated_at). Longer transactions can still be missed.
+Latest state per ID, excluding hard deletes and their cascades.
+For the next page, pass the last row's updated_at and id as since and after_id.
+Overlap polls and deduplicate by (id, updated_at) to catch late commits.
 """
 type EntityChange {
   id: ID!
