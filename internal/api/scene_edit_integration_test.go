@@ -7,8 +7,11 @@ import (
 	"testing"
 
 	"github.com/gofrs/uuid"
-	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/internal/service/edit"
 )
 
 type sceneEditTestRunner struct {
@@ -429,6 +432,103 @@ func (s *sceneEditTestRunner) testApplyMergeSceneEdit() {
 	assert.NoError(s.t, err)
 
 	s.verifyAppliedMergeSceneEdit(*sceneEditDetailsInput, appliedMerge)
+}
+
+func TestSceneMergeRedirectsAndFingerprints(t *testing.T) {
+	s := createSceneEditTestRunner(t)
+	source, err := s.createTestScene(nil)
+	require.NoError(t, err)
+	target, err := s.createTestScene(nil)
+	require.NoError(t, err)
+	final, err := s.createTestScene(nil)
+	require.NoError(t, err)
+
+	// The target already has this user's vote for one fingerprint.
+	shared := target.Fingerprints[0]
+	_, err = s.client.submitFingerprint(models.FingerprintSubmission{
+		SceneID: source.UUID(),
+		Fingerprint: &models.FingerprintInput{
+			Hash:      shared.FingerprintHash(),
+			Algorithm: shared.Algorithm,
+			Duration:  shared.Duration + 1,
+		},
+	})
+	require.NoError(t, err)
+
+	unique := source.Fingerprints[0]
+	reporter, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumEdit})
+	require.NoError(t, err)
+	other := createTestRunner(t, reporter, []models.RoleEnum{models.RoleEnumEdit})
+	report := models.FingerprintSubmissionTypeInvalid
+	_, err = other.client.submitFingerprint(models.FingerprintSubmission{
+		SceneID: source.UUID(),
+		Fingerprint: &models.FingerprintInput{
+			Hash:      unique.FingerprintHash(),
+			Algorithm: unique.Algorithm,
+			Duration:  unique.Duration,
+		},
+		Vote: &report,
+	})
+	require.NoError(t, err)
+
+	merge := func(from, into uuid.UUID) {
+		t.Helper()
+		edit, err := s.createTestSceneEdit(models.OperationEnumMerge, nil, &models.EditInput{
+			Operation:      models.OperationEnumMerge,
+			ID:             &into,
+			MergeSourceIds: []uuid.UUID{from},
+		})
+		require.NoError(t, err)
+		_, err = s.approveEdit(edit.ID)
+		require.NoError(t, err)
+	}
+	merge(source.UUID(), target.UUID())
+	merge(target.UUID(), final.UUID())
+
+	resolved, err := s.client.findScene(source.UUID())
+	require.NoError(t, err)
+	require.NotNil(t, resolved)
+	assert.Equal(t, final.ID, resolved.ID)
+	require.Len(t, resolved.Fingerprints, 3)
+	byHash := make(map[string]fingerprint)
+	for _, fp := range resolved.Fingerprints {
+		byHash[fp.Hash] = fp
+	}
+	assert.Equal(t, 1, byHash[shared.Hash].Submissions)
+	assert.Equal(t, shared.Duration, byHash[shared.Hash].Duration)
+	assert.Equal(t, 1, byHash[unique.Hash].Submissions)
+	assert.Equal(t, 1, byHash[unique.Hash].Reports)
+	assert.Equal(t, unique.Created, byHash[unique.Hash].Created)
+
+	scenes, err := s.client.findScenes([]uuid.UUID{target.UUID(), uuid.Nil, source.UUID(), final.UUID()})
+	require.NoError(t, err)
+	require.Len(t, scenes, 4)
+	assert.Nil(t, scenes[1])
+	for _, i := range []int{0, 2, 3} {
+		require.NotNil(t, scenes[i])
+		assert.Equal(t, final.ID, scenes[i].ID)
+	}
+
+	matches, err := s.client.findScenesBySceneFingerprints([][]models.FingerprintQueryInput{{
+		{Hash: unique.FingerprintHash(), Algorithm: unique.Algorithm},
+	}})
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	require.Len(t, matches[0], 1)
+	assert.Equal(t, final.ID, matches[0][0].ID)
+
+	// A stale form must not create an edit against an already merged ID.
+	for _, ids := range [][2]uuid.UUID{{source.UUID(), final.UUID()}, {final.UUID(), source.UUID()}} {
+		_, err := s.resolver.Mutation().SceneEdit(s.ctx, models.SceneEditInput{
+			Edit: &models.EditInput{
+				Operation:      models.OperationEnumMerge,
+				ID:             &ids[0],
+				MergeSourceIds: []uuid.UUID{ids[1]},
+			},
+			Details: &models.SceneEditDetailsInput{},
+		})
+		assert.ErrorIs(t, err, edit.ErrEntityDeleted)
+	}
 }
 
 func (s *sceneEditTestRunner) verifyAppliedMergeSceneEdit(input models.SceneEditDetailsInput, edit *models.Edit) {

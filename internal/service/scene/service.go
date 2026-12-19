@@ -50,11 +50,29 @@ func (s *Scene) RefreshPopularityTrending(ctx context.Context) error {
 // Queries
 
 func (s *Scene) FindByID(ctx context.Context, id uuid.UUID) (*models.Scene, error) {
-	scene, err := s.queries.FindScene(ctx, id)
+	scenes, err := s.FindByIDs(ctx, []uuid.UUID{id})
 	if err != nil {
-		return nil, errutil.IgnoreNotFound(err)
+		return nil, err
 	}
-	return converter.SceneToModelPtr(scene), nil
+	return scenes[0], nil
+}
+
+// FindByIDs follows merges for public lookups. Internal loaders still need the
+// original scene for history, including the source of an applied merge.
+func (s *Scene) FindByIDs(ctx context.Context, ids []uuid.UUID) ([]*models.Scene, error) {
+	rows, err := s.queries.FindScenesWithRedirects(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]*models.Scene, len(rows))
+	for _, row := range rows {
+		byID[row.RequestedID] = converter.SceneToModelPtr(row.Scene)
+	}
+	result := make([]*models.Scene, len(ids))
+	for i, id := range ids {
+		result[i] = byID[id]
+	}
+	return result, nil
 }
 
 func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {

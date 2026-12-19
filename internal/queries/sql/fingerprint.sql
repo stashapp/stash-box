@@ -31,6 +31,17 @@ DO UPDATE SET
 -- name: DeleteSceneFingerprintsByScene :exec
 DELETE FROM scene_fingerprints WHERE scene_id = $1;
 
+-- name: MergeSceneFingerprints :exec
+-- Keep the target vote when a user has voted on the same fingerprint on both scenes.
+WITH moved AS (
+    DELETE FROM scene_fingerprints sf WHERE sf.scene_id = @source_scene_id
+    RETURNING sf.fingerprint_id, sf.user_id, sf.duration, sf.vote, sf.created_at
+)
+INSERT INTO scene_fingerprints (scene_id, fingerprint_id, user_id, duration, vote, created_at)
+SELECT @target_scene_id::uuid, moved.fingerprint_id, moved.user_id, moved.duration, moved.vote, moved.created_at
+FROM moved
+ON CONFLICT ON CONSTRAINT scene_fingerprints_scene_user_fp_key DO NOTHING;
+
 -- name: ReassignUniqueSceneFingerprints :exec
 -- Reassign to the sentinel user only the deleted user's scene fingerprints that are unique
 UPDATE scene_fingerprints sf

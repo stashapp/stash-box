@@ -7,7 +7,6 @@ import (
 
 	"github.com/gofrs/uuid"
 
-	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
 )
 
@@ -16,7 +15,10 @@ func (r *queryResolver) FindScene(ctx context.Context, id uuid.UUID) (*models.Sc
 }
 
 func (r *queryResolver) FindScenes(ctx context.Context, ids []uuid.UUID) ([]*models.Scene, error) {
-	return loadByIDs(ids, dataloader.For(ctx).SceneByID.LoadAll)
+	if err := validateBulkFindIDs(ids); err != nil {
+		return nil, err
+	}
+	return r.services.Scene().FindByIDs(ctx, ids)
 }
 
 func (r *queryResolver) QueryScenes(ctx context.Context, input models.SceneQueryInput) (*models.SceneQuery, error) {

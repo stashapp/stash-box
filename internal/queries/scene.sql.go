@@ -490,6 +490,53 @@ func (q *Queries) FindScenesByFullFingerprintsWithHash(ctx context.Context, arg 
 	return items, nil
 }
 
+const findScenesWithRedirects = `-- name: FindScenesWithRedirects :many
+SELECT requested.id::uuid AS requested_id, s.id, s.title, s.details, s.studio_id, s.created_at, s.updated_at, s.duration, s.director, s.deleted, s.code, s.date, s.production_date
+FROM unnest($1::uuid[]) AS requested(id)
+LEFT JOIN scene_redirects r ON r.source_id = requested.id
+JOIN scenes s ON s.id = COALESCE(r.target_id, requested.id)
+`
+
+type FindScenesWithRedirectsRow struct {
+	RequestedID uuid.UUID `db:"requested_id" json:"requested_id"`
+	Scene       Scene     `db:"scene" json:"scene"`
+}
+
+// Merges retarget existing redirects, so a single hop resolves chained merges.
+func (q *Queries) FindScenesWithRedirects(ctx context.Context, ids []uuid.UUID) ([]FindScenesWithRedirectsRow, error) {
+	rows, err := q.db.Query(ctx, findScenesWithRedirects, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindScenesWithRedirectsRow{}
+	for rows.Next() {
+		var i FindScenesWithRedirectsRow
+		if err := rows.Scan(
+			&i.RequestedID,
+			&i.Scene.ID,
+			&i.Scene.Title,
+			&i.Scene.Details,
+			&i.Scene.StudioID,
+			&i.Scene.CreatedAt,
+			&i.Scene.UpdatedAt,
+			&i.Scene.Duration,
+			&i.Scene.Director,
+			&i.Scene.Deleted,
+			&i.Scene.Code,
+			&i.Scene.Date,
+			&i.Scene.ProductionDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getScenePerformers = `-- name: GetScenePerformers :many
 SELECT p.id, p.name, p.disambiguation, p.gender, p.ethnicity, p.country, p.eye_color, p.hair_color, p.height, p.cup_size, p.band_size, p.hip_size, p.waist_size, p.breast_type, p.career_start_year, p.career_end_year, p.created_at, p.updated_at, p.deleted, p.birthdate, p.deathdate, "as" FROM scene_performers SP JOIN performers P ON SP.performer_id = P.id WHERE scene_id = $1
 `

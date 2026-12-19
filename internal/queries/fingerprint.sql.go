@@ -496,6 +496,28 @@ func (q *Queries) LoadLinkedOshashSubmissions(ctx context.Context, phashFingerpr
 	return items, nil
 }
 
+const mergeSceneFingerprints = `-- name: MergeSceneFingerprints :exec
+WITH moved AS (
+    DELETE FROM scene_fingerprints sf WHERE sf.scene_id = $2
+    RETURNING sf.fingerprint_id, sf.user_id, sf.duration, sf.vote, sf.created_at
+)
+INSERT INTO scene_fingerprints (scene_id, fingerprint_id, user_id, duration, vote, created_at)
+SELECT $1::uuid, moved.fingerprint_id, moved.user_id, moved.duration, moved.vote, moved.created_at
+FROM moved
+ON CONFLICT ON CONSTRAINT scene_fingerprints_scene_user_fp_key DO NOTHING
+`
+
+type MergeSceneFingerprintsParams struct {
+	TargetSceneID uuid.UUID `db:"target_scene_id" json:"target_scene_id"`
+	SourceSceneID uuid.UUID `db:"source_scene_id" json:"source_scene_id"`
+}
+
+// Keep the target vote when a user has voted on the same fingerprint on both scenes.
+func (q *Queries) MergeSceneFingerprints(ctx context.Context, arg MergeSceneFingerprintsParams) error {
+	_, err := q.db.Exec(ctx, mergeSceneFingerprints, arg.TargetSceneID, arg.SourceSceneID)
+	return err
+}
+
 const moveSceneFingerprintSubmissions = `-- name: MoveSceneFingerprintSubmissions :many
 UPDATE scene_fingerprints SFP
 SET scene_id = $1
