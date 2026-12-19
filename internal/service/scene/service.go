@@ -64,7 +64,7 @@ func (s *Scene) FindByID(ctx context.Context, id uuid.UUID) (*models.Scene, erro
 }
 
 func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
-	return s.queries.Changelog(ctx, models.TargetTypeEnumScene, since, afterID, limit)
+	return s.queries.SceneChangelog(ctx, since, afterID, limit)
 }
 
 func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {

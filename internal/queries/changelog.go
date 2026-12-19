@@ -2,7 +2,6 @@ package queries
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -11,27 +10,51 @@ import (
 	"github.com/stashapp/stash-box/internal/models"
 )
 
-const changelogSQL = `-- name: %s :many
-SELECT e.id, e.updated_at, e.deleted, r.target_id AS redirect_to
-FROM %s e
-LEFT JOIN %s r ON r.source_id = e.id
-WHERE (e.updated_at, e.id) > ($1::timestamp, $2::uuid)
-ORDER BY e.updated_at, e.id
+func (q *Queries) SceneChangelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	const stmt = `-- name: SceneChangelog :many
+SELECT s.id, s.updated_at, s.deleted, r.target_id AS redirect_to
+FROM scenes s
+LEFT JOIN scene_redirects r ON r.source_id = s.id
+WHERE (s.updated_at, s.id) > ($1::timestamp, $2::uuid)
+ORDER BY s.updated_at, s.id
 LIMIT $3`
-
-var changelogQueries = map[models.TargetTypeEnum]string{
-	models.TargetTypeEnumScene:     fmt.Sprintf(changelogSQL, "SceneChangelog", "scenes", "scene_redirects"),
-	models.TargetTypeEnumPerformer: fmt.Sprintf(changelogSQL, "PerformerChangelog", "performers", "performer_redirects"),
-	models.TargetTypeEnumStudio:    fmt.Sprintf(changelogSQL, "StudioChangelog", "studios", "studio_redirects"),
-	models.TargetTypeEnumTag:       fmt.Sprintf(changelogSQL, "TagChangelog", "tags", "tag_redirects"),
+	return q.changelog(ctx, stmt, since, afterID, limit)
 }
 
-func (q *Queries) Changelog(ctx context.Context, target models.TargetTypeEnum, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
-	stmt, ok := changelogQueries[target]
-	if !ok {
-		return nil, fmt.Errorf("unsupported changelog target %q", target)
-	}
+func (q *Queries) PerformerChangelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	const stmt = `-- name: PerformerChangelog :many
+SELECT p.id, p.updated_at, p.deleted, r.target_id AS redirect_to
+FROM performers p
+LEFT JOIN performer_redirects r ON r.source_id = p.id
+WHERE (p.updated_at, p.id) > ($1::timestamp, $2::uuid)
+ORDER BY p.updated_at, p.id
+LIMIT $3`
+	return q.changelog(ctx, stmt, since, afterID, limit)
+}
 
+func (q *Queries) StudioChangelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	const stmt = `-- name: StudioChangelog :many
+SELECT s.id, s.updated_at, s.deleted, r.target_id AS redirect_to
+FROM studios s
+LEFT JOIN studio_redirects r ON r.source_id = s.id
+WHERE (s.updated_at, s.id) > ($1::timestamp, $2::uuid)
+ORDER BY s.updated_at, s.id
+LIMIT $3`
+	return q.changelog(ctx, stmt, since, afterID, limit)
+}
+
+func (q *Queries) TagChangelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	const stmt = `-- name: TagChangelog :many
+SELECT t.id, t.updated_at, t.deleted, r.target_id AS redirect_to
+FROM tags t
+LEFT JOIN tag_redirects r ON r.source_id = t.id
+WHERE (t.updated_at, t.id) > ($1::timestamp, $2::uuid)
+ORDER BY t.updated_at, t.id
+LIMIT $3`
+	return q.changelog(ctx, stmt, since, afterID, limit)
+}
+
+func (q *Queries) changelog(ctx context.Context, stmt string, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
 	rows, err := q.db.Query(ctx, stmt, since.UTC(), afterID, limit)
 	if err != nil {
 		return nil, err

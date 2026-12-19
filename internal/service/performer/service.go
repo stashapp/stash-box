@@ -60,7 +60,7 @@ func (s *Performer) FindByID(ctx context.Context, id uuid.UUID) (*models.Perform
 }
 
 func (s *Performer) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
-	return s.queries.Changelog(ctx, models.TargetTypeEnumPerformer, since, afterID, limit)
+	return s.queries.PerformerChangelog(ctx, since, afterID, limit)
 }
 
 func (s *Performer) FindByName(ctx context.Context, name string) (*models.Performer, error) {

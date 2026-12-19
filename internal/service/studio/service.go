@@ -49,7 +49,7 @@ func (s *Studio) FindByID(ctx context.Context, id uuid.UUID) (*models.Studio, er
 }
 
 func (s *Studio) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
-	return s.queries.Changelog(ctx, models.TargetTypeEnumStudio, since, afterID, limit)
+	return s.queries.StudioChangelog(ctx, since, afterID, limit)
 }
 
 func (s *Studio) FindByName(ctx context.Context, name string) (*models.Studio, error) {

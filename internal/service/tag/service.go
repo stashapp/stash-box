@@ -52,7 +52,7 @@ func (s *Tag) Find(ctx context.Context, id uuid.UUID) (*models.Tag, error) {
 }
 
 func (s *Tag) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
-	return s.queries.Changelog(ctx, models.TargetTypeEnumTag, since, afterID, limit)
+	return s.queries.TagChangelog(ctx, since, afterID, limit)
 }
 
 func (s *Tag) FindByName(ctx context.Context, name string) (*models.Tag, error) {
