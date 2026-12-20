@@ -13,7 +13,7 @@ export const usePendingURLField = <T extends FieldValues>(
   useCallback(
     (pendingURL: string) => {
       setValue(name, pendingURL as PathValue<T, Path<T>>, {
-        shouldValidate: true,
+        shouldValidate: !pendingURL,
       });
     },
     [name, setValue],

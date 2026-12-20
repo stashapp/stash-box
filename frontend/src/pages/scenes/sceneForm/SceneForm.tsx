@@ -67,6 +67,7 @@ const SceneForm: FC<SceneProps> = ({
     handleSubmit,
     watch,
     setValue,
+    trigger,
     formState: { errors },
   } = useForm({
     resolver: yupResolver(SceneSchema),
@@ -498,7 +499,12 @@ const SceneForm: FC<SceneProps> = ({
           <NavButtons onNext={() => setActiveTab("links")} />
         </Tab>
 
-        <Tab eventKey="links" title="Links" className="col-xl-9">
+        <Tab
+          eventKey="links"
+          title="Links"
+          className="col-xl-9"
+          onExit={() => trigger("pendingUrl")}
+        >
           <URLInput
             lens={lens.focus("urls").defined()}
             type={ValidSiteTypeEnum.SCENE}

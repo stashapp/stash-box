@@ -482,22 +482,30 @@ describe("SceneForm", () => {
       expect(callback).not.toHaveBeenCalled();
     });
 
-    it("blocks submit when a URL is entered but not added", async () => {
+    it("warns about an unadded URL on leaving Links and blocks submit", async () => {
       const callback = vi.fn();
       const { user } = renderEdit(callback);
       await user.click(screen.getByRole("tab", { name: "Links" }));
-      const urlInput = (await waitFor(() => {
-        const el = document.querySelector('.URLInput input[placeholder="URL"]');
-        if (!el) throw new Error("URLInput not ready");
-        return el;
-      })) as HTMLInputElement;
+      const urlInput = await screen.findByPlaceholderText("URL");
+      const warning = "Click Add to include the entered URL before submitting";
       await user.type(urlInput, "https://pending.example");
-      await submit(user);
-      const matches = await screen.findAllByText(
-        "Click Add to include the entered URL before submitting",
-      );
-      expect(matches.length).toBeGreaterThan(0);
+      expect(screen.queryAllByText(warning)).toHaveLength(0);
+      await user.tab();
+      expect(screen.queryAllByText(warning)).toHaveLength(0);
+
+      await gotoConfirm(user);
+      expect(
+        await screen.findByRole("link", { name: warning }),
+      ).toBeInTheDocument();
+      await fillNote(user);
+      await user.click(screen.getByRole("button", { name: "Submit Edit" }));
       expect(callback).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("link", { name: warning }));
+      await user.clear(urlInput);
+      await waitFor(() =>
+        expect(screen.queryAllByText(warning)).toHaveLength(0),
+      );
     });
 
     it("disables submit when saving=true", async () => {
