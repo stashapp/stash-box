@@ -482,6 +482,32 @@ describe("SceneForm", () => {
       expect(callback).not.toHaveBeenCalled();
     });
 
+    it("warns about an unadded URL on leaving Links and blocks submit", async () => {
+      const callback = vi.fn();
+      const { user } = renderEdit(callback);
+      await user.click(screen.getByRole("tab", { name: "Links" }));
+      const urlInput = await screen.findByPlaceholderText("URL");
+      const warning = "Click Add to include the entered URL before submitting";
+      await user.type(urlInput, "https://pending.example");
+      expect(screen.queryAllByText(warning)).toHaveLength(0);
+      await user.tab();
+      expect(screen.queryAllByText(warning)).toHaveLength(0);
+
+      await gotoConfirm(user);
+      expect(
+        await screen.findByRole("link", { name: warning }),
+      ).toBeInTheDocument();
+      await fillNote(user);
+      await user.click(screen.getByRole("button", { name: "Submit Edit" }));
+      expect(callback).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("link", { name: warning }));
+      await user.clear(urlInput);
+      await waitFor(() =>
+        expect(screen.queryAllByText(warning)).toHaveLength(0),
+      );
+    });
+
     it("disables submit when saving=true", async () => {
       const { user } = renderForm(
         <SceneForm scene={baseScene} callback={vi.fn()} saving={true} />,
