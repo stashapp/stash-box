@@ -1,8 +1,8 @@
-#import "../fragments/ImageFragment.gql"
+#import "../fragments/CroppableImage.gql"
 
 query Image($id: ID!) {
   findImage(id: $id) {
-    ...ImageFragment
+    ...CroppableImage
     categorized_at
     categorized_by {
       id

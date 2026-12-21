@@ -1,6 +1,6 @@
-#import "../fragments/ImageFragment.gql"
+#import "../fragments/CroppableImage.gql"
 mutation AddImage($imageData: ImageCreateInput!) {
   imageCreate(input: $imageData) {
-    ...ImageFragment
+    ...CroppableImage
   }
 }

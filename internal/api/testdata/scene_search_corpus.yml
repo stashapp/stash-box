@@ -18,6 +18,8 @@
 # mapping with `id` and an optional `as` (the credited-as name for that scene).
 
 performers:
+  - id: glassfern_cast
+    name: "Luma Fenwick"
   - id: shared_perf
     # Name intentionally matches the overlap_studio name to test the
     # "studio_name == performer_name" pattern (the Anna Claire Clouds case).
@@ -48,6 +50,8 @@ performers:
     name: "Mandy Tushy"
 
 studios:
+  - id: glassfern
+    name: "Glassfern"
   - id: overlap_studio
     # Same name as shared_perf — used to verify multi-performer scenes under
     # a different studio still outrank solo scenes here.
@@ -93,6 +97,22 @@ studios:
     name: "Mofos"
 
 scenes:
+  - id: glassfern_sundial
+    title: "Copper Sundial"
+    date: "2026-08-10"
+    studio: glassfern
+    performers: [glassfern_cast]
+  - id: glassfern_lantern
+    title: "Paper Lantern"
+    date: "2026-08-11"
+    studio: glassfern
+    performers: [glassfern_cast]
+  - id: same_release_date
+    title: "Porcelain Compass"
+    date: "2026-08-10"
+    studio: multi_studio
+    performers: [glassfern_cast]
+
   # Solo scenes under the overlap studio. These match shared_perf in both
   # performer_names and studio_name (studio == performer); a richer match must
   # still beat them.
@@ -292,3 +312,14 @@ queries:
     expect: hj_scene_1
     max_rank: 3
     outranks: [tushy_pollution]
+
+  - name: "scene title breaks the tie in a noisy release filename"
+    term: "Glassfern.Luma_Fenwick.Copper_Sundial.1080p.WEB-DL.mkv"
+    expect: glassfern_sundial
+    max_rank: 0
+    outranks: [glassfern_lantern, same_release_date]
+
+text_filters:
+  - name: "strict text matches both studio and release date"
+    term: "Glassfern 2026-08-10"
+    expect: [glassfern_sundial]

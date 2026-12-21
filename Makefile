@@ -111,9 +111,10 @@ fmt:
 fix:
 	go fix -tags=integration ./...
 
-# Runs all configured linuters. golangci-lint needs to be installed locally first.
+# Runs golangci-lint and checks for Go modernizations without changing files.
 lint:
 	golangci-lint run
+	go fix -diff -tags=integration ./...
 
 pre-ui:
 	cd frontend && pnpm install

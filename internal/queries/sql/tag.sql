@@ -24,17 +24,6 @@ SELECT * FROM tags WHERE id = $1;
 -- name: FindTagByName :one
 SELECT * FROM tags WHERE UPPER(name) = UPPER($1) AND deleted = false;
 
--- name: SearchTags :many
-SELECT T.* FROM tags T
-JOIN tag_search TS ON TS.tag_id = T.id
-WHERE TS.tag_id @@@ paradedb.boolean(should => ARRAY[
-    paradedb.match(field => 'name', value => sqlc.narg('term')::TEXT, distance => 1, prefix => true, conjunction_mode => true),
-    paradedb.match(field => 'aliases', value => sqlc.narg('term')::TEXT, distance => 1, prefix => true, conjunction_mode => true)
-])
-AND T.deleted = FALSE
-ORDER BY pdb.score(TS.tag_id) DESC
-LIMIT sqlc.arg('limit');
-
 -- name: FindTagsByIds :many
 SELECT * FROM tags WHERE id = ANY($1::UUID[]);
 
@@ -75,7 +64,14 @@ WHERE (
 INSERT INTO tag_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdateTagRedirects :exec
-UPDATE tag_redirects SET target_id = @new_target_id WHERE target_id = @old_target_id;
+WITH changed AS (
+    UPDATE tag_redirects
+    SET target_id = @new_target_id
+    WHERE target_id = @old_target_id
+    RETURNING source_id
+)
+UPDATE tags SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- name: FindTagWithRedirect :many
 SELECT T.* FROM tags T
@@ -91,7 +87,12 @@ WHERE R.source_id = $1 AND TT.deleted = FALSE;
 INSERT INTO scene_tags (scene_id, tag_id) VALUES ($1, $2);
 
 -- name: DeleteSceneTagsByTag :exec
-DELETE FROM scene_tags WHERE tag_id = $1;
+WITH changed AS (
+    DELETE FROM scene_tags WHERE tag_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: DeleteSceneTagsByScene :exec
 DELETE FROM scene_tags WHERE scene_id = $1;
@@ -105,10 +106,15 @@ INNER JOIN scene_tags st ON st.tag_id = t.id
 WHERE st.scene_id = $1;
 
 -- name: UpdateSceneTagsForMerge :exec
-UPDATE scene_tags
-SET tag_id = @new_tag_id
-WHERE scene_tags.tag_id = @old_tag_id
-AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = @new_tag_id);
+WITH changed AS (
+    UPDATE scene_tags
+    SET tag_id = @new_tag_id
+    WHERE scene_tags.tag_id = @old_tag_id
+    AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = @new_tag_id)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: FindTagIdsBySceneIds :many
 -- Bulk query to find tag IDs for multiple scene IDs

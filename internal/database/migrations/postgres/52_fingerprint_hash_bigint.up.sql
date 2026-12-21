@@ -44,21 +44,3 @@ ALTER TABLE fingerprints ALTER COLUMN hash SET NOT NULL;
 ALTER TABLE fingerprints DROP COLUMN hash_old;
 
 ALTER TABLE fingerprints ADD CONSTRAINT fingerprints_hash_algorithm_key UNIQUE (hash, algorithm);
-
--- Recreate bktree index on new bigint hash column if extension is available
-DO $$
-DECLARE
-  extension pg_extension%rowtype;
-BEGIN
-  SELECT *
-  INTO extension
-  FROM pg_extension
-  WHERE extname='bktree';
-
-  IF found THEN
-    CREATE INDEX fingerprints_phash_idx
-    ON fingerprints
-    USING spgist (hash bktree_ops)
-    WHERE algorithm = 'PHASH';
-  END IF;
-END$$;

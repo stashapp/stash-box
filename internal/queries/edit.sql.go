@@ -952,7 +952,7 @@ final_images AS (
     UNION
     SELECT image_id FROM added_images
 )
-SELECT i.id, i.width, i.height, i.checksum, i.date, i.organized, i.categorized_at, i.categorized_by FROM final_images fi
+SELECT i.id, i.width, i.height, i.checksum, i.date, i.organized, i.categorized_at, i.categorized_by, i.original_image_id FROM final_images fi
 JOIN images i ON fi.image_id = i.id
 ORDER BY i.id
 `
@@ -976,6 +976,7 @@ func (q *Queries) GetImagesForEdit(ctx context.Context, id uuid.UUID) ([]Image, 
 			&i.Organized,
 			&i.CategorizedAt,
 			&i.CategorizedBy,
+			&i.OriginalImageID,
 		); err != nil {
 			return nil, err
 		}

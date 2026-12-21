@@ -34,24 +34,3 @@ DROP TABLE "_scene_fingerprints";
 CREATE INDEX "scene_fingerprints_fingerprint_idx" ON "scene_fingerprints" (fingerprint_id);
 CREATE INDEX "scene_fingerprints_user_idx" on "scene_fingerprints" (user_id);
 CREATE INDEX "scene_fingerprints_created_at" on "scene_fingerprints" (created_at, scene_id);
-
-
--- Create phash index if bktree is available
-DO $$
-DECLARE
-  extension pg_extension%rowtype;
-BEGIN
-
-  SELECT *
-  INTO extension
-  FROM pg_extension
-  WHERE extname='bktree';
-
-  IF found THEN
-    CREATE INDEX fingerprints_phash_idx
-    ON fingerprints
-    USING spgist ((('x' || hash)::bit(64)::bigint) bktree_ops)
-    WHERE algorithm = 'PHASH';
-  END IF;
-
-END$$;

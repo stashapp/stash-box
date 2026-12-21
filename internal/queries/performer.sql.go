@@ -13,10 +13,15 @@ import (
 )
 
 const clearScenePerformerAlias = `-- name: ClearScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = NULL
-WHERE performer_id = $1
-AND "as" = $2
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = NULL
+    WHERE performer_id = $1
+    AND "as" = $2
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type ClearScenePerformerAliasParams struct {
@@ -27,40 +32,6 @@ type ClearScenePerformerAliasParams struct {
 func (q *Queries) ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error {
 	_, err := q.db.Exec(ctx, clearScenePerformerAlias, arg.PerformerID, arg.As)
 	return err
-}
-
-const countPerformerSearchMatches = `-- name: CountPerformerSearchMatches :one
-SELECT pdb.agg('{"value_count": {"field": "performer_id"}}') AS total_count
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => $1::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', $1::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => $1::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', $1::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND ($2::TEXT IS NULL OR gender = $2::TEXT)
-`
-
-type CountPerformerSearchMatchesParams struct {
-	Term         string  `db:"term" json:"term"`
-	FilterGender *string `db:"filter_gender" json:"filter_gender"`
-}
-
-func (q *Queries) CountPerformerSearchMatches(ctx context.Context, arg CountPerformerSearchMatchesParams) (interface{}, error) {
-	row := q.db.QueryRow(ctx, countPerformerSearchMatches, arg.Term, arg.FilterGender)
-	var total_count interface{}
-	err := row.Scan(&total_count)
-	return total_count, err
 }
 
 const createPerformer = `-- name: CreatePerformer :one
@@ -273,7 +244,12 @@ func (q *Queries) DeletePerformerPiercings(ctx context.Context, performerID uuid
 }
 
 const deletePerformerScenes = `-- name: DeletePerformerScenes :exec
-DELETE FROM scene_performers WHERE performer_id = $1
+WITH changed AS (
+    DELETE FROM scene_performers WHERE performer_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 func (q *Queries) DeletePerformerScenes(ctx context.Context, performerID uuid.UUID) error {
@@ -847,7 +823,7 @@ func (q *Queries) GetPerformerAliases(ctx context.Context, performerID uuid.UUID
 
 const getPerformerImages = `-- name: GetPerformerImages :many
 
-SELECT images.id, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by FROM images
+SELECT images.id, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
 JOIN performer_images ON performer_images.image_id = images.id
 WHERE performer_images.performer_id = $1
 `
@@ -871,6 +847,7 @@ func (q *Queries) GetPerformerImages(ctx context.Context, performerID uuid.UUID)
 			&i.Organized,
 			&i.CategorizedAt,
 			&i.CategorizedBy,
+			&i.OriginalImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -909,40 +886,6 @@ func (q *Queries) GetPerformerPiercings(ctx context.Context, performerID uuid.UU
 		return nil, err
 	}
 	return items, nil
-}
-
-const getPerformerSearchFacets = `-- name: GetPerformerSearchFacets :one
-SELECT pdb.agg('{"terms": {"field": "gender"}}') AS gender_facets
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => $1::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', $1::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => $1::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', $1::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND ($2::TEXT IS NULL OR gender = $2::TEXT)
-`
-
-type GetPerformerSearchFacetsParams struct {
-	Term         string  `db:"term" json:"term"`
-	FilterGender *string `db:"filter_gender" json:"filter_gender"`
-}
-
-func (q *Queries) GetPerformerSearchFacets(ctx context.Context, arg GetPerformerSearchFacetsParams) (interface{}, error) {
-	row := q.db.QueryRow(ctx, getPerformerSearchFacets, arg.Term, arg.FilterGender)
-	var gender_facets interface{}
-	err := row.Scan(&gender_facets)
-	return gender_facets, err
 }
 
 const getPerformerTattoos = `-- name: GetPerformerTattoos :many
@@ -1004,10 +947,15 @@ func (q *Queries) GetPerformerURLs(ctx context.Context, performerID uuid.UUID) (
 }
 
 const reassignPerformerAliases = `-- name: ReassignPerformerAliases :exec
-UPDATE scene_performers
-SET performer_id = $1
-WHERE scene_performers.performer_id = $2
-AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = $1)
+WITH changed AS (
+    UPDATE scene_performers
+    SET performer_id = $1
+    WHERE scene_performers.performer_id = $2
+    AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = $1)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type ReassignPerformerAliasesParams struct {
@@ -1041,70 +989,16 @@ func (q *Queries) ReassignPerformerFavorites(ctx context.Context, arg ReassignPe
 	return err
 }
 
-const searchPerformers = `-- name: SearchPerformers :many
-
-SELECT performer_id
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => $1::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', $1::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => $1::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', $1::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND ($2::TEXT IS NULL OR gender = $2::TEXT)
-ORDER BY pdb.score(performer_id) DESC, performer_id
-LIMIT $4 OFFSET $3
-`
-
-type SearchPerformersParams struct {
-	Term         string  `db:"term" json:"term"`
-	FilterGender *string `db:"filter_gender" json:"filter_gender"`
-	Offset       int32   `db:"offset" json:"offset"`
-	Limit        int32   `db:"limit" json:"limit"`
-}
-
-// Keep the WHERE clause in sync across SearchPerformers, CountPerformerSearchMatches,
-// and GetPerformerSearchFacets so paging, counts, and facets stay consistent.
-func (q *Queries) SearchPerformers(ctx context.Context, arg SearchPerformersParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, searchPerformers,
-		arg.Term,
-		arg.FilterGender,
-		arg.Offset,
-		arg.Limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var performer_id uuid.UUID
-		if err := rows.Scan(&performer_id); err != nil {
-			return nil, err
-		}
-		items = append(items, performer_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const setScenePerformerAlias = `-- name: SetScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = $2
-WHERE performer_id = $1
-AND "as" IS NULL
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = $2
+    WHERE performer_id = $1
+    AND "as" IS NULL
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type SetScenePerformerAliasParams struct {
@@ -1149,6 +1043,17 @@ func (q *Queries) SoftDeletePerformer(ctx context.Context, id uuid.UUID) (Perfor
 		&i.Deathdate,
 	)
 	return i, err
+}
+
+const touchPerformersByImage = `-- name: TouchPerformersByImage :exec
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT performer_id FROM performer_images WHERE image_id = $1)
+`
+
+// Image ranking changes can affect the thumbnail of every linked performer.
+func (q *Queries) TouchPerformersByImage(ctx context.Context, imageID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchPerformersByImage, imageID)
+	return err
 }
 
 const updatePerformer = `-- name: UpdatePerformer :one
@@ -1232,7 +1137,14 @@ func (q *Queries) UpdatePerformer(ctx context.Context, arg UpdatePerformerParams
 }
 
 const updatePerformerRedirects = `-- name: UpdatePerformerRedirects :exec
-UPDATE performer_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE performer_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdatePerformerRedirectsParams struct {

@@ -1,3 +1,4 @@
+#import "../fragments/CroppableImage.gql"
 #import "../fragments/ImageFragment.gql"
 #import "../fragments/PerformerFragment.gql"
 #import "../fragments/TagFragment.gql"
@@ -29,7 +30,7 @@ query Draft($id: ID!) {
         career_start_year
         career_end_year
         image {
-          ...ImageFragment
+          ...CroppableImage
         }
       }
       ... on SceneDraft {
