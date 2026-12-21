@@ -201,13 +201,14 @@ func (s *performerImageTypeTestRunner) testImageUpdateRejectsImpossibleCombinati
 		name  string
 		types []models.ImageTypeEnum
 	}{
-		// A collarbone-up frame cannot show an uncovered chest
+		{"face and underwear", []models.ImageTypeEnum{
+			models.ImageTypeEnumCropFace, models.ImageTypeEnumDressUnderwear}},
+		{"headshot and underwear", []models.ImageTypeEnum{
+			models.ImageTypeEnumCropHeadshot, models.ImageTypeEnumDressUnderwear}},
 		{"face and topless", []models.ImageTypeEnum{
 			models.ImageTypeEnumCropFace, models.ImageTypeEnumDressTopless}},
 		{"face and nude", []models.ImageTypeEnum{
 			models.ImageTypeEnumCropFace, models.ImageTypeEnumDressNude}},
-		// Nude and Explicit both need the chest and the genital area, so
-		// nothing down to and including Torso can show either
 		{"face and explicit", []models.ImageTypeEnum{
 			models.ImageTypeEnumCropFace, models.ImageTypeEnumDressExplicit}},
 		{"bust and explicit", []models.ImageTypeEnum{
@@ -216,8 +217,8 @@ func (s *performerImageTypeTestRunner) testImageUpdateRejectsImpossibleCombinati
 			models.ImageTypeEnumCropTorso, models.ImageTypeEnumDressExplicit}},
 		{"bust and nude", []models.ImageTypeEnum{
 			models.ImageTypeEnumCropBust, models.ImageTypeEnumDressNude}},
-		{"torso and nude", []models.ImageTypeEnum{
-			models.ImageTypeEnumCropTorso, models.ImageTypeEnumDressNude}},
+		{"bust and bottomless", []models.ImageTypeEnum{
+			models.ImageTypeEnumCropBust, models.ImageTypeEnumDressBottomless}},
 		// Can't see the face on the back of the head
 		{"face and back", []models.ImageTypeEnum{
 			models.ImageTypeEnumCropFace, models.ImageTypeEnumViewBack}},
@@ -226,6 +227,22 @@ func (s *performerImageTypeTestRunner) testImageUpdateRejectsImpossibleCombinati
 	for _, testCase := range rejected {
 		err := assign(testCase.types...)
 		assert.ErrorContains(s.t, err, "cannot be both", testCase.name)
+	}
+
+	for _, crop := range []models.ImageTypeEnum{
+		models.ImageTypeEnumCropFace, models.ImageTypeEnumCropHeadshot, models.ImageTypeEnumCropBust,
+	} {
+		for _, posture := range []models.ImageTypeEnum{
+			models.ImageTypeEnumPostureSitting, models.ImageTypeEnumPostureKneeling, models.ImageTypeEnumPostureSquatting,
+		} {
+			assert.ErrorContains(s.t, assign(crop, posture), "cannot be both", "%s and %s", crop, posture)
+		}
+		for _, posture := range []models.ImageTypeEnum{
+			models.ImageTypeEnumPostureStanding, models.ImageTypeEnumPostureOnAllFours,
+			models.ImageTypeEnumPostureLying, models.ImageTypeEnumPostureSuspended,
+		} {
+			assert.NoError(s.t, assign(crop, posture), "%s and %s", crop, posture)
+		}
 	}
 
 	// Order must not matter: the pair is seeded one way round and checked
@@ -242,8 +259,14 @@ func (s *performerImageTypeTestRunner) testImageUpdateRejectsImpossibleCombinati
 		{models.ImageTypeEnumCropFace, models.ImageTypeEnumViewSide},
 		// Face and non-nude is the commonest label there is
 		{models.ImageTypeEnumCropFace, models.ImageTypeEnumDressNonNude},
-		// A bust crop showing an uncovered chest is exactly what Topless is
+		{models.ImageTypeEnumCropHeadshot, models.ImageTypeEnumDressNonNude},
+		{models.ImageTypeEnumCropBust, models.ImageTypeEnumDressUnderwear},
 		{models.ImageTypeEnumCropBust, models.ImageTypeEnumDressTopless},
+		{models.ImageTypeEnumCropTorso, models.ImageTypeEnumDressBottomless},
+		{models.ImageTypeEnumCropTorso, models.ImageTypeEnumDressNude},
+		{models.ImageTypeEnumCropTorso, models.ImageTypeEnumPostureSitting},
+		{models.ImageTypeEnumCropTorso, models.ImageTypeEnumPostureKneeling},
+		{models.ImageTypeEnumCropTorso, models.ImageTypeEnumPostureSquatting},
 		// The trap the thumbnail rule exists for must stay legal
 		{models.ImageTypeEnumShotDetail, models.ImageTypeEnumCropFace},
 	}
