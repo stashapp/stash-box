@@ -191,17 +191,22 @@ func TestImageRetentionBatches(t *testing.T) {
 	retentionSettings(t, 1, -1)
 	pool := dbtest.Pool()
 	ctx := t.Context()
-	_, err := pool.Exec(ctx, `WITH batch AS (
-		INSERT INTO images (id, width, height, checksum, url)
-		SELECT gen_random_uuid(), 1, 1, md5(gen_random_uuid()::text), 'https://example.org/retention-batch/' || n FROM generate_series(1, 251) n
+	var ids []uuid.UUID
+	err := pool.QueryRow(ctx, `WITH batch AS (
+		INSERT INTO images (id, width, height, checksum)
+		SELECT gen_random_uuid(), 1, 1, md5(gen_random_uuid()::text) FROM generate_series(1, 251)
 		RETURNING id
+	),
+	marked AS (
+		INSERT INTO image_orphans (image_id, retention_class, orphaned_at)
+		SELECT id, 'orphan', now() - interval '2 days' FROM batch
+		RETURNING image_id
 	)
-	INSERT INTO image_orphans (image_id, retention_class, orphaned_at)
-	SELECT id, 'orphan', now() - interval '2 days' FROM batch`)
+	SELECT array_agg(image_id) FROM marked`).Scan(&ids)
 	require.NoError(t, err)
 	require.NoError(t, dbtest.Factory().Image().CleanExpiredImages(ctx))
 	var remaining int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM images WHERE url LIKE 'https://example.org/retention-batch/%'").Scan(&remaining))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM images WHERE id = ANY($1::uuid[])", ids).Scan(&remaining))
 	require.Zero(t, remaining)
 	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM image_file_deletions").Scan(&remaining))
 	require.Zero(t, remaining)

@@ -180,9 +180,7 @@ func TestImageCreateRejectsAnUnusableFrame(t *testing.T) {
 func TestImageCreateRejectsACropWithoutAFile(t *testing.T) {
 	s := asAdmin(t)
 
-	url := "https://example.com/image.jpg"
 	_, err := s.resolver.Mutation().ImageCreate(s.ctx, models.ImageCreateInput{
-		URL:  &url,
 		Crop: &models.ImageCropInput{X: 0, Y: 0, Width: 0.5, Height: 0.5},
 	})
 	assert.Error(t, err)

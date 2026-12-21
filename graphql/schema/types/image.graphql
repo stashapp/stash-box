@@ -21,7 +21,6 @@ type Image {
 }
 
 input ImageCreateInput {
-  url: String
   file: Upload
   crop: ImageCropInput
   types: [ImageTypeEnum!]
@@ -44,7 +43,6 @@ input ImageCropInput {
 
 input ImageUpdateInput {
   id: ID!
-  url: String
   """
   Replaces the image's current labels entirely; send back the current value to
   leave labels untouched while only changing `date`.

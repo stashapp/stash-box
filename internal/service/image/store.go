@@ -24,7 +24,6 @@ import (
 )
 
 type storeParams struct {
-	url            *string
 	types          []models.ImageTypeEnum
 	date           *string
 	inheritedTypes imagetype.AssignedTypes
@@ -193,11 +192,11 @@ func (p storeParams) insert(ctx context.Context, tx *queries.Queries, output, or
 			p.originalID = uuid.NullUUID{UUID: source.ID, Valid: true}
 		}
 	}
-	if !p.originalID.Valid && p.url == nil && p.date == nil && len(p.types) == 0 {
+	if !p.originalID.Valid && p.date == nil && len(p.types) == 0 {
 		return img, nil
 	}
 	row, err := tx.SetImageFileMetadata(ctx, queries.SetImageFileMetadataParams{
-		ID: img.ID, Url: p.url, Date: p.date, OriginalImageID: p.originalID,
+		ID: img.ID, Date: p.date, OriginalImageID: p.originalID,
 		CategorizedAt: categorizationTime(p.types, p.date),
 		CategorizedBy: categorizationActor(ctx, p.types, p.date),
 	})

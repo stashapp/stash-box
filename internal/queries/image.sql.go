@@ -13,14 +13,13 @@ import (
 )
 
 const createImage = `-- name: CreateImage :one
-INSERT INTO images (id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
+INSERT INTO images (id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
 `
 
 type CreateImageParams struct {
 	ID              uuid.UUID     `db:"id" json:"id"`
-	Url             *string       `db:"url" json:"url"`
 	Width           int           `db:"width" json:"width"`
 	Height          int           `db:"height" json:"height"`
 	Checksum        string        `db:"checksum" json:"checksum"`
@@ -34,7 +33,6 @@ type CreateImageParams struct {
 func (q *Queries) CreateImage(ctx context.Context, arg CreateImageParams) (Image, error) {
 	row := q.db.QueryRow(ctx, createImage,
 		arg.ID,
-		arg.Url,
 		arg.Width,
 		arg.Height,
 		arg.Checksum,
@@ -47,7 +45,6 @@ func (q *Queries) CreateImage(ctx context.Context, arg CreateImageParams) (Image
 	var i Image
 	err := row.Scan(
 		&i.ID,
-		&i.Url,
 		&i.Width,
 		&i.Height,
 		&i.Checksum,
@@ -112,7 +109,7 @@ func (q *Queries) FindEditsByImageID(ctx context.Context, dollar_1 uuid.UUID) ([
 }
 
 const findImage = `-- name: FindImage :one
-SELECT id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM images WHERE id = $1
+SELECT id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM images WHERE id = $1
 `
 
 func (q *Queries) FindImage(ctx context.Context, id uuid.UUID) (Image, error) {
@@ -120,7 +117,6 @@ func (q *Queries) FindImage(ctx context.Context, id uuid.UUID) (Image, error) {
 	var i Image
 	err := row.Scan(
 		&i.ID,
-		&i.Url,
 		&i.Width,
 		&i.Height,
 		&i.Checksum,
@@ -212,7 +208,7 @@ func (q *Queries) FindImageIdsByStudioIds(ctx context.Context, dollar_1 []uuid.U
 }
 
 const findImagesByIds = `-- name: FindImagesByIds :many
-SELECT id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM images WHERE id = ANY($1::UUID[])
+SELECT id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM images WHERE id = ANY($1::UUID[])
 `
 
 func (q *Queries) FindImagesByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Image, error) {
@@ -226,7 +222,6 @@ func (q *Queries) FindImagesByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]
 		var i Image
 		if err := rows.Scan(
 			&i.ID,
-			&i.Url,
 			&i.Width,
 			&i.Height,
 			&i.Checksum,
@@ -247,7 +242,7 @@ func (q *Queries) FindImagesByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]
 }
 
 const findImagesBySceneID = `-- name: FindImagesBySceneID :many
-SELECT images.id, images.url, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
+SELECT images.id, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
 LEFT JOIN scene_images as scenes_join on scenes_join.image_id = images.id
 LEFT JOIN scenes on scenes_join.scene_id = scenes.id
 WHERE scenes.id = $1
@@ -264,7 +259,6 @@ func (q *Queries) FindImagesBySceneID(ctx context.Context, id uuid.UUID) ([]Imag
 		var i Image
 		if err := rows.Scan(
 			&i.ID,
-			&i.Url,
 			&i.Width,
 			&i.Height,
 			&i.Checksum,
@@ -285,7 +279,7 @@ func (q *Queries) FindImagesBySceneID(ctx context.Context, id uuid.UUID) ([]Imag
 }
 
 const findImagesByStudioID = `-- name: FindImagesByStudioID :many
-SELECT images.id, images.url, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
+SELECT images.id, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
 LEFT JOIN studio_images as studios_join on studios_join.image_id = images.id
 LEFT JOIN studios on studios_join.studio_id = studios.id
 WHERE studios.id = $1
@@ -302,7 +296,6 @@ func (q *Queries) FindImagesByStudioID(ctx context.Context, id uuid.UUID) ([]Ima
 		var i Image
 		if err := rows.Scan(
 			&i.ID,
-			&i.Url,
 			&i.Width,
 			&i.Height,
 			&i.Checksum,
@@ -429,7 +422,7 @@ func (q *Queries) GetUnorganizedImageCount(ctx context.Context, arg GetUnorganiz
 const insertImageFile = `-- name: InsertImageFile :one
 INSERT INTO images (id, checksum, width, height) VALUES ($1, $2, $3, $4)
 ON CONFLICT (checksum) DO NOTHING
-RETURNING id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
+RETURNING id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
 `
 
 type InsertImageFileParams struct {
@@ -449,7 +442,6 @@ func (q *Queries) InsertImageFile(ctx context.Context, arg InsertImageFileParams
 	var i Image
 	err := row.Scan(
 		&i.ID,
-		&i.Url,
 		&i.Width,
 		&i.Height,
 		&i.Checksum,
@@ -473,7 +465,7 @@ func (q *Queries) LockImageWrite(ctx context.Context, imageID uuid.UUID) error {
 }
 
 const queryUnorganizedImages = `-- name: QueryUnorganizedImages :many
-SELECT images.id, images.url, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
+SELECT images.id, images.width, images.height, images.checksum, images.date, images.organized, images.categorized_at, images.categorized_by, images.original_image_id FROM images
 WHERE images.organized = false AND images.categorized_at IS NOT NULL
 AND EXISTS (
     SELECT 1 FROM performer_images WHERE performer_images.image_id = images.id
@@ -512,7 +504,6 @@ func (q *Queries) QueryUnorganizedImages(ctx context.Context, arg QueryUnorganiz
 		var i Image
 		if err := rows.Scan(
 			&i.ID,
-			&i.Url,
 			&i.Width,
 			&i.Height,
 			&i.Checksum,
@@ -534,7 +525,7 @@ func (q *Queries) QueryUnorganizedImages(ctx context.Context, arg QueryUnorganiz
 
 const reuseImageByChecksum = `-- name: ReuseImageByChecksum :one
 WITH matched AS (
-    SELECT i.id, i.url, i.width, i.height, i.checksum, i.date, i.organized, i.categorized_at, i.categorized_by, i.original_image_id FROM images i WHERE i.checksum = $1 FOR KEY SHARE
+    SELECT i.id, i.width, i.height, i.checksum, i.date, i.organized, i.categorized_at, i.categorized_by, i.original_image_id FROM images i WHERE i.checksum = $1 FOR KEY SHARE
 ), original AS (
     SELECT i.id FROM images i WHERE i.id = (SELECT original_image_id FROM matched)
     FOR KEY SHARE
@@ -542,13 +533,12 @@ WITH matched AS (
     DELETE FROM image_orphans
     WHERE image_id = (SELECT id FROM matched) OR image_id = (SELECT id FROM original)
 )
-SELECT id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM matched
+SELECT id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id FROM matched
 WHERE original_image_id IS NULL OR EXISTS (SELECT 1 FROM original)
 `
 
 type ReuseImageByChecksumRow struct {
 	ID              uuid.UUID     `db:"id" json:"id"`
-	Url             *string       `db:"url" json:"url"`
 	Width           int           `db:"width" json:"width"`
 	Height          int           `db:"height" json:"height"`
 	Checksum        string        `db:"checksum" json:"checksum"`
@@ -566,7 +556,6 @@ func (q *Queries) ReuseImageByChecksum(ctx context.Context, checksum string) (Re
 	var i ReuseImageByChecksumRow
 	err := row.Scan(
 		&i.ID,
-		&i.Url,
 		&i.Width,
 		&i.Height,
 		&i.Checksum,
@@ -581,13 +570,12 @@ func (q *Queries) ReuseImageByChecksum(ctx context.Context, checksum string) (Re
 
 const setImageFileMetadata = `-- name: SetImageFileMetadata :one
 UPDATE images
-SET url = $2, date = $3, categorized_at = $4, categorized_by = $5, original_image_id = $6
-WHERE id = $1 RETURNING id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
+SET date = $2, categorized_at = $3, categorized_by = $4, original_image_id = $5
+WHERE id = $1 RETURNING id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
 `
 
 type SetImageFileMetadataParams struct {
 	ID              uuid.UUID     `db:"id" json:"id"`
-	Url             *string       `db:"url" json:"url"`
 	Date            *string       `db:"date" json:"date"`
 	CategorizedAt   *time.Time    `db:"categorized_at" json:"categorized_at"`
 	CategorizedBy   uuid.NullUUID `db:"categorized_by" json:"categorized_by"`
@@ -597,7 +585,6 @@ type SetImageFileMetadataParams struct {
 func (q *Queries) SetImageFileMetadata(ctx context.Context, arg SetImageFileMetadataParams) (Image, error) {
 	row := q.db.QueryRow(ctx, setImageFileMetadata,
 		arg.ID,
-		arg.Url,
 		arg.Date,
 		arg.CategorizedAt,
 		arg.CategorizedBy,
@@ -606,7 +593,6 @@ func (q *Queries) SetImageFileMetadata(ctx context.Context, arg SetImageFileMeta
 	var i Image
 	err := row.Scan(
 		&i.ID,
-		&i.Url,
 		&i.Width,
 		&i.Height,
 		&i.Checksum,
@@ -621,7 +607,7 @@ func (q *Queries) SetImageFileMetadata(ctx context.Context, arg SetImageFileMeta
 
 const setImageOrganized = `-- name: SetImageOrganized :one
 UPDATE images SET organized = $2 WHERE id = $1
-RETURNING id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
+RETURNING id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
 `
 
 type SetImageOrganizedParams struct {
@@ -634,7 +620,6 @@ func (q *Queries) SetImageOrganized(ctx context.Context, arg SetImageOrganizedPa
 	var i Image
 	err := row.Scan(
 		&i.ID,
-		&i.Url,
 		&i.Width,
 		&i.Height,
 		&i.Checksum,
@@ -648,13 +633,12 @@ func (q *Queries) SetImageOrganized(ctx context.Context, arg SetImageOrganizedPa
 }
 
 const updateImage = `-- name: UpdateImage :one
-UPDATE images SET url = $2, date = $3, categorized_at = $4, categorized_by = $5 WHERE id = $1
-RETURNING id, url, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
+UPDATE images SET date = $2, categorized_at = $3, categorized_by = $4 WHERE id = $1
+RETURNING id, width, height, checksum, date, organized, categorized_at, categorized_by, original_image_id
 `
 
 type UpdateImageParams struct {
 	ID            uuid.UUID     `db:"id" json:"id"`
-	Url           *string       `db:"url" json:"url"`
 	Date          *string       `db:"date" json:"date"`
 	CategorizedAt *time.Time    `db:"categorized_at" json:"categorized_at"`
 	CategorizedBy uuid.NullUUID `db:"categorized_by" json:"categorized_by"`
@@ -663,7 +647,6 @@ type UpdateImageParams struct {
 func (q *Queries) UpdateImage(ctx context.Context, arg UpdateImageParams) (Image, error) {
 	row := q.db.QueryRow(ctx, updateImage,
 		arg.ID,
-		arg.Url,
 		arg.Date,
 		arg.CategorizedAt,
 		arg.CategorizedBy,
@@ -671,7 +654,6 @@ func (q *Queries) UpdateImage(ctx context.Context, arg UpdateImageParams) (Image
 	var i Image
 	err := row.Scan(
 		&i.ID,
-		&i.Url,
 		&i.Width,
 		&i.Height,
 		&i.Checksum,

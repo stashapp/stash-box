@@ -643,7 +643,6 @@ export type ImageCreateInput = {
   date?: InputMaybe<Scalars['String']['input']>;
   file?: InputMaybe<Scalars['Upload']['input']>;
   types?: InputMaybe<Array<ImageTypeEnum>>;
-  url?: InputMaybe<Scalars['String']['input']>;
 };
 
 /** A frame to cut an upload down to, in the coordinates the client is looking at */
@@ -828,7 +827,6 @@ export type ImageUpdateInput = {
    * leave labels untouched while only changing `date`.
    */
   types?: InputMaybe<Array<ImageTypeEnum>>;
-  url?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type IntCriterionInput = {

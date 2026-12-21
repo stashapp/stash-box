@@ -48,64 +48,32 @@ func (s *Image) WithTxn(fn func(*queries.Queries) error) error {
 }
 
 func (s *Image) Create(ctx context.Context, input models.ImageCreateInput) (*models.Image, error) {
-	if input.Crop != nil && input.File == nil {
-		return nil, errors.New("crop requires a file upload")
+	if input.File == nil {
+		if input.Crop != nil {
+			return nil, errors.New("crop requires a file upload")
+		}
+		return nil, errors.New("missing file")
+	}
+	if input.File.Size > maxUploadBytes {
+		return nil, errUploadTooBig
 	}
 
-	if input.File != nil {
-		if input.File.Size > maxUploadBytes {
-			return nil, errUploadTooBig
-		}
+	// ReadFull rather than Read: a multipart upload can return early, and a truncated image still decodes
+	file := make([]byte, input.File.Size)
+	if _, err := io.ReadFull(input.File.File, file); err != nil {
+		return nil, err
+	}
 
-		// ReadFull rather than Read: a multipart upload can return early, and a truncated image still decodes
-		file := make([]byte, input.File.Size)
-		if _, err := io.ReadFull(input.File.File, file); err != nil {
+	params := storeParams{types: input.Types, date: input.Date}
+	if input.Crop != nil && !imagepkg.IsIdentity(*input.Crop) {
+		params.originalFile = file
+		cropped, err := imagepkg.Crop(file, *input.Crop)
+		if err != nil {
 			return nil, err
 		}
-
-		params := storeParams{url: input.URL, types: input.Types, date: input.Date}
-		if input.Crop != nil && !imagepkg.IsIdentity(*input.Crop) {
-			params.originalFile = file
-			cropped, err := imagepkg.Crop(file, *input.Crop)
-			if err != nil {
-				return nil, err
-			}
-			file = cropped
-		}
-		return s.storeFile(ctx, file, params)
+		file = cropped
 	}
-
-	if input.URL == nil {
-		return nil, errors.New("missing URL or file")
-	}
-
-	id, err := newImageID()
-	if err != nil {
-		return nil, err
-	}
-	if err := imagetype.ValidateImageAssignment(ctx, s.queries, id, input.Types, input.Date, nil); err != nil {
-		return nil, err
-	}
-	var dbImage queries.Image
-	err = s.withTxn(func(tx *queries.Queries) error {
-		var err error
-		dbImage, err = tx.CreateImage(ctx, queries.CreateImageParams{
-			ID:            id,
-			Url:           input.URL,
-			Date:          input.Date,
-			CategorizedAt: categorizationTime(input.Types, input.Date),
-			CategorizedBy: categorizationActor(ctx, input.Types, input.Date),
-		})
-		if err != nil {
-			return err
-		}
-		return imagetype.SetImageAssignments(ctx, tx, id, input.Types)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return converter.ImageToModelPtr(dbImage), nil
+	return s.storeFile(ctx, file, params)
 }
 
 func categorizationTime(types []models.ImageTypeEnum, date *string) *time.Time {
@@ -148,7 +116,7 @@ func newImageID() (uuid.UUID, error) {
 	return id, nil
 }
 
-// Update sets an image's url, labels and date. Anyone with EDIT may set and
+// Update sets an image's labels and date. Anyone with EDIT may set and
 // freely revise both until a moderator marks the image organized; from then
 // on the categorization is final for everyone, moderators included!
 // Restating a field's current value unchanged is not a change and never gates
@@ -176,11 +144,6 @@ func (s *Image) Update(ctx context.Context, input models.ImageUpdateInput) (*mod
 		return nil, err
 	}
 
-	url := existing.RemoteURL
-	if input.URL != nil {
-		url = input.URL
-	}
-
 	categorizedAt := existing.CategorizedAt
 	categorizedBy := existing.CategorizedBy
 	if typesChanged || dateChanged {
@@ -195,7 +158,6 @@ func (s *Image) Update(ctx context.Context, input models.ImageUpdateInput) (*mod
 		var err error
 		dbImage, err = tx.UpdateImage(ctx, queries.UpdateImageParams{
 			ID:            input.ID,
-			Url:           url,
 			Date:          input.Date,
 			CategorizedAt: categorizedAt,
 			CategorizedBy: categorizedBy,
