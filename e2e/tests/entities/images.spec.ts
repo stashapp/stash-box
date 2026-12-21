@@ -87,16 +87,12 @@ test("studio image upload via UI: edit lands with the uploaded image attached", 
   expect(data.findStudio?.images.length).toBeGreaterThan(0);
 });
 
-test("imageCreate role gate: EDIT allowed via URL, READ denied", async () => {
-  // Drive imageCreate via the `url:` input (the file path would require an
-  // apollo-upload multipart request; the role check is the same either way).
-  // The URL doesn't need to resolve — we're only after the directive
-  // outcome, so we expect EDIT to fail (no fetch / unsupported url) but
-  // *not* with "not authorized". READ should hit "not authorized".
+test("imageCreate role gate: EDIT reaches file validation, READ denied", async () => {
   const MUTATION = `mutation($input: ImageCreateInput!) {
     imageCreate(input: $input) { id }
   }`;
-  const VARS = { input: { url: "https://example.invalid/nope.jpg" } };
+  // Empty input passes GraphQL validation so only EDIT reaches the missing-file check.
+  const VARS = { input: {} };
 
   const editor = await graphqlAs("e2e_edit");
   const editorRes = await editor.post("/graphql", {
@@ -107,10 +103,7 @@ test("imageCreate role gate: EDIT allowed via URL, READ denied", async () => {
     errors?: { message: string }[];
   };
   await editor.dispose();
-  // EDIT passes the directive; any error must be about the URL, not auth.
-  if (editorBody.errors?.length) {
-    expect(editorBody.errors[0].message).not.toMatch(/not authorized/i);
-  }
+  expect(editorBody.errors?.[0]?.message).toBe("missing file");
 
   const reader = await graphqlAs("e2e_read");
   const readerRes = await reader.post("/graphql", {
