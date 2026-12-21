@@ -13,6 +13,7 @@ import (
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service/user"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type userTestRunner struct {
@@ -363,6 +364,35 @@ func TestUpdateUserName(t *testing.T) {
 func TestUpdateUserNameCaseInsensitiveDuplicate(t *testing.T) {
 	pt := createUserTestRunner(t)
 	pt.testUpdateUserNameCaseInsensitiveDuplicate()
+}
+
+func TestUpdateUserNameWithExistingCaseConflict(t *testing.T) {
+	s := createUserTestRunner(t)
+	mixedCase := "Legacy" + s.generateUserName()
+	var ids []uuid.UUID
+	for _, name := range []string{strings.ToLower(mixedCase), strings.ToUpper(mixedCase)} {
+		u, err := s.createTestUser(&models.UserCreateInput{
+			Name:     name,
+			Email:    s.generateUserName() + "@example.com",
+			Password: "password" + name,
+		}, nil)
+		require.NoError(t, err)
+		ids = append(ids, u.ID)
+	}
+
+	ctx := s.updateContext([]string{"name"})
+	// Neither account can claim a third spelling while the other still matches.
+	for _, id := range ids {
+		_, err := s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{ID: id, Name: &mixedCase})
+		assert.ErrorIs(t, err, user.ErrUsernameTaken)
+	}
+
+	// An admin can resolve the conflict by moving one account to a free name.
+	freeName := s.generateUserName()
+	_, err := s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{ID: ids[0], Name: &freeName})
+	require.NoError(t, err)
+	_, err = s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{ID: ids[1], Name: &mixedCase})
+	require.NoError(t, err)
 }
 
 func TestUpdateUserPassword(t *testing.T) {

@@ -272,14 +272,17 @@ func (s *User) Update(ctx context.Context, input models.UserUpdateInput) (*model
 			return err
 		}
 
-		// usernames are unique case-insensitively, matching account creation
+		// Older accounts may already share a name with different casing.
 		if input.Name != nil && *input.Name != existingUser.Name {
-			other, err := tx.FindUserByName(ctx, *input.Name)
-			if err == nil && other.ID != existingUser.ID {
-				return ErrUsernameTaken
-			}
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			taken, err := tx.UsernameTakenByOtherUser(ctx, queries.UsernameTakenByOtherUserParams{
+				Name:   *input.Name,
+				UserID: existingUser.ID,
+			})
+			if err != nil {
 				return err
+			}
+			if taken {
+				return ErrUsernameTaken
 			}
 		}
 

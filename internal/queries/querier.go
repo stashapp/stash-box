@@ -428,6 +428,7 @@ type Querier interface {
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) error
 	UpdateUserInviteTokenCount(ctx context.Context, arg UpdateUserInviteTokenCountParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	UsernameTakenByOtherUser(ctx context.Context, arg UsernameTakenByOtherUserParams) (bool, error)
 }
 
 var _ Querier = (*Queries)(nil)
