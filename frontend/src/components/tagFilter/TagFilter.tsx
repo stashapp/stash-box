@@ -1,7 +1,11 @@
 import { useApolloClient } from "@apollo/client/react";
 import debounce from "p-debounce";
-import type { FC } from "react";
-import type { MenuPlacement, OnChangeValue } from "react-select";
+import type { FC, Ref } from "react";
+import type {
+  MenuPlacement,
+  OnChangeValue,
+  SelectInstance,
+} from "react-select";
 import Async from "react-select/async";
 import {
   type SearchTagsQuery,
@@ -18,6 +22,9 @@ interface TagFilterProps {
   excludeTags?: string[];
   menuPlacement?: MenuPlacement;
   allowDeleted?: boolean;
+  placeholder?: string;
+  inline?: boolean;
+  selectRef?: Ref<TagFilterRef>;
 }
 
 interface SearchResult {
@@ -25,6 +32,8 @@ interface SearchResult {
   label: string;
   sublabel: string;
 }
+
+export type TagFilterRef = SelectInstance<SearchResult, false>;
 
 const CLASSNAME = "TagFilter";
 const CLASSNAME_SELECT = `${CLASSNAME}-select`;
@@ -35,6 +44,9 @@ const TagFilter: FC<TagFilterProps> = ({
   excludeTags = [],
   menuPlacement = "auto",
   allowDeleted = false,
+  placeholder = "Filter by tag",
+  inline = false,
+  selectRef,
 }) => {
   const client = useApolloClient();
   const { data: tagData } = useTag({ id: tagId }, !tagId);
@@ -113,20 +125,33 @@ const TagFilter: FC<TagFilterProps> = ({
 
   return (
     <Async
+      ref={selectRef}
       classNamePrefix="react-select"
       className={`react-select ${CLASSNAME_SELECT}`}
+      aria-label={placeholder}
+      autoFocus={inline}
+      components={
+        inline
+          ? { DropdownIndicator: null, IndicatorSeparator: null }
+          : undefined
+      }
+      menuShouldScrollIntoView={!inline}
+      maxMenuHeight={inline ? 220 : undefined}
+      getOptionValue={(option) => option.value.id}
       onChange={handleChange}
       loadOptions={debouncedLoadOptions}
-      placeholder="Filter by tag"
+      placeholder={placeholder}
       noOptionsMessage={({ inputValue }) =>
         inputValue === "" ? null : `No tags found for "${inputValue}"`
       }
       value={
-        selectedTag && {
-          label: selectedTag.name,
-          value: selectedTag,
-          sublabel: "",
-        }
+        selectedTag
+          ? {
+              label: selectedTag.name,
+              value: selectedTag,
+              sublabel: "",
+            }
+          : null
       }
       isClearable
       menuPlacement={menuPlacement}

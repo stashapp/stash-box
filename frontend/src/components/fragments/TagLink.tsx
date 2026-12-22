@@ -27,7 +27,7 @@ const TagLink: FC<IProps> = ({
       {link && !disabled ? <Link to={link}>{title}</Link> : title}
     </abbr>
     {onRemove && (
-      <Button onClick={onRemove}>
+      <Button onClick={onRemove} aria-label={`Remove ${title}`}>
         <Icon icon={faXmark} />
       </Button>
     )}

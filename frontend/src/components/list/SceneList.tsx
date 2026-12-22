@@ -2,14 +2,18 @@ import {
   faSortAmountDown,
   faSortAmountUp,
 } from "@fortawesome/free-solid-svg-icons";
+import { uniq } from "lodash-es";
 import type { FC } from "react";
 import { Button, Col, Form, InputGroup, Row } from "react-bootstrap";
 import Select from "react-select";
 import { ErrorMessage, Icon } from "src/components/fragments";
 import SceneCard from "src/components/sceneCard";
-import TagFilter from "src/components/tagFilter";
 import {
-  CriterionModifier,
+  buildTagCriterion,
+  parseTagFilterMode,
+  TagCriterionFilter,
+} from "src/components/tagFilter";
+import {
   FavoriteFilter,
   type SceneQueryInput,
   SceneSortEnum,
@@ -65,12 +69,16 @@ const SceneList: FC<Props> = ({
     sort: { name: "sort", type: "string", default: SceneSortEnum.DATE },
     dir: { name: "dir", type: "string", default: SortDirectionEnum.DESC },
     favorite: { name: "favorite", type: "string", default: "NONE" },
-    tag: { name: "tag", type: "string" },
+    tag: { name: "tag", type: "string[]" },
+    tagMode: { name: "tag_mode", type: "string" },
   });
   const sort = ensureEnum(SceneSortEnum, params.sort);
   const direction = ensureEnum(SortDirectionEnum, params.dir);
   const favorite =
     params.favorite !== "NONE" && ensureEnum(FavoriteFilter, params.favorite);
+
+  const tagIds = uniq(params.tag);
+  const tagMode = parseTagFilterMode(params.tagMode);
 
   const { page, setPage } = usePagination();
   const input: SceneQueryInput = {
@@ -80,11 +88,7 @@ const SceneList: FC<Props> = ({
     direction,
     ...filter,
     favorites: (favoriteFilter !== undefined && favorite) || undefined,
-    tags:
-      tagsFilter ||
-      (params.tag
-        ? { value: [params.tag], modifier: CriterionModifier.INCLUDES }
-        : undefined),
+    tags: tagsFilter || buildTagCriterion(tagIds, tagMode),
   };
 
   const { loading, data } = useScenes({ input });
@@ -109,7 +113,16 @@ const SceneList: FC<Props> = ({
   const filters = (
     <>
       {!tagsFilter && (
-        <TagFilter tag={params.tag} onChange={(t) => setParams("tag", t?.id)} />
+        <TagCriterionFilter
+          tags={tagIds}
+          mode={tagMode}
+          onChange={(tags, mode) =>
+            setParams({
+              tag: tags,
+              tagMode: tags.length && mode !== "all" ? mode : undefined,
+            })
+          }
+        />
       )}
       <InputGroup className="scene-sort w-auto">
         <Form.Select
