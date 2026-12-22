@@ -19,6 +19,7 @@ interface TagFilterProps {
   menuPlacement?: MenuPlacement;
   allowDeleted?: boolean;
   placeholder?: string;
+  inline?: boolean;
 }
 
 interface SearchResult {
@@ -37,6 +38,7 @@ const TagFilter: FC<TagFilterProps> = ({
   menuPlacement = "auto",
   allowDeleted = false,
   placeholder = "Filter by tag",
+  inline = false,
 }) => {
   const client = useApolloClient();
   const { data: tagData } = useTag({ id: tagId }, !tagId);
@@ -117,6 +119,16 @@ const TagFilter: FC<TagFilterProps> = ({
     <Async
       classNamePrefix="react-select"
       className={`react-select ${CLASSNAME_SELECT}`}
+      aria-label={placeholder}
+      autoFocus={inline}
+      components={
+        inline
+          ? { DropdownIndicator: null, IndicatorSeparator: null }
+          : undefined
+      }
+      menuShouldScrollIntoView={!inline}
+      maxMenuHeight={inline ? 220 : undefined}
+      getOptionValue={(option) => option.value.id}
       onChange={handleChange}
       loadOptions={debouncedLoadOptions}
       placeholder={placeholder}

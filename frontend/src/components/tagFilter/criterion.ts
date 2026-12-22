@@ -4,9 +4,9 @@ export const TAG_FILTER_MODES = ["all", "any", "exclude"] as const;
 export type TagFilterMode = (typeof TAG_FILTER_MODES)[number];
 
 export const TAG_FILTER_MODE_LABELS: Record<TagFilterMode, string> = {
-  all: "Has all of",
-  any: "Has any of",
-  exclude: "Has none of",
+  all: "All of",
+  any: "Any of",
+  exclude: "None of",
 };
 
 const MODIFIERS: Record<TagFilterMode, CriterionModifier> = {

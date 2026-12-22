@@ -1,11 +1,11 @@
 import { useQuery } from "@apollo/client/react";
+import { faChevronDown, faTags } from "@fortawesome/free-solid-svg-icons";
 import { chunk } from "lodash-es";
-import type { FC } from "react";
-import { Form } from "react-bootstrap";
-import { TagLink } from "src/components/fragments";
+import { type FC, useState } from "react";
+import { Button, Dropdown } from "react-bootstrap";
+import { Icon, TagLink } from "src/components/fragments";
 import { FindTagsDocument } from "src/graphql";
 import {
-  parseTagFilterMode,
   TAG_FILTER_MODE_LABELS,
   TAG_FILTER_MODES,
   type TagFilterMode,
@@ -39,47 +39,114 @@ const TagChips: FC<TagChipsProps> = ({ ids, onRemove }) => {
 interface Props {
   tags: string[];
   mode: TagFilterMode;
-  onTagsChange: (tags: string[]) => void;
-  onModeChange: (mode: TagFilterMode) => void;
+  onChange: (tags: string[], mode: TagFilterMode) => void;
 }
 
-const TagCriterionFilter: FC<Props> = ({
-  tags,
-  mode,
-  onTagsChange,
-  onModeChange,
-}) => (
-  <div className="TagCriterionFilter d-flex align-items-center flex-wrap">
-    {tags.length > 0 && (
-      <Form.Select
-        className="w-auto me-2"
-        aria-label="Tag filter mode"
-        value={mode}
-        onChange={(e) =>
-          onModeChange(parseTagFilterMode(e.currentTarget.value))
-        }
+const TagSummary: FC<Pick<Props, "tags" | "mode">> = ({ tags, mode }) => {
+  const { data } = useQuery(FindTagsDocument, {
+    variables: { ids: tags },
+    skip: tags.length !== 1,
+  });
+
+  if (!tags.length) return <>Filter by tag</>;
+  if (tags.length === 1) {
+    return (
+      <>
+        {mode === "exclude" ? "Excludes" : "Has"}{" "}
+        {data?.findTags[0]?.name ?? "1 tag"}
+      </>
+    );
+  }
+  return (
+    <>
+      {TAG_FILTER_MODE_LABELS[mode]} {tags.length} tags
+    </>
+  );
+};
+
+const TagCriterionFilter: FC<Props> = ({ tags, mode, onChange }) => {
+  const [open, setOpen] = useState(false);
+  // A mode chosen before the first tag only applies to this open menu.
+  const [pendingMode, setPendingMode] = useState<TagFilterMode>("all");
+  const selectedMode = tags.length ? mode : pendingMode;
+
+  const changeTags = (next: string[]) => {
+    setPendingMode("all");
+    onChange(next, next.length ? selectedMode : "all");
+  };
+
+  return (
+    <Dropdown
+      className="TagCriterionFilter me-2"
+      show={open}
+      onToggle={(show) => {
+        setOpen(show);
+        setPendingMode("all");
+      }}
+      autoClose="outside"
+    >
+      <Dropdown.Toggle
+        variant={tags.length ? "primary" : "secondary"}
+        className="d-flex align-items-center gap-2 w-100"
       >
-        {TAG_FILTER_MODES.map((m) => (
-          <option value={m} key={m}>
-            {TAG_FILTER_MODE_LABELS[m]}
-          </option>
-        ))}
-      </Form.Select>
-    )}
-    {chunk(tags, TAG_BATCH_SIZE).map((ids) => (
-      <TagChips
-        key={ids[0]}
-        ids={ids}
-        onRemove={(id) => onTagsChange(tags.filter((t) => t !== id))}
-      />
-    ))}
-    <TagFilter
-      tag=""
-      excludeTags={tags}
-      onChange={(t) => t && onTagsChange([...tags, t.id])}
-      placeholder={tags.length > 0 ? "Add tag" : "Filter by tag"}
-    />
-  </div>
-);
+        <Icon icon={faTags} />
+        <span className="text-truncate me-auto">
+          <TagSummary tags={tags} mode={mode} />
+        </span>
+        <Icon icon={faChevronDown} className="small" />
+      </Dropdown.Toggle>
+      <Dropdown.Menu className="p-3 shadow">
+        <div
+          className="TagCriterionFilter-modes mb-2"
+          role="group"
+          aria-label="Match tags"
+        >
+          {TAG_FILTER_MODES.map((m) => (
+            <Button
+              key={m}
+              size="sm"
+              variant={m === selectedMode ? "primary" : "secondary"}
+              aria-pressed={m === selectedMode}
+              onClick={() =>
+                tags.length ? onChange(tags, m) : setPendingMode(m)
+              }
+            >
+              {TAG_FILTER_MODE_LABELS[m]}
+            </Button>
+          ))}
+        </div>
+        {open && tags.length > 0 && (
+          <>
+            <div className="d-flex align-items-center justify-content-between">
+              <span className="small">{tags.length} selected</span>
+              <Button size="sm" variant="link" onClick={() => changeTags([])}>
+                Clear all
+              </Button>
+            </div>
+            <div className="TagCriterionFilter-selected mb-2">
+              {chunk(tags, TAG_BATCH_SIZE).map((ids) => (
+                <TagChips
+                  key={ids[0]}
+                  ids={ids}
+                  onRemove={(id) => changeTags(tags.filter((t) => t !== id))}
+                />
+              ))}
+            </div>
+          </>
+        )}
+        {open && (
+          <TagFilter
+            tag=""
+            inline
+            menuPlacement="bottom"
+            excludeTags={tags}
+            onChange={(tag) => tag && changeTags([...tags, tag.id])}
+            placeholder="Search tags"
+          />
+        )}
+      </Dropdown.Menu>
+    </Dropdown>
+  );
+};
 
 export default TagCriterionFilter;

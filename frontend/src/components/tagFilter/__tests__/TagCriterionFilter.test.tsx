@@ -3,6 +3,7 @@ import { chunk } from "lodash-es";
 import { useLocation } from "react-router-dom";
 import SceneList from "src/components/list/SceneList";
 import { CriterionModifier, FindTagsDocument, useScenes } from "src/graphql";
+import SearchTagsGQL from "src/graphql/queries/SearchTags.gql";
 import { renderForm } from "src/test/renderForm";
 import { describe, expect, it, vi } from "vitest";
 import TagCriterionFilter from "../TagCriterionFilter";
@@ -13,95 +14,83 @@ vi.mock("src/graphql", async (importOriginal) => ({
   useSceneCount: () => ({ data: { queryScenes: { count: 0 } } }),
 }));
 
-const findTagsMock = (ids: string[]) => ({
-  request: { query: FindTagsDocument, variables: { ids } },
-  result: {
-    data: {
-      findTags: ids.map((id) => ({
-        __typename: "Tag",
-        id,
-        name: `tag-${id}`,
-        description: null,
-        aliases: [],
-        deleted: false,
-        category: null,
-      })),
-    },
-  },
+const tag = (id: string) => ({
+  __typename: "Tag",
+  id,
+  name: `tag-${id}`,
+  description: null,
+  aliases: [],
+  deleted: false,
+  category: null,
 });
 
-vi.mock("../TagFilter", () => ({
-  default: ({
-    onChange,
-    excludeTags,
-  }: {
-    onChange: (tag: { id: string }) => void;
-    excludeTags: string[];
-  }) => (
-    <button
-      type="button"
-      data-excluded={excludeTags.join(",")}
-      onClick={() => onChange({ id: "new" })}
-    >
-      add
-    </button>
-  ),
-}));
+const findTagsMock = (ids: string[]) => ({
+  request: { query: FindTagsDocument, variables: { ids } },
+  result: { data: { findTags: ids.map(tag) } },
+});
 
-const renderFilter = (
-  props: Partial<React.ComponentProps<typeof TagCriterionFilter>> = {},
-) => {
-  const onTagsChange = vi.fn();
-  const onModeChange = vi.fn();
-  const tags = props.tags ?? [];
+const searchMock = {
+  request: { query: SearchTagsGQL, variables: { term: "new", limit: 25 } },
+  result: { data: { exact: tag("new"), query: [tag("a"), tag("new")] } },
+};
+
+const button = (name: string) => screen.getByRole("button", { name });
+const search = async () => {
+  fireEvent.change(screen.getByRole("combobox", { name: "Search tags" }), {
+    target: { value: "new" },
+  });
+  return screen.findByText("tag-new", {}, { timeout: 3000 });
+};
+
+const renderFilter = (tags: string[] = []) => {
+  const onChange = vi.fn();
   renderForm(
-    <TagCriterionFilter
-      tags={tags}
-      mode="all"
-      onTagsChange={onTagsChange}
-      onModeChange={onModeChange}
-      {...props}
-    />,
-    { mocks: chunk(tags, 100).map(findTagsMock) },
+    <TagCriterionFilter tags={tags} mode="all" onChange={onChange} />,
+    { mocks: [...chunk(tags, 100).map(findTagsMock), searchMock] },
   );
-  return { onTagsChange, onModeChange };
+  return onChange;
 };
 
 describe("TagCriterionFilter", () => {
-  it("hides the mode selector until a tag is selected", () => {
+  it("keeps the toolbar to one button and focuses search when opened", () => {
     renderFilter();
-    expect(screen.queryByLabelText("Tag filter mode")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(button("Filter by tag"));
+    expect(screen.getByRole("combobox", { name: "Search tags" })).toHaveFocus();
+    expect(button("All of")).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("appends a newly picked tag and hides already selected ones", () => {
-    const { onTagsChange } = renderFilter({ tags: ["a", "b"] });
-    const add = screen.getByText("add");
-    expect(add.dataset.excluded).toBe("a,b");
-    fireEvent.click(add);
-    expect(onTagsChange).toHaveBeenCalledWith(["a", "b", "new"]);
+  it("appends a search result without offering selected tags again", async () => {
+    const onChange = renderFilter(["a", "b"]);
+    fireEvent.click(button("All of 2 tags"));
+    const result = await search();
+    expect(screen.getAllByText("tag-a")).toHaveLength(1);
+    fireEvent.click(result);
+    expect(onChange).toHaveBeenCalledWith(["a", "b", "new"], "all");
   });
 
-  it("loads selected tags together and removes the named tag", async () => {
-    const { onTagsChange } = renderFilter({ tags: ["a", "b"] });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Remove tag-a" }),
-    );
-    expect(onTagsChange).toHaveBeenCalledWith(["b"]);
+  it("loads a single bookmarked tag into the summary", async () => {
+    renderFilter(["a"]);
+    expect(
+      await screen.findByRole("button", { name: "Has tag-a" }),
+    ).toBeInTheDocument();
   });
 
   it("splits selections above the 100 ID lookup limit", async () => {
-    const tags = Array.from({ length: 101 }, (_, i) => String(i));
-    renderFilter({ tags });
+    renderFilter(Array.from({ length: 101 }, (_, i) => String(i)));
+    fireEvent.click(button("All of 101 tags"));
     expect(await screen.findByText("tag-99")).toBeInTheDocument();
     expect(await screen.findByText("tag-100")).toBeInTheDocument();
   });
 
-  it("reports mode changes", () => {
-    const { onModeChange } = renderFilter({ tags: ["a"] });
-    fireEvent.change(screen.getByLabelText("Tag filter mode"), {
-      target: { value: "exclude" },
-    });
-    expect(onModeChange).toHaveBeenCalledWith("exclude");
+  it("changes mode and clears the selection from inside the menu", () => {
+    const onChange = renderFilter(["a", "b"]);
+    fireEvent.click(button("All of 2 tags"));
+    fireEvent.click(button("Any of"));
+    expect(onChange).toHaveBeenCalledWith(["a", "b"], "any");
+    fireEvent.click(button("Clear all"));
+    expect(onChange).toHaveBeenLastCalledWith([], "all");
   });
 });
 
@@ -115,34 +104,37 @@ const Location = () => {
   );
 };
 
-it("keeps exclusion until the last tag is removed and starts the next filter in all mode", async () => {
+it("applies a mode with the first tag and resets it on removing the last", async () => {
   renderForm(
     <>
       <SceneList favoriteFilter="all" />
       <Location />
     </>,
     {
-      route: "/scenes?tag=a&tag=b&tag_mode=exclude&favorite=all&page=3#scenes",
-      mocks: [
-        findTagsMock(["a", "b"]),
-        findTagsMock(["b"]),
-        findTagsMock(["new"]),
-      ],
+      route: "/scenes?favorite=all&page=3#scenes",
+      mocks: [searchMock, findTagsMock(["new"])],
     },
   );
 
-  fireEvent.click(await screen.findByRole("button", { name: "Remove tag-a" }));
-  expect(screen.getByLabelText("Tag filter mode")).toHaveValue("exclude");
-  fireEvent.click(await screen.findByRole("button", { name: "Remove tag-b" }));
+  fireEvent.click(button("Filter by tag"));
+  fireEvent.click(button("None of"));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /^\?favorite=all&page=3#scenes$/,
+  );
+  fireEvent.click(await search());
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /^\?favorite=all&tag=new&tag_mode=exclude#scenes$/,
+  );
+  expect(vi.mocked(useScenes).mock.lastCall?.[0].input.tags).toEqual({
+    value: ["new"],
+    modifier: CriterionModifier.EXCLUDES,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Remove tag-new" }),
+  );
   expect(screen.getByRole("status")).toHaveTextContent(
     /^\?favorite=all#scenes$/,
   );
-  expect(screen.queryByLabelText("Tag filter mode")).toBeNull();
-
-  fireEvent.click(screen.getByText("add"));
-  expect(screen.getByLabelText("Tag filter mode")).toHaveValue("all");
-  expect(vi.mocked(useScenes).mock.lastCall?.[0].input.tags).toEqual({
-    value: ["new"],
-    modifier: CriterionModifier.INCLUDES_ALL,
-  });
+  expect(button("All of")).toHaveAttribute("aria-pressed", "true");
+  expect(vi.mocked(useScenes).mock.lastCall?.[0].input.tags).toBeUndefined();
 });

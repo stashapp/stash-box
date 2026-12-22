@@ -19,3 +19,43 @@
     }
   }
 }
+
+.TagCriterionFilter {
+  width: 14rem;
+
+  .dropdown-menu {
+    width: min(25rem, 95vw);
+    background: #30404d;
+    color: $text-color;
+  }
+
+  &-modes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.25rem;
+  }
+
+  .TagFilter-select {
+    width: 100%;
+    margin: 0;
+
+    .react-select__menu {
+      position: static;
+      width: 100%;
+      margin: 0;
+      box-shadow: none;
+    }
+  }
+
+  &-selected {
+    max-height: 10rem;
+    overflow-y: auto;
+    margin: 0 -0.25rem;
+
+    .tag-item {
+      max-width: calc(100% - 0.625rem);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+}

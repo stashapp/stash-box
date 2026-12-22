@@ -114,12 +114,11 @@ const SceneList: FC<Props> = ({
         <TagCriterionFilter
           tags={params.tag}
           mode={tagMode}
-          onTagsChange={(tags) => {
-            const keepMode = params.tag.length > 0 && tags.length > 0;
-            setParams("tag", tags, keepMode ? [] : ["tagMode"]);
-          }}
-          onModeChange={(mode) =>
-            setParams("tagMode", mode === "all" ? undefined : mode)
+          onChange={(tags, mode) =>
+            setParams({
+              tag: tags,
+              tagMode: tags.length && mode !== "all" ? mode : undefined,
+            })
           }
         />
       )}

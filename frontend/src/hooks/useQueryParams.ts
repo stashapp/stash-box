@@ -50,15 +50,11 @@ export type QueryParams<T extends QueryParamConfig> = {
             : never;
 };
 
-type SetParams<T extends QueryParamConfig, K extends keyof T> = (
-  name: K,
-  value: QueryParams<T>[K] | undefined,
-  clear?: (keyof T)[],
+export type SetParamsCallback<T extends QueryParamConfig> = (
+  ...args:
+    | [name: keyof T, value: QueryParams<T>[keyof T] | undefined]
+    | [changes: Partial<QueryParams<T>>]
 ) => void;
-export type SetParamsCallback<T extends QueryParamConfig> = SetParams<
-  T,
-  keyof T
->;
 
 export const ensureArray = (param?: string | (string | null)[]): string[] => {
   if (!param) return [];
@@ -111,19 +107,18 @@ export const useQueryParams = <T extends QueryParamConfig>(
   }, [location.search, queryParams]);
 
   const setParams: SetParamsCallback<T> = useCallback(
-    (key, param, clear = []) => {
+    (...args) => {
       const rawQueryParams = querystring.parse(
         location.search.replace("?", ""),
       );
-      for (const otherKey of clear) {
-        delete rawQueryParams[queryParams[otherKey].name];
-      }
-      const config = queryParams[key];
-      const updatedParams = {
+      const changes = args.length === 1 ? args[0] : { [args[0]]: args[1] };
+      const updatedParams: Record<string, unknown> = {
         ...rawQueryParams,
         page: undefined,
-        [config.name]: param,
       };
+      for (const [key, value] of Object.entries(changes)) {
+        updatedParams[queryParams[key].name] = value;
+      }
       const finalParams = Object.keys(updatedParams).reduce(
         (params, paramKey) => {
           const paramConfig = queryParams[paramKey];
