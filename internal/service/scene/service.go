@@ -76,20 +76,17 @@ func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.
 }
 
 func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerprints [][]models.FingerprintQueryInput) ([][]*models.Scene, error) {
-	var fingerprints []models.FingerprintQueryInput
-	for _, scene := range sceneFingerprints {
-		fingerprints = append(fingerprints, scene...)
-	}
-
 	var phashes []int64
 	var hashes []int64
 
 	distance := config.GetPHashDistance()
-	for _, fp := range fingerprints {
-		if fp.Algorithm == models.FingerprintAlgorithmPhash && distance > 0 {
-			phashes = append(phashes, fp.Hash.Int64())
-		} else {
-			hashes = append(hashes, fp.Hash.Int64())
+	for _, group := range sceneFingerprints {
+		for _, fp := range group {
+			if fp.Algorithm == models.FingerprintAlgorithmPhash && distance > 0 {
+				phashes = append(phashes, fp.Hash.Int64())
+			} else {
+				hashes = append(hashes, fp.Hash.Int64())
+			}
 		}
 	}
 
@@ -119,29 +116,24 @@ func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerpr
 		return make([][]*models.Scene, len(sceneFingerprints)), err
 	}
 
-	sceneMap := make(map[models.FingerprintHash][]models.Scene)
+	// The same hash can be requested as both an exact OSHASH and a fuzzy PHASH.
+	sceneMap := make(map[models.FingerprintQueryInput][]models.Scene)
 	for _, row := range rows {
-		scene := converter.SceneToModel(row.Scene)
-		sceneMap[models.FingerprintHash(row.Hash)] = append(sceneMap[models.FingerprintHash(row.Hash)], scene)
+		fp := models.FingerprintQueryInput{
+			Algorithm: models.FingerprintAlgorithm(row.Algorithm),
+			Hash:      models.FingerprintHash(row.Hash),
+		}
+		sceneMap[fp] = append(sceneMap[fp], converter.SceneToModel(row.Scene))
 	}
 
-	// Deduplicate list of scenes for each group of fingerprints
-	var result = make([][]*models.Scene, len(sceneFingerprints))
+	result := make([][]*models.Scene, len(sceneFingerprints))
 	for i, fingerprints := range sceneFingerprints {
-		// Track which scenes we've already added for this group to avoid duplicates
-		seenScenes := make(map[string]bool)
+		seen := make(map[uuid.UUID]bool)
 		for _, fp := range fingerprints {
-			scenes, match := sceneMap[fp.Hash]
-			if match {
-				// Add all scenes that match this fingerprint
-				for _, scene := range scenes {
-					// Only add the scene if we haven't already added it for this fingerprint group
-					sceneID := scene.ID.String()
-					if !seenScenes[sceneID] {
-						sceneCopy := scene
-						result[i] = append(result[i], &sceneCopy)
-						seenScenes[sceneID] = true
-					}
+			for _, scene := range sceneMap[fp] {
+				if !seen[scene.ID] {
+					result[i] = append(result[i], &scene)
+					seen[scene.ID] = true
 				}
 			}
 		}
