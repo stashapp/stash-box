@@ -25,17 +25,18 @@ import URLInput from "src/components/urlInput";
 import { GenderTypes } from "src/constants";
 import {
   BreastTypeEnum,
+  type CroppableImageFragment,
   EthnicityEnum,
   EyeColorEnum,
   GenderEnum,
   HairColorEnum,
-  type ImageFragment,
+  ImageTypeScopeEnum,
   type PerformerFragment as Performer,
   type PerformerEditDetailsInput,
   type PerformerEditOptionsInput,
   ValidSiteTypeEnum,
 } from "src/graphql";
-import { useBeforeUnload } from "src/hooks/useBeforeUnload";
+import { useBeforeUnload, usePendingURLField } from "src/hooks";
 import DiffPerformer from "./diff";
 import ExistingPerformerAlert from "./ExistingPerformerAlert";
 import type { PerformerMergeConflict } from "./merge";
@@ -147,6 +148,7 @@ const PerformerForm: FC<PerformerProps> = ({
     handleSubmit,
     watch,
     setValue,
+    trigger,
     formState: { errors },
   } = useForm({
     resolver: yupResolver(PerformerSchema),
@@ -187,16 +189,17 @@ const PerformerForm: FC<PerformerProps> = ({
       piercings: initial?.piercings ?? performer?.piercings ?? [],
       images: initial?.images ?? performer?.images ?? [],
       urls: initial?.urls ?? performer?.urls ?? [],
+      pendingUrl: "",
     },
   });
 
   const lens = useLens({ control });
+  const onPendingURLChange = usePendingURLField(setValue, "pendingUrl");
 
   const [activeTab, setActiveTab] = useState("personal");
   const [updateAliases, setUpdateAliases] = useState<boolean>(
     options?.set_modify_aliases ?? true,
   );
-  const [file, setFile] = useState<File | undefined>();
 
   const fieldData = watch();
   const [oldChanges, newChanges] = useMemo(
@@ -304,6 +307,7 @@ const PerformerForm: FC<PerformerProps> = ({
       error: errors.urls?.find?.((u) => u?.url?.message)?.url?.message,
       tab: "links",
     },
+    { error: errors.pendingUrl?.message, tab: "links" },
   ].filter((e) => e.error) as { error: string; tab: string }[];
 
   return (
@@ -685,11 +689,18 @@ const PerformerForm: FC<PerformerProps> = ({
           <NavButtons onNext={() => setActiveTab("links")} />
         </Tab>
 
-        <Tab eventKey="links" title="Links" className="col-xl-9">
+        <Tab
+          eventKey="links"
+          title="Links"
+          className="col-xl-9"
+          onExit={() => trigger("pendingUrl")}
+        >
           <URLInput
             lens={lens.focus("urls").defined()}
             type={ValidSiteTypeEnum.PERFORMER}
             errors={errors.urls}
+            pendingURLError={errors.pendingUrl?.message}
+            onPendingURLChange={onPendingURLChange}
           />
 
           <NavButtons onNext={() => setActiveTab("images")} />
@@ -697,27 +708,13 @@ const PerformerForm: FC<PerformerProps> = ({
 
         <Tab eventKey="images" title="Images">
           <EditImages
-            lens={lens.focus("images").cast<ImageFragment[]>()}
-            file={file}
-            setFile={(f) => setFile(f)}
+            lens={lens.focus("images").cast<CroppableImageFragment[]>()}
             original={performer?.images}
             showCategorization
+            target={ImageTypeScopeEnum.PERFORMER}
           />
 
-          <NavButtons
-            onNext={() => setActiveTab("confirm")}
-            disabled={!!file}
-          />
-
-          <div className="d-flex">
-            {/* dummy element for feedback */}
-            <div className="ms-auto">
-              <span className={file ? "is-invalid" : ""} />
-              <Form.Control.Feedback type="invalid">
-                Upload or remove image to continue.
-              </Form.Control.Feedback>
-            </div>
-          </div>
+          <NavButtons onNext={() => setActiveTab("confirm")} />
         </Tab>
 
         <Tab eventKey="confirm" title="Confirm" className="mt-3 col-xl-9">
@@ -749,7 +746,7 @@ const PerformerForm: FC<PerformerProps> = ({
             </div>
           )}
 
-          <SubmitButtons disabled={!!file || saving} />
+          <SubmitButtons disabled={saving} />
         </Tab>
       </Tabs>
     </Form>

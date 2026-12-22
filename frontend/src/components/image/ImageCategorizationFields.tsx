@@ -12,6 +12,7 @@ interface Props {
   value: ImageCategorization;
   onChange: (value: ImageCategorization) => void;
   readOnly?: boolean;
+  visibleGroups?: ImageTypeGroup[];
 }
 
 const CLASSNAME = "ImageCategorizationFields";
@@ -21,10 +22,12 @@ const ImageCategorizationFields: React.FC<Props> = ({
   value,
   onChange,
   readOnly = false,
+  visibleGroups,
 }) => (
   <div className={CLASSNAME}>
     <ImageClassification
       groups={groups}
+      visibleGroups={visibleGroups}
       value={value}
       onChange={onChange}
       readOnly={readOnly}

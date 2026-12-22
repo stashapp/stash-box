@@ -73,74 +73,6 @@ JOIN performer_urls PU ON PU.performer_id = P.id
 WHERE LOWER(PU.url) = LOWER(sqlc.narg('url'))
 LIMIT sqlc.arg('limit');
 
--- Keep the WHERE clause in sync across SearchPerformers, CountPerformerSearchMatches,
--- and GetPerformerSearchFacets so paging, counts, and facets stay consistent.
-
--- name: SearchPerformers :many
-SELECT performer_id
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => sqlc.arg('term')::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', sqlc.arg('term')::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => sqlc.arg('term')::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', sqlc.arg('term')::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND (sqlc.narg('filter_gender')::TEXT IS NULL OR gender = sqlc.narg('filter_gender')::TEXT)
-ORDER BY pdb.score(performer_id) DESC, performer_id
-LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
-
--- name: CountPerformerSearchMatches :one
-SELECT pdb.agg('{"value_count": {"field": "performer_id"}}') AS total_count
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => sqlc.arg('term')::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', sqlc.arg('term')::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => sqlc.arg('term')::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', sqlc.arg('term')::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND (sqlc.narg('filter_gender')::TEXT IS NULL OR gender = sqlc.narg('filter_gender')::TEXT);
-
--- name: GetPerformerSearchFacets :one
-SELECT pdb.agg('{"terms": {"field": "gender"}}') AS gender_facets
-FROM performer_search
-WHERE performer_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boolean(
-        should => ARRAY[
-            paradedb.disjunction_max(disjuncts => ARRAY[
-                paradedb.boost(factor => 1.5, query => paradedb.match(field => 'name', value => sqlc.arg('term')::TEXT)),
-                paradedb.boost(factor => 2.0, query => (jsonb_build_object(
-                    'tokenized_phrase', jsonb_build_object('field', 'name', 'phrase', sqlc.arg('term')::TEXT)
-                ))::paradedb.searchqueryinput)
-            ]),
-            paradedb.match(field => 'disambiguation', value => sqlc.arg('term')::TEXT)
-        ]
-    ),
-    (jsonb_build_object(
-        'tokenized_phrase', jsonb_build_object('field', 'aliases', 'phrase', sqlc.arg('term')::TEXT)
-    ))::paradedb.searchqueryinput
-])
-AND (sqlc.narg('filter_gender')::TEXT IS NULL OR gender = sqlc.narg('filter_gender')::TEXT);
-
 -- Performer aliases
 
 -- name: DeletePerformerAliases :exec
@@ -184,7 +116,14 @@ SELECT location, description FROM performer_piercings WHERE performer_id = $1;
 INSERT INTO performer_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdatePerformerRedirects :exec
-UPDATE performer_redirects SET target_id = @new_performer_id WHERE target_id = @old_performer_id;
+WITH changed AS (
+    UPDATE performer_redirects
+    SET target_id = @new_performer_id
+    WHERE target_id = @old_performer_id
+    RETURNING source_id
+)
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- Performer favorites
 
@@ -221,6 +160,11 @@ SELECT images.* FROM images
 JOIN performer_images ON performer_images.image_id = images.id
 WHERE performer_images.performer_id = $1;
 
+-- name: TouchPerformersByImage :exec
+-- Image ranking changes can affect the thumbnail of every linked performer.
+UPDATE performers SET updated_at = now()
+WHERE id IN (SELECT performer_id FROM performer_images WHERE image_id = $1);
+
 -- name: DeletePerformerImages :exec
 DELETE FROM performer_images WHERE performer_id = $1;
 
@@ -240,25 +184,45 @@ INSERT INTO performer_piercings (performer_id, location, description) VALUES ($1
 INSERT INTO performer_urls (performer_id, url, site_id) VALUES ($1, $2, $3);
 
 -- name: SetScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = $2
-WHERE performer_id = $1
-AND "as" IS NULL;
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = $2
+    WHERE performer_id = $1
+    AND "as" IS NULL
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: ClearScenePerformerAlias :exec
-UPDATE scene_performers
-SET "as" = NULL
-WHERE performer_id = $1
-AND "as" = $2;
+WITH changed AS (
+    UPDATE scene_performers
+    SET "as" = NULL
+    WHERE performer_id = $1
+    AND "as" = $2
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: ReassignPerformerAliases :exec
-UPDATE scene_performers
-SET performer_id = @new_performer_id
-WHERE scene_performers.performer_id = @old_performer_id
-AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = @new_performer_id);
+WITH changed AS (
+    UPDATE scene_performers
+    SET performer_id = @new_performer_id
+    WHERE scene_performers.performer_id = @old_performer_id
+    AND scene_id NOT IN (SELECT scene_id from scene_performers sp WHERE sp.performer_id = @new_performer_id)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: DeletePerformerScenes :exec
-DELETE FROM scene_performers WHERE performer_id = $1;
+WITH changed AS (
+    DELETE FROM scene_performers WHERE performer_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed);
 
 -- name: FindMergeIDsByPerformerIds :many
 -- Find merge target IDs for performers (for merges where these are sources)

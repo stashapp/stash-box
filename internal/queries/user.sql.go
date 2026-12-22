@@ -460,3 +460,23 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 	_, err := q.db.Exec(ctx, updateUserPassword, arg.ID, arg.PasswordHash)
 	return err
 }
+
+const usernameTakenByOtherUser = `-- name: UsernameTakenByOtherUser :one
+SELECT EXISTS (
+    SELECT 1 FROM users
+    WHERE UPPER(name) = UPPER($1::text)
+      AND id <> $2
+)
+`
+
+type UsernameTakenByOtherUserParams struct {
+	Name   string    `db:"name" json:"name"`
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) UsernameTakenByOtherUser(ctx context.Context, arg UsernameTakenByOtherUserParams) (bool, error) {
+	row := q.db.QueryRow(ctx, usernameTakenByOtherUser, arg.Name, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

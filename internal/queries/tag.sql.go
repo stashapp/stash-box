@@ -82,7 +82,12 @@ func (q *Queries) DeleteSceneTagsByScene(ctx context.Context, sceneID uuid.UUID)
 }
 
 const deleteSceneTagsByTag = `-- name: DeleteSceneTagsByTag :exec
-DELETE FROM scene_tags WHERE tag_id = $1
+WITH changed AS (
+    DELETE FROM scene_tags WHERE tag_id = $1
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 func (q *Queries) DeleteSceneTagsByTag(ctx context.Context, tagID uuid.UUID) error {
@@ -414,51 +419,6 @@ func (q *Queries) GetTagAliases(ctx context.Context, tagID uuid.UUID) ([]string,
 	return items, nil
 }
 
-const searchTags = `-- name: SearchTags :many
-SELECT t.id, t.name, t.description, t.created_at, t.updated_at, t.deleted, t.category_id FROM tags T
-JOIN tag_search TS ON TS.tag_id = T.id
-WHERE TS.tag_id @@@ paradedb.boolean(should => ARRAY[
-    paradedb.match(field => 'name', value => $1::TEXT, distance => 1, prefix => true, conjunction_mode => true),
-    paradedb.match(field => 'aliases', value => $1::TEXT, distance => 1, prefix => true, conjunction_mode => true)
-])
-AND T.deleted = FALSE
-ORDER BY pdb.score(TS.tag_id) DESC
-LIMIT $2
-`
-
-type SearchTagsParams struct {
-	Term  *string `db:"term" json:"term"`
-	Limit int32   `db:"limit" json:"limit"`
-}
-
-func (q *Queries) SearchTags(ctx context.Context, arg SearchTagsParams) ([]Tag, error) {
-	rows, err := q.db.Query(ctx, searchTags, arg.Term, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Tag{}
-	for rows.Next() {
-		var i Tag
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Description,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Deleted,
-			&i.CategoryID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const softDeleteTag = `-- name: SoftDeleteTag :one
 UPDATE tags SET deleted = true, updated_at = NOW() WHERE id = $1
 RETURNING id, name, description, created_at, updated_at, deleted, category_id
@@ -480,10 +440,15 @@ func (q *Queries) SoftDeleteTag(ctx context.Context, id uuid.UUID) (Tag, error) 
 }
 
 const updateSceneTagsForMerge = `-- name: UpdateSceneTagsForMerge :exec
-UPDATE scene_tags
-SET tag_id = $1
-WHERE scene_tags.tag_id = $2
-AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = $1)
+WITH changed AS (
+    UPDATE scene_tags
+    SET tag_id = $1
+    WHERE scene_tags.tag_id = $2
+    AND scene_id NOT IN (SELECT scene_id from scene_tags st WHERE st.tag_id = $1)
+    RETURNING scene_id
+)
+UPDATE scenes SET updated_at = now()
+WHERE id IN (SELECT scene_id FROM changed)
 `
 
 type UpdateSceneTagsForMergeParams struct {
@@ -531,7 +496,14 @@ func (q *Queries) UpdateTag(ctx context.Context, arg UpdateTagParams) (Tag, erro
 }
 
 const updateTagRedirects = `-- name: UpdateTagRedirects :exec
-UPDATE tag_redirects SET target_id = $1 WHERE target_id = $2
+WITH changed AS (
+    UPDATE tag_redirects
+    SET target_id = $1
+    WHERE target_id = $2
+    RETURNING source_id
+)
+UPDATE tags SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed)
 `
 
 type UpdateTagRedirectsParams struct {

@@ -106,8 +106,10 @@ export const useCategory = (variables: CategoryQueryVariables, skip = false) =>
 
 export const useCategories = () => useQuery(CategoriesDocument);
 
-export const useImageTypeGroups = (variables: ImageTypeGroupsQueryVariables) =>
-  useQuery(ImageTypeGroupsDocument, { variables });
+export const useImageTypeGroups = (
+  variables: ImageTypeGroupsQueryVariables,
+  skip = false,
+) => useQuery(ImageTypeGroupsDocument, { variables, skip });
 
 export const useImage = (variables: ImageQueryVariables) =>
   useQuery(ImageDocument, { variables });
@@ -154,9 +156,13 @@ export const useFullPerformer = (
     skip,
   });
 
-export const usePerformers = (variables: PerformersQueryVariables) =>
+export const usePerformers = (
+  variables: PerformersQueryVariables,
+  skip = false,
+) =>
   useQuery(PerformersDocument, {
     variables,
+    skip,
   });
 
 export const useScene = (variables: SceneQueryVariables, skip = false) =>

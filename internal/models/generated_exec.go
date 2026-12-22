@@ -35,6 +35,7 @@ type ResolverRoot interface {
 	EditComment() EditCommentResolver
 	EditVote() EditVoteResolver
 	Image() ImageResolver
+	ImageType() ImageTypeResolver
 	ModAudit() ModAuditResolver
 	Mutation() MutationResolver
 	Notification() NotificationResolver
@@ -103,6 +104,18 @@ type ComplexityRoot struct {
 
 	CommentVotedEdit struct {
 		Comment func(childComplexity int) int
+	}
+
+	CropGuide struct {
+		Axis     func(childComplexity int) int
+		Label    func(childComplexity int) int
+		Position func(childComplexity int) int
+		Role     func(childComplexity int) int
+	}
+
+	CropTemplate struct {
+		AspectRatio func(childComplexity int) int
+		Guides      func(childComplexity int) int
 	}
 
 	DownvoteOwnEdit struct {
@@ -176,6 +189,13 @@ type ComplexityRoot struct {
 		Date func(childComplexity int) int
 		User func(childComplexity int) int
 		Vote func(childComplexity int) int
+	}
+
+	EntityChange struct {
+		Deleted    func(childComplexity int) int
+		ID         func(childComplexity int) int
+		RedirectTo func(childComplexity int) int
+		UpdatedAt  func(childComplexity int) int
 	}
 
 	FailedOwnEdit struct {
@@ -253,6 +273,7 @@ type ComplexityRoot struct {
 		Height        func(childComplexity int) int
 		ID            func(childComplexity int) int
 		Organized     func(childComplexity int) int
+		OriginalImage func(childComplexity int) int
 		Performers    func(childComplexity int) int
 		Scenes        func(childComplexity int) int
 		Studios       func(childComplexity int) int
@@ -263,6 +284,7 @@ type ComplexityRoot struct {
 
 	ImageType struct {
 		ConflictsWith func(childComplexity int) int
+		CropTemplate  func(childComplexity int) int
 		Description   func(childComplexity int) int
 		Enabled       func(childComplexity int) int
 		EntityType    func(childComplexity int) int
@@ -324,6 +346,7 @@ type ComplexityRoot struct {
 		HideEditComment                   func(childComplexity int, input HideEditCommentInput) int
 		ImageCreate                       func(childComplexity int, input ImageCreateInput) int
 		ImageDestroy                      func(childComplexity int, input ImageDestroyInput) int
+		ImageRecrop                       func(childComplexity int, input ImageRecropInput) int
 		ImageRevertCategorization         func(childComplexity int, input ImageRevertCategorizationInput) int
 		ImageSetOrganized                 func(childComplexity int, input ImageSetOrganizedInput) int
 		ImageTypeOrderUpdate              func(childComplexity int, input ImageTypeOrderInput) int
@@ -531,6 +554,7 @@ type ComplexityRoot struct {
 		GetUnreadNotificationCount    func(childComplexity int) int
 		ImageTypeGroups               func(childComplexity int, target *ImageTypeScopeEnum, includeDisabled *bool) int
 		Me                            func(childComplexity int) int
+		PerformerChangelog            func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		QueryEdits                    func(childComplexity int, input EditQueryInput) int
 		QueryExistingPerformer        func(childComplexity int, input QueryExistingPerformerInput) int
 		QueryExistingScene            func(childComplexity int, input QueryExistingSceneInput) int
@@ -545,12 +569,15 @@ type ComplexityRoot struct {
 		QueryTags                     func(childComplexity int, input TagQueryInput) int
 		QueryUnorganizedImages        func(childComplexity int, input UnorganizedImagesQueryInput) int
 		QueryUsers                    func(childComplexity int, input UserQueryInput) int
+		SceneChangelog                func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		SearchPerformer               func(childComplexity int, term string, limit *int) int
 		SearchPerformers              func(childComplexity int, term string, limit *int, page *int, perPage *int, filter *PerformerSearchFilter) int
 		SearchScene                   func(childComplexity int, term string, limit *int) int
 		SearchScenes                  func(childComplexity int, term string, limit *int, page *int, perPage *int) int
 		SearchStudio                  func(childComplexity int, term string, limit *int) int
 		SearchTag                     func(childComplexity int, term string, limit *int) int
+		StudioChangelog               func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
+		TagChangelog                  func(childComplexity int, since time.Time, afterID *uuid.UUID, limit *int) int
 		Version                       func(childComplexity int) int
 	}
 
@@ -912,6 +939,10 @@ type ImageResolver interface {
 	Performers(ctx context.Context, obj *Image) ([]Performer, error)
 	Scenes(ctx context.Context, obj *Image) ([]Scene, error)
 	Studios(ctx context.Context, obj *Image) ([]Studio, error)
+	OriginalImage(ctx context.Context, obj *Image) (*Image, error)
+}
+type ImageTypeResolver interface {
+	CropTemplate(ctx context.Context, obj *ImageType) (*CropTemplate, error)
 }
 type ModAuditResolver interface {
 	Action(ctx context.Context, obj *ModAudit) (ModAuditActionEnum, error)
@@ -937,6 +968,7 @@ type MutationResolver interface {
 	ImageUpdate(ctx context.Context, input ImageUpdateInput) (*Image, error)
 	ImageSetOrganized(ctx context.Context, input ImageSetOrganizedInput) (*Image, error)
 	ImageRevertCategorization(ctx context.Context, input ImageRevertCategorizationInput) (*Image, error)
+	ImageRecrop(ctx context.Context, input ImageRecropInput) (*Image, error)
 	ImageDestroy(ctx context.Context, input ImageDestroyInput) (bool, error)
 	NewUser(ctx context.Context, input NewUserInput) (*uuid.UUID, error)
 	ActivateNewUser(ctx context.Context, input ActivateNewUserInput) (*User, error)
@@ -1048,19 +1080,23 @@ type QueryResolver interface {
 	FindPerformer(ctx context.Context, id uuid.UUID) (*Performer, error)
 	FindPerformers(ctx context.Context, ids []uuid.UUID) ([]*Performer, error)
 	QueryPerformers(ctx context.Context, input PerformerQueryInput) (*PerformerQuery, error)
+	PerformerChangelog(ctx context.Context, since time.Time, afterID *uuid.UUID, limit *int) ([]EntityChange, error)
 	FindStudio(ctx context.Context, id *uuid.UUID, name *string) (*Studio, error)
 	FindStudios(ctx context.Context, ids []uuid.UUID) ([]*Studio, error)
 	QueryStudios(ctx context.Context, input StudioQueryInput) (*QueryStudiosResultType, error)
+	StudioChangelog(ctx context.Context, since time.Time, afterID *uuid.UUID, limit *int) ([]EntityChange, error)
 	FindTag(ctx context.Context, id *uuid.UUID, name *string) (*Tag, error)
 	FindTags(ctx context.Context, ids []uuid.UUID) ([]*Tag, error)
 	FindTagOrAlias(ctx context.Context, name string) (*Tag, error)
 	QueryTags(ctx context.Context, input TagQueryInput) (*QueryTagsResultType, error)
 	FindTagCategory(ctx context.Context, id uuid.UUID) (*TagCategory, error)
 	QueryTagCategories(ctx context.Context) (*QueryTagCategoriesResultType, error)
+	TagChangelog(ctx context.Context, since time.Time, afterID *uuid.UUID, limit *int) ([]EntityChange, error)
 	FindScene(ctx context.Context, id uuid.UUID) (*Scene, error)
 	FindScenes(ctx context.Context, ids []uuid.UUID) ([]*Scene, error)
 	FindScenesBySceneFingerprints(ctx context.Context, fingerprints [][]FingerprintQueryInput) ([][]*Scene, error)
 	QueryScenes(ctx context.Context, input SceneQueryInput) (*SceneQuery, error)
+	SceneChangelog(ctx context.Context, since time.Time, afterID *uuid.UUID, limit *int) ([]EntityChange, error)
 	FindSite(ctx context.Context, id uuid.UUID) (*Site, error)
 	QuerySites(ctx context.Context) (*QuerySitesResultType, error)
 	FindSiteCategory(ctx context.Context, id int) (*SiteCategory, error)
@@ -1335,6 +1371,44 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CommentVotedEdit.Comment(childComplexity), true
+
+	case "CropGuide.axis":
+		if e.ComplexityRoot.CropGuide.Axis == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CropGuide.Axis(childComplexity), true
+	case "CropGuide.label":
+		if e.ComplexityRoot.CropGuide.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CropGuide.Label(childComplexity), true
+	case "CropGuide.position":
+		if e.ComplexityRoot.CropGuide.Position == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CropGuide.Position(childComplexity), true
+	case "CropGuide.role":
+		if e.ComplexityRoot.CropGuide.Role == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CropGuide.Role(childComplexity), true
+
+	case "CropTemplate.aspect_ratio":
+		if e.ComplexityRoot.CropTemplate.AspectRatio == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CropTemplate.AspectRatio(childComplexity), true
+	case "CropTemplate.guides":
+		if e.ComplexityRoot.CropTemplate.Guides == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CropTemplate.Guides(childComplexity), true
 
 	case "DownvoteOwnEdit.edit":
 		if e.ComplexityRoot.DownvoteOwnEdit.Edit == nil {
@@ -1621,6 +1695,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.EditVote.Vote(childComplexity), true
 
+	case "EntityChange.deleted":
+		if e.ComplexityRoot.EntityChange.Deleted == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EntityChange.Deleted(childComplexity), true
+	case "EntityChange.id":
+		if e.ComplexityRoot.EntityChange.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EntityChange.ID(childComplexity), true
+	case "EntityChange.redirect_to":
+		if e.ComplexityRoot.EntityChange.RedirectTo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EntityChange.RedirectTo(childComplexity), true
+	case "EntityChange.updated_at":
+		if e.ComplexityRoot.EntityChange.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EntityChange.UpdatedAt(childComplexity), true
+
 	case "FailedOwnEdit.edit":
 		if e.ComplexityRoot.FailedOwnEdit.Edit == nil {
 			break
@@ -1844,6 +1943,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Image.Organized(childComplexity), true
+	case "Image.originalImage":
+		if e.ComplexityRoot.Image.OriginalImage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Image.OriginalImage(childComplexity), true
 	case "Image.performers":
 		if e.ComplexityRoot.Image.Performers == nil {
 			break
@@ -1887,6 +1992,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ImageType.ConflictsWith(childComplexity), true
+	case "ImageType.crop_template":
+		if e.ComplexityRoot.ImageType.CropTemplate == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ImageType.CropTemplate(childComplexity), true
 	case "ImageType.description":
 		if e.ComplexityRoot.ImageType.Description == nil {
 			break
@@ -2253,6 +2364,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ImageDestroy(childComplexity, args["input"].(ImageDestroyInput)), true
+	case "Mutation.imageRecrop":
+		if e.ComplexityRoot.Mutation.ImageRecrop == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_imageRecrop_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ImageRecrop(childComplexity, args["input"].(ImageRecropInput)), true
 	case "Mutation.imageRevertCategorization":
 		if e.ComplexityRoot.Mutation.ImageRevertCategorization == nil {
 			break
@@ -3723,6 +3845,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Me(childComplexity), true
+	case "Query.performerChangelog":
+		if e.ComplexityRoot.Query.PerformerChangelog == nil {
+			break
+		}
+
+		args, err := ec.field_Query_performerChangelog_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.PerformerChangelog(childComplexity, args["since"].(time.Time), args["after_id"].(*uuid.UUID), args["limit"].(*int)), true
 	case "Query.queryEdits":
 		if e.ComplexityRoot.Query.QueryEdits == nil {
 			break
@@ -3862,6 +3995,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.QueryUsers(childComplexity, args["input"].(UserQueryInput)), true
+	case "Query.sceneChangelog":
+		if e.ComplexityRoot.Query.SceneChangelog == nil {
+			break
+		}
+
+		args, err := ec.field_Query_sceneChangelog_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.SceneChangelog(childComplexity, args["since"].(time.Time), args["after_id"].(*uuid.UUID), args["limit"].(*int)), true
 	case "Query.searchPerformer":
 		if e.ComplexityRoot.Query.SearchPerformer == nil {
 			break
@@ -3928,6 +4072,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.SearchTag(childComplexity, args["term"].(string), args["limit"].(*int)), true
+	case "Query.studioChangelog":
+		if e.ComplexityRoot.Query.StudioChangelog == nil {
+			break
+		}
+
+		args, err := ec.field_Query_studioChangelog_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.StudioChangelog(childComplexity, args["since"].(time.Time), args["after_id"].(*uuid.UUID), args["limit"].(*int)), true
+	case "Query.tagChangelog":
+		if e.ComplexityRoot.Query.TagChangelog == nil {
+			break
+		}
+
+		args, err := ec.field_Query_tagChangelog_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.TagChangelog(childComplexity, args["since"].(time.Time), args["after_id"].(*uuid.UUID), args["limit"].(*int)), true
 	case "Query.version":
 		if e.ComplexityRoot.Query.Version == nil {
 			break
@@ -5221,7 +5387,9 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("HideEditCommentInput", ec.unmarshalInputHideEditCommentInput),
 			graphql.NewInputUnmarshaler("IDCriterionInput", ec.unmarshalInputIDCriterionInput),
 			graphql.NewInputUnmarshaler("ImageCreateInput", ec.unmarshalInputImageCreateInput),
+			graphql.NewInputUnmarshaler("ImageCropInput", ec.unmarshalInputImageCropInput),
 			graphql.NewInputUnmarshaler("ImageDestroyInput", ec.unmarshalInputImageDestroyInput),
+			graphql.NewInputUnmarshaler("ImageRecropInput", ec.unmarshalInputImageRecropInput),
 			graphql.NewInputUnmarshaler("ImageRevertCategorizationInput", ec.unmarshalInputImageRevertCategorizationInput),
 			graphql.NewInputUnmarshaler("ImageSetOrganizedInput", ec.unmarshalInputImageSetOrganizedInput),
 			graphql.NewInputUnmarshaler("ImageTypeEnabledInput", ec.unmarshalInputImageTypeEnabledInput),
@@ -5714,13 +5882,30 @@ type Image {
   performers: [Performer!]!
   scenes: [Scene!]!
   studios: [Studio!]!
+  """The uncropped image this was cropped from, if one was retained."""
+  originalImage: Image
 }
 
 input ImageCreateInput {
   url: String
   file: Upload
+  crop: ImageCropInput
   types: [ImageTypeEnum!]
   date: String
+}
+
+"""A frame to cut an upload down to, in the coordinates the client is looking at"""
+input ImageCropInput {
+  """Distance from the left edge, as a fraction of the width"""
+  x: Float!
+  """Distance from the top edge, as a fraction of the height"""
+  y: Float!
+  """Fraction of the width to keep"""
+  width: Float!
+  """Fraction of the height to keep"""
+  height: Float!
+  """Degrees to rotate clockwise before cutting; the frame is measured against the rotated, EXIF-oriented image"""
+  angle: Float! = 0
 }
 
 input ImageUpdateInput {
@@ -5731,6 +5916,16 @@ input ImageUpdateInput {
   leave labels untouched while only changing ` + "`" + `date` + "`" + `.
   """
   types: [ImageTypeEnum!]
+  date: String
+}
+
+"""Crops from the retained original and returns the stored image. Identical output reuses the existing image."""
+input ImageRecropInput {
+  image_id: ID!
+  crop: ImageCropInput!
+  """Replaces the source's labels on the new row; omit to carry them across unchanged"""
+  types: [ImageTypeEnum!]
+  """Omit to inherit the source date, or send null to clear it on the new image."""
   date: String
 }
 
@@ -5883,6 +6078,39 @@ type ImageType {
   offering the second once the first is chosen.
   """
   conflicts_with: [ImageTypeEnum!]!
+  """The frame to crop to, which only crop types have"""
+  crop_template: CropTemplate
+}
+
+"""A crop frame read from a Photoshop template, the same file offered for download"""
+type CropTemplate {
+  """Width over height of the template's canvas"""
+  aspect_ratio: Float!
+  guides: [CropGuide!]!
+}
+
+"""One guide line of a crop template"""
+type CropGuide {
+  axis: CropGuideAxisEnum!
+  """Where the line sits, as a fraction of the canvas along its axis"""
+  position: Float!
+  """How closely the line is meant to be followed: an anchor is meant to be hit, a reference is for judgement"""
+  role: CropGuideRoleEnum!
+  """What the line is for, such as the eye line or the bottom of the chin"""
+  label: String!
+}
+
+enum CropGuideAxisEnum {
+  """A vertical line, positioned across the width"""
+  X
+  """A horizontal line, positioned down the height"""
+  Y
+}
+
+enum CropGuideRoleEnum {
+  ANCHOR
+  REFERENCE
+  MARGIN
 }
 
 """
@@ -5928,6 +6156,18 @@ type URL {
 input URLInput {
   url: String!
   site_id: ID!
+}
+
+"""
+Latest state per ID, excluding hard deletes and their cascades.
+For the next page, pass the last row's updated_at and id as since and after_id.
+Overlap polls and deduplicate by (id, updated_at) to catch late commits.
+"""
+type EntityChange {
+  id: ID!
+  updated_at: Time!
+  deleted: Boolean!
+  redirect_to: ID
 }
 `, BuiltIn: false},
 	{Name: "../../graphql/schema/types/mod_audit.graphql", Input: `enum ModAuditActionEnum {
@@ -7371,6 +7611,8 @@ type Query {
   """
   findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
   queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
+  """Find performers changed since the cursor. See EntityChange for polling details."""
+  performerChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Studios ####
 
@@ -7385,6 +7627,8 @@ type Query {
   """
   findStudios(ids: [ID!]!): [Studio]! @hasRole(role: READ)
   queryStudios(input: StudioQueryInput!): QueryStudiosResultType! @hasRole(role: READ)
+  """Find studios changed since the cursor. See EntityChange for polling details."""
+  studioChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Tags ####
 
@@ -7405,6 +7649,8 @@ type Query {
   """Find a tag category by ID"""
   findTagCategory(id: ID!): TagCategory @hasRole(role: READ)
   queryTagCategories: QueryTagCategoriesResultType! @hasRole(role: READ)
+  """Find tags changed since the cursor. See EntityChange for polling details."""
+  tagChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Scenes ####
 
@@ -7423,6 +7669,8 @@ type Query {
   findScenesBySceneFingerprints(fingerprints: [[FingerprintQueryInput!]!]!): [[Scene]!]! @hasRole(role: READ)
 
   queryScenes(input: SceneQueryInput!): QueryScenesResultType! @hasRole(role: READ)
+  """Find scenes changed since the cursor. See EntityChange for polling details."""
+  sceneChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   """Find an external site by ID"""
   findSite(id: ID!): Site @hasRole(role: READ)
@@ -7521,6 +7769,8 @@ type Mutation {
   Restores an image's labels and date to what they were before the most recent change as recorded in the audit log.
   """
   imageRevertCategorization(input: ImageRevertCategorizationInput!): Image @hasRole(role: MODERATE)
+  """Crops from the retained original and returns the stored image. Identical output reuses the existing image."""
+  imageRecrop(input: ImageRecropInput!): Image @hasRole(role: EDIT)
   imageDestroy(input: ImageDestroyInput!): Boolean! @hasRole(role: MODIFY)
 
   """User interface for registering"""
@@ -7700,6 +7950,30 @@ func (ec *executionContext) childFields_ClusterSceneSubmission(ctx context.Conte
 	return nil, fmt.Errorf("no field named %q was found under type ClusterSceneSubmission", field.Name)
 }
 
+func (ec *executionContext) childFields_CropGuide(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "axis":
+		return ec.fieldContext_CropGuide_axis(ctx, field)
+	case "position":
+		return ec.fieldContext_CropGuide_position(ctx, field)
+	case "role":
+		return ec.fieldContext_CropGuide_role(ctx, field)
+	case "label":
+		return ec.fieldContext_CropGuide_label(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CropGuide", field.Name)
+}
+
+func (ec *executionContext) childFields_CropTemplate(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "aspect_ratio":
+		return ec.fieldContext_CropTemplate_aspect_ratio(ctx, field)
+	case "guides":
+		return ec.fieldContext_CropTemplate_guides(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type CropTemplate", field.Name)
+}
+
 func (ec *executionContext) childFields_Draft(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -7828,6 +8102,20 @@ func (ec *executionContext) childFields_EditVote(ctx context.Context, field grap
 	return nil, fmt.Errorf("no field named %q was found under type EditVote", field.Name)
 }
 
+func (ec *executionContext) childFields_EntityChange(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_EntityChange_id(ctx, field)
+	case "updated_at":
+		return ec.fieldContext_EntityChange_updated_at(ctx, field)
+	case "deleted":
+		return ec.fieldContext_EntityChange_deleted(ctx, field)
+	case "redirect_to":
+		return ec.fieldContext_EntityChange_redirect_to(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EntityChange", field.Name)
+}
+
 func (ec *executionContext) childFields_Fingerprint(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "hash":
@@ -7930,6 +8218,8 @@ func (ec *executionContext) childFields_Image(ctx context.Context, field graphql
 		return ec.fieldContext_Image_scenes(ctx, field)
 	case "studios":
 		return ec.fieldContext_Image_studios(ctx, field)
+	case "originalImage":
+		return ec.fieldContext_Image_originalImage(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Image", field.Name)
 }
@@ -7950,6 +8240,8 @@ func (ec *executionContext) childFields_ImageType(ctx context.Context, field gra
 		return ec.fieldContext_ImageType_enabled(ctx, field)
 	case "conflicts_with":
 		return ec.fieldContext_ImageType_conflicts_with(ctx, field)
+	case "crop_template":
+		return ec.fieldContext_ImageType_crop_template(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ImageType", field.Name)
 }
@@ -8992,6 +9284,20 @@ func (ec *executionContext) field_Mutation_imageDestroy_args(ctx context.Context
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
 		func(ctx context.Context, v any) (ImageDestroyInput, error) {
 			return ec.unmarshalNImageDestroyInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageDestroyInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_imageRecrop_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (ImageRecropInput, error) {
+			return ec.unmarshalNImageRecropInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageRecropInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -10150,6 +10456,36 @@ func (ec *executionContext) field_Query_imageTypeGroups_args(ctx context.Context
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_performerChangelog_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "since",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["since"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after_id",
+		func(ctx context.Context, v any) (*uuid.UUID, error) {
+			return ec.unmarshalOID2ᚖgithubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after_id"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg2
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_queryEdits_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -10301,6 +10637,36 @@ func (ec *executionContext) field_Query_queryUsers_args(ctx context.Context, raw
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_sceneChangelog_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "since",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["since"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after_id",
+		func(ctx context.Context, v any) (*uuid.UUID, error) {
+			return ec.unmarshalOID2ᚖgithubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after_id"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg2
 	return args, nil
 }
 
@@ -10473,6 +10839,66 @@ func (ec *executionContext) field_Query_searchTag_args(ctx context.Context, rawA
 		return nil, err
 	}
 	args["limit"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_studioChangelog_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "since",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["since"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after_id",
+		func(ctx context.Context, v any) (*uuid.UUID, error) {
+			return ec.unmarshalOID2ᚖgithubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after_id"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_tagChangelog_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "since",
+		func(ctx context.Context, v any) (time.Time, error) {
+			return ec.unmarshalNTime2timeᚐTime(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["since"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after_id",
+		func(ctx context.Context, v any) (*uuid.UUID, error) {
+			return ec.unmarshalOID2ᚖgithubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after_id"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg2
 	return args, nil
 }
 
@@ -10995,6 +11421,153 @@ func (ec *executionContext) fieldContext_CommentVotedEdit_comment(_ context.Cont
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_EditComment(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CropGuide_axis(ctx context.Context, field graphql.CollectedField, obj *CropGuide) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CropGuide_axis(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Axis, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v CropGuideAxisEnum) graphql.Marshaler {
+			return ec.marshalNCropGuideAxisEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideAxisEnum(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CropGuide_axis(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CropGuide", field, false, false, "CropGuideAxisEnum")
+}
+
+func (ec *executionContext) _CropGuide_position(ctx context.Context, field graphql.CollectedField, obj *CropGuide) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CropGuide_position(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Position, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CropGuide_position(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CropGuide", field, false, false, "Float")
+}
+
+func (ec *executionContext) _CropGuide_role(ctx context.Context, field graphql.CollectedField, obj *CropGuide) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CropGuide_role(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Role, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v CropGuideRoleEnum) graphql.Marshaler {
+			return ec.marshalNCropGuideRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideRoleEnum(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CropGuide_role(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CropGuide", field, false, false, "CropGuideRoleEnum")
+}
+
+func (ec *executionContext) _CropGuide_label(ctx context.Context, field graphql.CollectedField, obj *CropGuide) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CropGuide_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CropGuide_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CropGuide", field, false, false, "String")
+}
+
+func (ec *executionContext) _CropTemplate_aspect_ratio(ctx context.Context, field graphql.CollectedField, obj *CropTemplate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CropTemplate_aspect_ratio(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AspectRatio, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CropTemplate_aspect_ratio(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CropTemplate", field, false, false, "Float")
+}
+
+func (ec *executionContext) _CropTemplate_guides(ctx context.Context, field graphql.CollectedField, obj *CropTemplate) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CropTemplate_guides(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Guides, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []CropGuide) graphql.Marshaler {
+			return ec.marshalNCropGuide2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CropTemplate_guides(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CropTemplate",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CropGuide(ctx, field)
 		},
 	}
 	return fc, nil
@@ -12130,6 +12703,98 @@ func (ec *executionContext) fieldContext_EditVote_vote(_ context.Context, field 
 	return graphql.NewScalarFieldContext("EditVote", field, true, true, "VoteTypeEnum")
 }
 
+func (ec *executionContext) _EntityChange_id(ctx context.Context, field graphql.CollectedField, obj *EntityChange) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EntityChange_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v uuid.UUID) graphql.Marshaler {
+			return ec.marshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EntityChange_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EntityChange", field, false, false, "ID")
+}
+
+func (ec *executionContext) _EntityChange_updated_at(ctx context.Context, field graphql.CollectedField, obj *EntityChange) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EntityChange_updated_at(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EntityChange_updated_at(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EntityChange", field, false, false, "Time")
+}
+
+func (ec *executionContext) _EntityChange_deleted(ctx context.Context, field graphql.CollectedField, obj *EntityChange) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EntityChange_deleted(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Deleted, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EntityChange_deleted(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EntityChange", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _EntityChange_redirect_to(ctx context.Context, field graphql.CollectedField, obj *EntityChange) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EntityChange_redirect_to(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RedirectTo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *uuid.UUID) graphql.Marshaler {
+			return ec.marshalOID2ᚖgithubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EntityChange_redirect_to(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EntityChange", field, false, false, "ID")
+}
+
 func (ec *executionContext) _FailedOwnEdit_edit(ctx context.Context, field graphql.CollectedField, obj *FailedOwnEdit) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13208,6 +13873,38 @@ func (ec *executionContext) fieldContext_Image_studios(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _Image_originalImage(ctx context.Context, field graphql.CollectedField, obj *Image) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Image_originalImage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Image().OriginalImage(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Image) graphql.Marshaler {
+			return ec.marshalOImage2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImage(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Image_originalImage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Image",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Image(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ImageType_key(ctx context.Context, field graphql.CollectedField, obj *ImageType) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13367,6 +14064,38 @@ func (ec *executionContext) _ImageType_conflicts_with(ctx context.Context, field
 }
 func (ec *executionContext) fieldContext_ImageType_conflicts_with(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ImageType", field, false, false, "ImageTypeEnum")
+}
+
+func (ec *executionContext) _ImageType_crop_template(ctx context.Context, field graphql.CollectedField, obj *ImageType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ImageType_crop_template(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ImageType().CropTemplate(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *CropTemplate) graphql.Marshaler {
+			return ec.marshalOCropTemplate2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropTemplate(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ImageType_crop_template(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ImageType",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CropTemplate(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _ImageTypeGroup_key(ctx context.Context, field graphql.CollectedField, obj *ImageTypeGroup) (ret graphql.Marshaler) {
@@ -15065,6 +15794,68 @@ func (ec *executionContext) fieldContext_Mutation_imageRevertCategorization(ctx 
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_imageRevertCategorization_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_imageRecrop(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_imageRecrop(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ImageRecrop(ctx, fc.Args["input"].(ImageRecropInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "EDIT")
+				if err != nil {
+					var zeroVal *Image
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal *Image
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *Image) graphql.Marshaler {
+			return ec.marshalOImage2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImage(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_imageRecrop(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Image(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_imageRecrop_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -21044,6 +21835,68 @@ func (ec *executionContext) fieldContext_Query_queryPerformers(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_performerChangelog(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_performerChangelog(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().PerformerChangelog(ctx, fc.Args["since"].(time.Time), fc.Args["after_id"].(*uuid.UUID), fc.Args["limit"].(*int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal []EntityChange
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []EntityChange
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []EntityChange) graphql.Marshaler {
+			return ec.marshalNEntityChange2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEntityChangeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_performerChangelog(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EntityChange(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_performerChangelog_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_findStudio(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -21224,6 +22077,68 @@ func (ec *executionContext) fieldContext_Query_queryStudios(ctx context.Context,
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_queryStudios_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_studioChangelog(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_studioChangelog(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().StudioChangelog(ctx, fc.Args["since"].(time.Time), fc.Args["after_id"].(*uuid.UUID), fc.Args["limit"].(*int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal []EntityChange
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []EntityChange
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []EntityChange) graphql.Marshaler {
+			return ec.marshalNEntityChange2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEntityChangeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_studioChangelog(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EntityChange(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_studioChangelog_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -21590,6 +22505,68 @@ func (ec *executionContext) fieldContext_Query_queryTagCategories(_ context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_tagChangelog(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_tagChangelog(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().TagChangelog(ctx, fc.Args["since"].(time.Time), fc.Args["after_id"].(*uuid.UUID), fc.Args["limit"].(*int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal []EntityChange
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []EntityChange
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []EntityChange) graphql.Marshaler {
+			return ec.marshalNEntityChange2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEntityChangeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_tagChangelog(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EntityChange(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_tagChangelog_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_findScene(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -21832,6 +22809,68 @@ func (ec *executionContext) fieldContext_Query_queryScenes(ctx context.Context, 
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_queryScenes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_sceneChangelog(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_sceneChangelog(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().SceneChangelog(ctx, fc.Args["since"].(time.Time), fc.Args["after_id"].(*uuid.UUID), fc.Args["limit"].(*int))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				role, err := ec.unmarshalNRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐRoleEnum(ctx, "READ")
+				if err != nil {
+					var zeroVal []EntityChange
+					return zeroVal, err
+				}
+				if ec.Directives.HasRole == nil {
+					var zeroVal []EntityChange
+					return zeroVal, errors.New("directive hasRole is not implemented")
+				}
+				return ec.Directives.HasRole(ctx, nil, directive0, role)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []EntityChange) graphql.Marshaler {
+			return ec.marshalNEntityChange2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEntityChangeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_sceneChangelog(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EntityChange(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_sceneChangelog_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -31591,7 +32630,7 @@ func (ec *executionContext) unmarshalInputImageCreateInput(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"url", "file", "types", "date"}
+	fieldsInOrder := [...]string{"url", "file", "crop", "types", "date"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -31612,6 +32651,13 @@ func (ec *executionContext) unmarshalInputImageCreateInput(ctx context.Context, 
 				return it, err
 			}
 			it.File = data
+		case "crop":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("crop"))
+			data, err := ec.unmarshalOImageCropInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageCropInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Crop = data
 		case "types":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("types"))
 			data, err := ec.unmarshalOImageTypeEnum2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageTypeEnumᚄ(ctx, v)
@@ -31640,6 +32686,80 @@ func (ec *executionContext) unmarshalInputImageCreateInput(ctx context.Context, 
 func UnmarshalImageCreateInput(ctx context.Context, raw any) (ImageCreateInput, error) {
 	var out ImageCreateInput
 	err := graphql.UnmarshalNamedInputFromContext(ctx, "ImageCreateInput", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputImageCropInput(ctx context.Context, obj any) (ImageCropInput, error) {
+	var it ImageCropInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["angle"]; !present {
+		asMap["angle"] = 0
+	}
+
+	fieldsInOrder := [...]string{"x", "y", "width", "height", "angle"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "x":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("x"))
+			data, err := ec.unmarshalNFloat2float64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.X = data
+		case "y":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("y"))
+			data, err := ec.unmarshalNFloat2float64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Y = data
+		case "width":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("width"))
+			data, err := ec.unmarshalNFloat2float64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Width = data
+		case "height":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("height"))
+			data, err := ec.unmarshalNFloat2float64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Height = data
+		case "angle":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("angle"))
+			data, err := ec.unmarshalNFloat2float64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Angle = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalImageCropInput unmarshals raw into the ImageCropInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalImageCropInput(ctx context.Context, raw any) (ImageCropInput, error) {
+	var out ImageCropInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "ImageCropInput", raw, &out)
 	return out, err
 }
 
@@ -31682,6 +32802,69 @@ func (ec *executionContext) unmarshalInputImageDestroyInput(ctx context.Context,
 func UnmarshalImageDestroyInput(ctx context.Context, raw any) (ImageDestroyInput, error) {
 	var out ImageDestroyInput
 	err := graphql.UnmarshalNamedInputFromContext(ctx, "ImageDestroyInput", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputImageRecropInput(ctx context.Context, obj any) (ImageRecropInput, error) {
+	var it ImageRecropInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"image_id", "crop", "types", "date"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "image_id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("image_id"))
+			data, err := ec.unmarshalNID2githubᚗcomᚋgofrsᚋuuidᚐUUID(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ImageID = data
+		case "crop":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("crop"))
+			data, err := ec.unmarshalNImageCropInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageCropInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Crop = data
+		case "types":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("types"))
+			data, err := ec.unmarshalOImageTypeEnum2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageTypeEnumᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Types = data
+		case "date":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("date"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Date = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalImageRecropInput unmarshals raw into the ImageRecropInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalImageRecropInput(ctx context.Context, raw any) (ImageRecropInput, error) {
+	var out ImageRecropInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "ImageRecropInput", raw, &out)
 	return out, err
 }
 
@@ -37381,6 +38564,92 @@ func (ec *executionContext) _CommentVotedEdit(ctx context.Context, sel ast.Selec
 	return out
 }
 
+var cropGuideImplementors = []string{"CropGuide"}
+
+func (ec *executionContext) _CropGuide(ctx context.Context, sel ast.SelectionSet, obj *CropGuide) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, cropGuideImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CropGuide")
+		case "axis":
+			out.Values[i] = ec._CropGuide_axis(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "position":
+			out.Values[i] = ec._CropGuide_position(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "role":
+			out.Values[i] = ec._CropGuide_role(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._CropGuide_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var cropTemplateImplementors = []string{"CropTemplate"}
+
+func (ec *executionContext) _CropTemplate(ctx context.Context, sel ast.SelectionSet, obj *CropTemplate) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, cropTemplateImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CropTemplate")
+		case "aspect_ratio":
+			out.Values[i] = ec._CropTemplate_aspect_ratio(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "guides":
+			out.Values[i] = ec._CropTemplate_guides(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var downvoteOwnEditImplementors = []string{"DownvoteOwnEdit", "NotificationData"}
 
 func (ec *executionContext) _DownvoteOwnEdit(ctx context.Context, sel ast.SelectionSet, obj *DownvoteOwnEdit) graphql.Marshaler {
@@ -37876,6 +39145,54 @@ func (ec *executionContext) _EditVote(ctx context.Context, sel ast.SelectionSet,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._EditVote_vote(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var entityChangeImplementors = []string{"EntityChange"}
+
+func (ec *executionContext) _EntityChange(ctx context.Context, sel ast.SelectionSet, obj *EntityChange) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, entityChangeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EntityChange")
+		case "id":
+			out.Values[i] = ec._EntityChange_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updated_at":
+			out.Values[i] = ec._EntityChange_updated_at(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleted":
+			out.Values[i] = ec._EntityChange_deleted(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "redirect_to":
+			out.Values[i] = ec._EntityChange_redirect_to(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -38480,6 +39797,12 @@ func (ec *executionContext) _Image(ctx context.Context, sel ast.SelectionSet, ob
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Image_studios(ctx, field, obj)
 				})
+		case "originalImage":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Image_originalImage(ctx, field, obj)
+				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -38511,38 +39834,44 @@ func (ec *executionContext) _ImageType(ctx context.Context, sel ast.SelectionSet
 		case "key":
 			out.Values[i] = ec._ImageType_key(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "name":
 			out.Values[i] = ec._ImageType_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "description":
 			out.Values[i] = ec._ImageType_description(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "sort_order":
 			out.Values[i] = ec._ImageType_sort_order(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "entity_type":
 			out.Values[i] = ec._ImageType_entity_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "enabled":
 			out.Values[i] = ec._ImageType_enabled(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "conflicts_with":
 			out.Values[i] = ec._ImageType_conflicts_with(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "crop_template":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._ImageType_crop_template(ctx, field, obj)
+				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -38932,6 +40261,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "imageRevertCategorization":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_imageRevertCategorization(ctx, field)
+			})
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "imageRecrop":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_imageRecrop(ctx, field)
 			})
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
@@ -40135,6 +41471,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_queryPerformers(ctx, field)
 				})
+		case "performerChangelog":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_performerChangelog(ctx, field)
+				})
 		case "findStudio":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, false,
@@ -40152,6 +41494,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_queryStudios(ctx, field)
+				})
+		case "studioChangelog":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_studioChangelog(ctx, field)
 				})
 		case "findTag":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -40189,6 +41537,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_queryTagCategories(ctx, field)
 				})
+		case "tagChangelog":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_tagChangelog(ctx, field)
+				})
 		case "findScene":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, false,
@@ -40212,6 +41566,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_queryScenes(ctx, field)
+				})
+		case "sceneChangelog":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_sceneChangelog(ctx, field)
 				})
 		case "findSite":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -42914,6 +44274,46 @@ func (ec *executionContext) marshalNCriterionModifier2githubᚗcomᚋstashappᚋ
 	return v
 }
 
+func (ec *executionContext) marshalNCropGuide2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuide(ctx context.Context, sel ast.SelectionSet, v CropGuide) graphql.Marshaler {
+	return ec._CropGuide(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNCropGuide2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideᚄ(ctx context.Context, sel ast.SelectionSet, v []CropGuide) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNCropGuide2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuide(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNCropGuideAxisEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideAxisEnum(ctx context.Context, v any) (CropGuideAxisEnum, error) {
+	var res CropGuideAxisEnum
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNCropGuideAxisEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideAxisEnum(ctx context.Context, sel ast.SelectionSet, v CropGuideAxisEnum) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNCropGuideRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideRoleEnum(ctx context.Context, v any) (CropGuideRoleEnum, error) {
+	var res CropGuideRoleEnum
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNCropGuideRoleEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropGuideRoleEnum(ctx context.Context, sel ast.SelectionSet, v CropGuideRoleEnum) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) unmarshalNDate2string(ctx context.Context, v any) (string, error) {
 	res, err := graphql.UnmarshalString(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -43173,6 +44573,26 @@ func (ec *executionContext) unmarshalNEditVoteInput2githubᚗcomᚋstashappᚋst
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalNEntityChange2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEntityChange(ctx context.Context, sel ast.SelectionSet, v EntityChange) graphql.Marshaler {
+	return ec._EntityChange(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNEntityChange2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEntityChangeᚄ(ctx context.Context, sel ast.SelectionSet, v []EntityChange) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEntityChange2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐEntityChange(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) marshalNFingerprint2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐFingerprint(ctx context.Context, sel ast.SelectionSet, v Fingerprint) graphql.Marshaler {
 	return ec._Fingerprint(ctx, sel, &v)
 }
@@ -43370,6 +44790,20 @@ func (ec *executionContext) marshalNFingerprintSubmissionResult2ᚕgithubᚗcom�
 	return ret
 }
 
+func (ec *executionContext) unmarshalNFloat2float64(ctx context.Context, v any) (float64, error) {
+	res, err := graphql.UnmarshalFloatContext(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNFloat2float64(ctx context.Context, sel ast.SelectionSet, v float64) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalFloatContext(v)
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "Float!")
+	}
+	return graphql.WrapContextMarshaler(ctx, res)
+}
+
 func (ec *executionContext) unmarshalNGenderEnum2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐGenderEnum(ctx context.Context, v any) (GenderEnum, error) {
 	var res GenderEnum
 	err := res.UnmarshalGQL(v)
@@ -43478,8 +44912,18 @@ func (ec *executionContext) unmarshalNImageCreateInput2githubᚗcomᚋstashapp�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNImageCropInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageCropInput(ctx context.Context, v any) (*ImageCropInput, error) {
+	res, err := ec.unmarshalInputImageCropInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNImageDestroyInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageDestroyInput(ctx context.Context, v any) (ImageDestroyInput, error) {
 	res, err := ec.unmarshalInputImageDestroyInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNImageRecropInput2githubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageRecropInput(ctx context.Context, v any) (ImageRecropInput, error) {
+	res, err := ec.unmarshalInputImageRecropInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -45080,6 +46524,13 @@ func (ec *executionContext) marshalOBreastTypeEnum2ᚖgithubᚗcomᚋstashappᚋ
 	return v
 }
 
+func (ec *executionContext) marshalOCropTemplate2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐCropTemplate(ctx context.Context, sel ast.SelectionSet, v *CropTemplate) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._CropTemplate(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalODateCriterionInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐDateCriterionInput(ctx context.Context, v any) (*DateCriterionInput, error) {
 	if v == nil {
 		return nil, nil
@@ -45451,6 +46902,14 @@ func (ec *executionContext) marshalOImage2ᚖgithubᚗcomᚋstashappᚋstashᚑb
 		return graphql.Null
 	}
 	return ec._Image(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOImageCropInput2ᚖgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageCropInput(ctx context.Context, v any) (*ImageCropInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputImageCropInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalOImageTypeEnum2ᚕgithubᚗcomᚋstashappᚋstashᚑboxᚋinternalᚋmodelsᚐImageTypeEnumᚄ(ctx context.Context, v any) ([]ImageTypeEnum, error) {

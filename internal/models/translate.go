@@ -81,21 +81,19 @@ func ValidateFuzzyString(date *string) error {
 		return nil
 	}
 
-	if !dateValidator.MatchString(*date) {
-		return ErrInvalidDate
+	_, err := ParseFuzzyDate(*date)
+	return err
+}
+
+// ParseFuzzyDate returns the first day of the given year, month, or day.
+func ParseFuzzyDate(value string) (time.Time, error) {
+	if !dateValidator.MatchString(value) {
+		return time.Time{}, ErrInvalidDate
 	}
 
-	fuzzyDate := *date
-	if len(fuzzyDate) == 4 {
-		fuzzyDate += "-01-01"
-	} else if len(fuzzyDate) == 7 {
-		fuzzyDate += "-01"
-	}
-
-	_, err := time.Parse("2006-01-02", fuzzyDate)
+	date, err := time.Parse(time.DateOnly[:len(value)], value)
 	if err != nil {
-		return ErrInvalidDate
+		return time.Time{}, ErrInvalidDate
 	}
-
-	return nil
+	return date, nil
 }

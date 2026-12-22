@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import {
   BreastTypeEnum,
   EthnicityEnum,
@@ -747,6 +747,34 @@ describe("PerformerForm", () => {
         await screen.findByText("Edit note is required"),
       ).toBeInTheDocument();
       expect(callback).not.toHaveBeenCalled();
+    });
+
+    it("warns about an unadded URL on leaving Links and blocks submit", async () => {
+      const callback = vi.fn();
+      const { user } = renderEdit(callback);
+      await user.click(screen.getByRole("tab", { name: "Links" }));
+      const urlInput = await screen.findByPlaceholderText("URL");
+      const warning = "Click Add to include the entered URL before submitting";
+      await user.type(urlInput, "https://pending.example");
+      expect(screen.queryAllByText(warning)).toHaveLength(0);
+      await user.tab();
+      expect(screen.queryAllByText(warning)).toHaveLength(0);
+
+      const links = screen.getByRole("tabpanel", { name: "Links" });
+      await user.click(within(links).getByRole("button", { name: "Next" }));
+      expect(await within(links).findByText(warning)).toBeInTheDocument();
+      await submit(user);
+      expect(callback).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("link", { name: warning }));
+      await user.selectOptions(
+        within(links).getByRole("combobox"),
+        "site-perf-1",
+      );
+      await user.click(within(links).getByRole("button", { name: "Add" }));
+      await waitFor(() =>
+        expect(screen.queryAllByText(warning)).toHaveLength(0),
+      );
     });
 
     it("hides breast type when gender is MALE", async () => {

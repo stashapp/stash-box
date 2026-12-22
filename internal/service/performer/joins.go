@@ -101,7 +101,6 @@ func createImages(ctx context.Context, tx *queries.Queries, performerID uuid.UUI
 }
 
 func updateImages(ctx context.Context, tx *queries.Queries, performerID uuid.UUID, images []uuid.UUID) error {
-	// TODO Remove unused images
 	if err := tx.DeletePerformerImages(ctx, performerID); err != nil {
 		return err
 	}
