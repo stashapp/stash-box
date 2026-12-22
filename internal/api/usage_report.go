@@ -44,6 +44,8 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 	grouped := make(map[rowKey]models.APIUsageRow)
 	now := time.Since(t.started)
 	var totalTime time.Duration
+	// Each user's calls are fully aggregated before the next snapshot.
+	var calls []apiCall
 	for i := range t.shards {
 		shard := &t.shards[i]
 		shard.Lock()
@@ -58,7 +60,8 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 				return nil, err
 			}
 			userID := id.String()
-			username, calls := shard.snapshot(id, now-duration, now, userID, userFilter)
+			var username string
+			username, calls = shard.snapshot(id, now-duration, now, userID, userFilter, calls)
 			for _, call := range calls {
 				agent := call.client.Value()
 				if agentFilter != "" && !strings.Contains(strings.ToLower(agent), agentFilter) {
@@ -107,15 +110,16 @@ func normalizeUsageFilter(filter *string) string {
 	return strings.ToLower(strings.TrimSpace(*filter))
 }
 
-func (s *usageShard) snapshot(id uuid.UUID, cutoff, now time.Duration, userID, filter string) (string, []apiCall) {
+func (s *usageShard) snapshot(id uuid.UUID, cutoff, now time.Duration, userID, filter string, scratch []apiCall) (string, []apiCall) {
+	scratch = scratch[:0]
 	s.Lock()
 	defer s.Unlock()
 	name := s.names[id]
 	if filter != "" && !strings.Contains(strings.ToLower(name), filter) && !strings.Contains(userID, filter) {
-		return name, nil
+		return name, scratch
 	}
 	calls := s.users[id]
 	first := sort.Search(len(calls), func(i int) bool { return calls[i].at > cutoff })
 	last := first + sort.Search(len(calls)-first, func(i int) bool { return calls[first+i].at > now })
-	return name, slices.Clone(calls[first:last])
+	return name, append(scratch, calls[first:last]...)
 }

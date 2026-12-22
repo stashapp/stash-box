@@ -215,9 +215,10 @@ You can access the GraphQL playground at `host:port/playground`, and the GraphQL
 
 ### API usage and rate limits
 
-When either feature is enabled, API-key requests to GraphQL require a stable client name
-of 1–512 bytes. Send it in `Api-User-Agent` or `User-Agent`. The former takes
-precedence. Clients that send the same identifier are counted together.
+When either feature is enabled, API-key requests to GraphQL require a stable client
+name encoded as valid UTF-8 (1–512 bytes). Send it in `Api-User-Agent` or
+`User-Agent`. The former takes precedence. Clients that send the same identifier
+are counted together.
 
 Both features are opt-in. Omit a list or leave it empty to disable that feature.
 The example below enables both. Periods accept Go durations such as `15m` and `2h`.

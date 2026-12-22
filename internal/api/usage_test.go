@@ -55,7 +55,17 @@ func TestUsageAcrossClients(t *testing.T) {
 			t.Fatalf("in-flight duration = %v", call.elapsed)
 		}
 	}))
-	for _, client := range []string{"one", ""} {
+	for _, header := range []string{"Api-User-Agent", "User-Agent"} {
+		r := request("")
+		r.Header.Set(header, "Caf\xe9")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid UTF-8 in %s: got HTTP %d", header, w.Code)
+		}
+	}
+	// Invalid identifiers must leave both quota slots available.
+	for _, client := range []string{"Café", ""} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, request(client))
 		if w.Code != 200 {
@@ -73,7 +83,7 @@ func TestUsageAcrossClients(t *testing.T) {
 		t.Fatal(retry)
 	}
 	calls := tracker.shards[0].users[id]
-	if len(calls) != 3 || calls[0].client.Value() != "one" || calls[1].client.Value() != "fallback" {
+	if len(calls) != 3 || calls[0].client.Value() != "Café" || calls[1].client.Value() != "fallback" {
 		t.Fatalf("unexpected recorded calls: %+v", calls)
 	}
 	if calls[0].elapsed <= 0 || calls[1].elapsed <= 0 {
@@ -111,6 +121,32 @@ func BenchmarkUsageAdmission(b *testing.B) {
 			tracker.shards[0].users[uuid.Nil] = tracker.shards[0].users[uuid.Nil][:0]
 		}
 		tracker.admit(&auth.AuthUser{}, "benchmark-client")
+	}
+}
+
+func BenchmarkUsageReport(b *testing.B) {
+	tracker, err := newUsageTracker([]string{"24h"}, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	// Keep the result to one row to isolate the cost of scanning requests.
+	const users, callsPerUser = 100, 10_000
+	for i := range users {
+		user := &auth.AuthUser{ID: uuid.UUID{byte(i)}}
+		for range callsPerUser {
+			tracker.admit(user, "Client/1.0")
+		}
+	}
+	input := models.APIUsageQueryInput{Group: models.APIUsageGroupUserAgent, Page: 1, PerPage: 25}
+	b.ReportAllocs()
+	for b.Loop() {
+		report, err := tracker.queryReport(b.Context(), input)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if report.Requests != users*callsPerUser || report.Count != 1 {
+			b.Fatalf("unexpected totals: %d requests, %d rows", report.Requests, report.Count)
+		}
 	}
 }
 

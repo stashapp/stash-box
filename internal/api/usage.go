@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"unique"
 
 	"github.com/gofrs/uuid"
@@ -142,8 +143,8 @@ func (t *usageTracker) middleware(next http.Handler) http.Handler {
 			if client == "" {
 				client = strings.TrimSpace(r.UserAgent())
 			}
-			if len(client) == 0 || len(client) > 512 {
-				http.Error(w, "Provide a client identifier of 1 to 512 bytes in Api-User-Agent or User-Agent", http.StatusBadRequest)
+			if len(client) == 0 || len(client) > 512 || !utf8.ValidString(client) {
+				http.Error(w, "Provide a valid UTF-8 client identifier of 1 to 512 bytes in Api-User-Agent or User-Agent", http.StatusBadRequest)
 				return
 			}
 			sequence, retry := t.admit(u, client)
