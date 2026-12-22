@@ -53,6 +53,7 @@ export type QueryParams<T extends QueryParamConfig> = {
 type SetParams<T extends QueryParamConfig, K extends keyof T> = (
   name: K,
   value: QueryParams<T>[K] | undefined,
+  clear?: (keyof T)[],
 ) => void;
 export type SetParamsCallback<T extends QueryParamConfig> = SetParams<
   T,
@@ -110,10 +111,13 @@ export const useQueryParams = <T extends QueryParamConfig>(
   }, [location.search, queryParams]);
 
   const setParams: SetParamsCallback<T> = useCallback(
-    (key, param) => {
+    (key, param, clear = []) => {
       const rawQueryParams = querystring.parse(
         location.search.replace("?", ""),
       );
+      for (const otherKey of clear) {
+        delete rawQueryParams[queryParams[otherKey].name];
+      }
       const config = queryParams[key];
       const updatedParams = {
         ...rawQueryParams,

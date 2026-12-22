@@ -1,8 +1,9 @@
+import { useQuery } from "@apollo/client/react";
+import { chunk } from "lodash-es";
 import type { FC } from "react";
 import { Form } from "react-bootstrap";
 import { TagLink } from "src/components/fragments";
-import { useTag } from "src/graphql";
-import { tagHref } from "src/utils/route";
+import { FindTagsDocument } from "src/graphql";
 import {
   parseTagFilterMode,
   TAG_FILTER_MODE_LABELS,
@@ -11,24 +12,28 @@ import {
 } from "./criterion";
 import TagFilter from "./TagFilter";
 
-interface TagChipProps {
-  id: string;
-  onRemove: () => void;
+// findTags accepts at most 100 IDs and returns results in request order.
+const TAG_BATCH_SIZE = 100;
+
+interface TagChipsProps {
+  ids: string[];
+  onRemove: (id: string) => void;
 }
 
-const TagChip: FC<TagChipProps> = ({ id, onRemove }) => {
-  const { data } = useTag({ id });
-  const tag = data?.findTag;
+const TagChips: FC<TagChipsProps> = ({ ids, onRemove }) => {
+  const { data, loading } = useQuery(FindTagsDocument, { variables: { ids } });
 
-  return (
-    <TagLink
-      title={tag?.name ?? "..."}
-      description={tag?.description}
-      link={tag ? tagHref(tag) : undefined}
-      onRemove={onRemove}
-      disabled
-    />
-  );
+  return ids.map((id, index) => {
+    const tag = data?.findTags[index];
+    return (
+      <TagLink
+        key={id}
+        title={tag?.name ?? (loading ? "..." : id)}
+        description={tag?.description}
+        onRemove={() => onRemove(id)}
+      />
+    );
+  });
 };
 
 interface Props {
@@ -61,11 +66,11 @@ const TagCriterionFilter: FC<Props> = ({
         ))}
       </Form.Select>
     )}
-    {tags.map((id) => (
-      <TagChip
-        key={id}
-        id={id}
-        onRemove={() => onTagsChange(tags.filter((t) => t !== id))}
+    {chunk(tags, TAG_BATCH_SIZE).map((ids) => (
+      <TagChips
+        key={ids[0]}
+        ids={ids}
+        onRemove={(id) => onTagsChange(tags.filter((t) => t !== id))}
       />
     ))}
     <TagFilter
