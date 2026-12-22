@@ -1,7 +1,7 @@
 import { useQuery } from "@apollo/client/react";
 import { faTags } from "@fortawesome/free-solid-svg-icons";
 import { chunk } from "lodash-es";
-import { type FC, useState } from "react";
+import { type FC, useRef, useState } from "react";
 import { Button, Dropdown } from "react-bootstrap";
 import { Icon, TagLink } from "src/components/fragments";
 import { FindTagsDocument } from "src/graphql";
@@ -10,7 +10,7 @@ import {
   TAG_FILTER_MODES,
   type TagFilterMode,
 } from "./criterion";
-import TagFilter from "./TagFilter";
+import TagFilter, { type TagFilterRef } from "./TagFilter";
 
 // findTags accepts at most 100 IDs and returns results in request order.
 const TAG_BATCH_SIZE = 100;
@@ -48,7 +48,7 @@ const TagSummary: FC<Pick<Props, "tags" | "mode">> = ({ tags, mode }) => {
     skip: tags.length !== 1,
   });
 
-  if (!tags.length) return <>Filter by tag</>;
+  if (!tags.length) return <>Filter by tags</>;
   if (tags.length === 1) {
     return (
       <>
@@ -65,12 +65,14 @@ const TagSummary: FC<Pick<Props, "tags" | "mode">> = ({ tags, mode }) => {
 };
 
 const TagCriterionFilter: FC<Props> = ({ tags, mode, onChange }) => {
+  const searchRef = useRef<TagFilterRef>(null);
   const [open, setOpen] = useState(false);
   // A mode chosen before the first tag only applies to this open menu.
   const [pendingMode, setPendingMode] = useState<TagFilterMode>("all");
   const selectedMode = tags.length ? mode : pendingMode;
 
   const changeTags = (next: string[]) => {
+    if (next.length < tags.length) searchRef.current?.focus();
     setPendingMode("all");
     onChange(next, next.length ? selectedMode : "all");
   };
@@ -79,6 +81,11 @@ const TagCriterionFilter: FC<Props> = ({ tags, mode, onChange }) => {
     <Dropdown
       className="TagCriterionFilter me-2"
       show={open}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (relatedTarget && !currentTarget.contains(relatedTarget)) {
+          setOpen(false);
+        }
+      }}
       onToggle={(show) => {
         setOpen(show);
         setPendingMode("all");
@@ -136,6 +143,7 @@ const TagCriterionFilter: FC<Props> = ({ tags, mode, onChange }) => {
         )}
         {open && (
           <TagFilter
+            selectRef={searchRef}
             tag=""
             inline
             menuPlacement="bottom"

@@ -1,7 +1,11 @@
 import { useApolloClient } from "@apollo/client/react";
 import debounce from "p-debounce";
-import type { FC } from "react";
-import type { MenuPlacement, OnChangeValue } from "react-select";
+import type { FC, Ref } from "react";
+import type {
+  MenuPlacement,
+  OnChangeValue,
+  SelectInstance,
+} from "react-select";
 import Async from "react-select/async";
 import {
   type SearchTagsQuery,
@@ -20,6 +24,7 @@ interface TagFilterProps {
   allowDeleted?: boolean;
   placeholder?: string;
   inline?: boolean;
+  selectRef?: Ref<TagFilterRef>;
 }
 
 interface SearchResult {
@@ -27,6 +32,8 @@ interface SearchResult {
   label: string;
   sublabel: string;
 }
+
+export type TagFilterRef = SelectInstance<SearchResult, false>;
 
 const CLASSNAME = "TagFilter";
 const CLASSNAME_SELECT = `${CLASSNAME}-select`;
@@ -39,6 +46,7 @@ const TagFilter: FC<TagFilterProps> = ({
   allowDeleted = false,
   placeholder = "Filter by tag",
   inline = false,
+  selectRef,
 }) => {
   const client = useApolloClient();
   const { data: tagData } = useTag({ id: tagId }, !tagId);
@@ -117,6 +125,7 @@ const TagFilter: FC<TagFilterProps> = ({
 
   return (
     <Async
+      ref={selectRef}
       classNamePrefix="react-select"
       className={`react-select ${CLASSNAME_SELECT}`}
       aria-label={placeholder}

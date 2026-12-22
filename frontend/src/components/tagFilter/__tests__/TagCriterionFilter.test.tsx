@@ -56,9 +56,56 @@ describe("TagCriterionFilter", () => {
     renderFilter();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.queryByRole("combobox")).toBeNull();
-    fireEvent.click(button("Filter by tag"));
+    fireEvent.click(button("Filter by tags"));
     expect(screen.getByRole("combobox", { name: "Search tags" })).toHaveFocus();
     expect(button("All of")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("closes when tabbing from search to the next toolbar control", async () => {
+    const { user } = renderForm(<SceneList />);
+    const toggle = button("Filter by tags");
+    await user.click(toggle);
+    await user.tab();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+  });
+
+  it("returns focus to search after removing or clearing tags so Escape closes the menu", async () => {
+    const { user } = renderForm(<SceneList />, {
+      route: "/scenes?tag=a&tag=b",
+      mocks: [findTagsMock(["a", "b"]), findTagsMock(["a"])],
+    });
+    const toggle = button("All of 2 tags");
+    await user.click(toggle);
+    const input = screen.getByRole("combobox", { name: "Search tags" });
+    const remove = await screen.findByRole("button", { name: "Remove tag-b" });
+    await user.tab({ shift: true });
+    expect(remove).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(input).toHaveFocus();
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expect(button("Clear all")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(input).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+  });
+
+  it("uses each bookmarked tag once in the summary, chips and scene query", async () => {
+    const { user } = renderForm(<SceneList />, {
+      route: "/scenes?tag=b&tag=a&tag=b&tag_mode=exclude",
+      mocks: [findTagsMock(["b", "a"])],
+    });
+    expect(vi.mocked(useScenes).mock.lastCall?.[0].input.tags).toEqual({
+      value: ["b", "a"],
+      modifier: CriterionModifier.EXCLUDES,
+    });
+    await user.click(button("None of 2 tags"));
+    expect(
+      await screen.findAllByRole("button", { name: "Remove tag-b" }),
+    ).toHaveLength(1);
   });
 
   it("appends a search result without offering selected tags again", async () => {
@@ -116,7 +163,7 @@ it("applies a mode with the first tag and resets it on removing the last", async
     },
   );
 
-  fireEvent.click(button("Filter by tag"));
+  fireEvent.click(button("Filter by tags"));
   fireEvent.click(button("None of"));
   expect(screen.getByRole("status")).toHaveTextContent(
     /^\?favorite=all&page=3#scenes$/,

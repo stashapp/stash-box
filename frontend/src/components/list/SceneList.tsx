@@ -2,6 +2,7 @@ import {
   faSortAmountDown,
   faSortAmountUp,
 } from "@fortawesome/free-solid-svg-icons";
+import { uniq } from "lodash-es";
 import type { FC } from "react";
 import { Button, Col, Form, InputGroup, Row } from "react-bootstrap";
 import Select from "react-select";
@@ -76,6 +77,7 @@ const SceneList: FC<Props> = ({
   const favorite =
     params.favorite !== "NONE" && ensureEnum(FavoriteFilter, params.favorite);
 
+  const tagIds = uniq(params.tag);
   const tagMode = parseTagFilterMode(params.tagMode);
 
   const { page, setPage } = usePagination();
@@ -86,7 +88,7 @@ const SceneList: FC<Props> = ({
     direction,
     ...filter,
     favorites: (favoriteFilter !== undefined && favorite) || undefined,
-    tags: tagsFilter || buildTagCriterion(params.tag, tagMode),
+    tags: tagsFilter || buildTagCriterion(tagIds, tagMode),
   };
 
   const { loading, data } = useScenes({ input });
@@ -112,7 +114,7 @@ const SceneList: FC<Props> = ({
     <>
       {!tagsFilter && (
         <TagCriterionFilter
-          tags={params.tag}
+          tags={tagIds}
           mode={tagMode}
           onChange={(tags, mode) =>
             setParams({
