@@ -1,5 +1,5 @@
 import { useQuery } from "@apollo/client/react";
-import { faChevronDown, faTags } from "@fortawesome/free-solid-svg-icons";
+import { faTags } from "@fortawesome/free-solid-svg-icons";
 import { chunk } from "lodash-es";
 import { type FC, useState } from "react";
 import { Button, Dropdown } from "react-bootstrap";
@@ -86,14 +86,14 @@ const TagCriterionFilter: FC<Props> = ({ tags, mode, onChange }) => {
       autoClose="outside"
     >
       <Dropdown.Toggle
-        variant={tags.length ? "primary" : "secondary"}
-        className="d-flex align-items-center gap-2 w-100"
+        as="button"
+        type="button"
+        className="form-select d-flex align-items-center gap-2"
       >
         <Icon icon={faTags} />
-        <span className="text-truncate me-auto">
+        <span className="text-truncate">
           <TagSummary tags={tags} mode={mode} />
         </span>
-        <Icon icon={faChevronDown} className="small" />
       </Dropdown.Toggle>
       <Dropdown.Menu className="p-3 shadow">
         <div
