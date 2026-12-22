@@ -1,0 +1,18 @@
+query ApiUsage($input: ApiUsageQueryInput!) {
+  queryApiUsage(input: $input) {
+    enabled
+    windows
+    window
+    page
+    count
+    requests
+    processing_time_seconds
+    rows {
+      user_id
+      username
+      user_agent
+      requests
+      processing_time_seconds
+    }
+  }
+}

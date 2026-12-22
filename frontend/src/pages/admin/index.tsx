@@ -12,7 +12,15 @@ import SiteCategories from "src/pages/siteCategories";
 import Sites from "src/pages/sites";
 import Users from "src/pages/users";
 
+import ApiUsage from "./ApiUsage";
+
 const sections = [
+  {
+    path: "api-usage",
+    title: "API usage",
+    description:
+      "Review request counts and processing time by user and client.",
+  },
   {
     path: "image-types",
     title: "Image Types",
@@ -86,6 +94,7 @@ const Admin: FC = () => {
             </div>
           }
         />
+        <Route path="api-usage" element={<ApiUsage />} />
         <Route path="image-types" element={<ImageTypes />} />
         <Route path="users/*" element={<Users />} />
         <Route path="audits/*" element={<Audits />} />

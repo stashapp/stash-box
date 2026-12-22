@@ -10,6 +10,7 @@ import (
 
 type Resolver struct {
 	services service.Factory
+	usage    *usageTracker
 }
 
 func NewResolver(fac service.Factory) *Resolver {

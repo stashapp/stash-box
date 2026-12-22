@@ -48,10 +48,12 @@ type FrontendConfig struct {
 }
 
 type config struct {
-	Host         string `mapstructure:"host"`
-	Port         int    `mapstructure:"port"`
-	Database     string `mapstructure:"database"`
-	ProfilerPort int    `mapstructure:"profiler_port"`
+	APIUsageWindows []string `mapstructure:"api_usage_windows"`
+	APIRateLimits   []string `mapstructure:"api_rate_limits"`
+	Host            string   `mapstructure:"host"`
+	Port            int      `mapstructure:"port"`
+	Database        string   `mapstructure:"database"`
+	ProfilerPort    int      `mapstructure:"profiler_port"`
 
 	HTTPUpgrade  bool `mapstructure:"http_upgrade"`
 	IsProduction bool `mapstructure:"is_production"`
