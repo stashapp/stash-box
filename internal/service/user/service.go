@@ -272,6 +272,20 @@ func (s *User) Update(ctx context.Context, input models.UserUpdateInput) (*model
 			return err
 		}
 
+		// Older accounts may already share a name with different casing.
+		if input.Name != nil && *input.Name != existingUser.Name {
+			taken, err := tx.UsernameTakenByOtherUser(ctx, queries.UsernameTakenByOtherUserParams{
+				Name:   *input.Name,
+				UserID: existingUser.ID,
+			})
+			if err != nil {
+				return err
+			}
+			if taken {
+				return ErrUsernameTaken
+			}
+		}
+
 		hash := existingUser.PasswordHash
 		if input.Password != nil {
 			hash, err = hashPassword(*input.Password)
@@ -471,7 +485,7 @@ func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUser
 			if err != nil {
 				return err
 			}
-			return errors.New("username already used")
+			return ErrUsernameTaken
 		}
 
 		createdUser, err := createUser(ctx, tx, createInput, true)

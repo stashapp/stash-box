@@ -27,19 +27,6 @@ SELECT * FROM studios WHERE id = ANY($1::UUID[]) ORDER BY name;
 -- name: FindStudioByName :one
 SELECT * FROM studios WHERE UPPER(name) = UPPER($1) AND deleted = false;
 
--- name: SearchStudios :many
-SELECT
-    studio_id,
-    pdb.agg('{"value_count": {"field": "studio_id"}}') OVER () as total_count
-FROM studio_search
-WHERE studio_id @@@ paradedb.disjunction_max(disjuncts => ARRAY[
-    paradedb.boost(factor => 2, query => paradedb.match(field => 'name', value => sqlc.narg('term')::TEXT)),
-    paradedb.match(field => 'network', value => sqlc.narg('term')::TEXT),
-    paradedb.match(field => 'aliases', value => sqlc.narg('term')::TEXT)
-])
-ORDER BY pdb.score(studio_id) DESC
-LIMIT sqlc.arg('limit');
-
 -- name: GetStudiosByPerformer :many
 SELECT
     sqlc.embed(studios),
@@ -119,7 +106,14 @@ WHERE UPPER(sa.alias) = UPPER($1) AND s.deleted = false;
 INSERT INTO studio_redirects (source_id, target_id) VALUES ($1, $2);
 
 -- name: UpdateStudioRedirects :exec
-UPDATE studio_redirects SET target_id = @new_target_id WHERE target_id = @old_target_id;
+WITH changed AS (
+    UPDATE studio_redirects
+    SET target_id = @new_target_id
+    WHERE target_id = @old_target_id
+    RETURNING source_id
+)
+UPDATE studios SET updated_at = now()
+WHERE id IN (SELECT source_id FROM changed);
 
 -- name: FindStudioWithRedirect :one
 SELECT S.* FROM studios S

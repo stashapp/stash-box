@@ -1,7 +1,6 @@
 package image
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,6 +14,7 @@ import (
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/converter"
+	imagepkg "github.com/stashapp/stash-box/internal/image"
 	"github.com/stashapp/stash-box/internal/image/cache"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
@@ -25,6 +25,10 @@ import (
 )
 
 var errOrganized = errors.New("image is organized; withdraw the mark before changing it")
+
+const maxUploadBytes = int64(10 * 1024 * 1024)
+
+var errUploadTooBig = errors.New("file too big")
 
 type Image struct {
 	queries *queries.Queries
@@ -44,18 +48,31 @@ func (s *Image) WithTxn(fn func(*queries.Queries) error) error {
 }
 
 func (s *Image) Create(ctx context.Context, input models.ImageCreateInput) (*models.Image, error) {
-	// handle image upload
+	if input.Crop != nil && input.File == nil {
+		return nil, errors.New("crop requires a file upload")
+	}
+
 	if input.File != nil {
-		if input.File.Size > int64(10*1024*1024) {
-			return nil, errors.New("file too big")
+		if input.File.Size > maxUploadBytes {
+			return nil, errUploadTooBig
 		}
 
+		// ReadFull rather than Read: a multipart upload can return early, and a truncated image still decodes
 		file := make([]byte, input.File.Size)
-		if _, err := input.File.File.Read(file); err != nil {
+		if _, err := io.ReadFull(input.File.File, file); err != nil {
 			return nil, err
 		}
 
-		return s.storeFile(ctx, file, input.URL, input.Types, input.Date)
+		params := storeParams{url: input.URL, types: input.Types, date: input.Date}
+		if input.Crop != nil && !imagepkg.IsIdentity(*input.Crop) {
+			params.originalFile = file
+			cropped, err := imagepkg.Crop(file, *input.Crop)
+			if err != nil {
+				return nil, err
+			}
+			file = cropped
+		}
+		return s.storeFile(ctx, file, params)
 	}
 
 	if input.URL == nil {
@@ -66,11 +83,9 @@ func (s *Image) Create(ctx context.Context, input models.ImageCreateInput) (*mod
 	if err != nil {
 		return nil, err
 	}
-
 	if err := imagetype.ValidateImageAssignment(ctx, s.queries, id, input.Types, input.Date, nil); err != nil {
 		return nil, err
 	}
-
 	var dbImage queries.Image
 	err = s.withTxn(func(tx *queries.Queries) error {
 		var err error
@@ -131,75 +146,6 @@ func newImageID() (uuid.UUID, error) {
 	}
 
 	return id, nil
-}
-
-// storeFile writes uploaded bytes as a new image, deduplicating by
-// checksum. A checksum match means this is not actually a new image: its
-// existing categorization is left untouched rather than overwritten by what
-// this write asked for
-func (s *Image) storeFile(ctx context.Context, file []byte, url *string, types []models.ImageTypeEnum, date *string) (*models.Image, error) {
-	fileReader := bytes.NewReader(file)
-
-	checksum, err := calculateChecksum(fileReader)
-	if err != nil {
-		return nil, err
-	}
-
-	existing, err := s.FindByChecksum(ctx, checksum)
-	if err != nil {
-		return nil, err
-	}
-	if existing != nil {
-		return existing, nil
-	}
-
-	id, err := newImageID()
-	if err != nil {
-		return nil, err
-	}
-	newImage := models.Image{ID: id, Checksum: checksum, RemoteURL: url, Date: date}
-
-	// Validated before the file is written, not after: a rejected label
-	// combination must not leave an orphaned file in storage that no row ever points at
-	if err := imagetype.ValidateImageAssignment(ctx, s.queries, newImage.ID, types, date, nil); err != nil {
-		return nil, err
-	}
-
-	if _, err = fileReader.Seek(0, 0); err != nil {
-		return nil, err
-	}
-
-	if err := populateImageDimensions(fileReader, &newImage); err != nil {
-		return nil, err
-	}
-
-	if err := storage.Image().WriteFile(file, &newImage); err != nil {
-		return nil, err
-	}
-
-	var dbImage queries.Image
-	err = s.withTxn(func(tx *queries.Queries) error {
-		var err error
-		dbImage, err = tx.CreateImage(ctx, queries.CreateImageParams{
-			ID:            newImage.ID,
-			Checksum:      newImage.Checksum,
-			Width:         newImage.Width,
-			Height:        newImage.Height,
-			Url:           newImage.RemoteURL,
-			Date:          newImage.Date,
-			CategorizedAt: categorizationTime(types, date),
-			CategorizedBy: categorizationActor(ctx, types, date),
-		})
-		if err != nil {
-			return err
-		}
-		return imagetype.SetImageAssignments(ctx, tx, newImage.ID, types)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return converter.ImageToModelPtr(dbImage), nil
 }
 
 // Update sets an image's url, labels and date. Anyone with EDIT may set and
@@ -263,6 +209,9 @@ func (s *Image) Update(ctx context.Context, input models.ImageUpdateInput) (*mod
 			}
 		}
 		if typesChanged || dateChanged {
+			if err := tx.TouchPerformersByImage(ctx, input.ID); err != nil {
+				return err
+			}
 			return writeImageAudit(ctx, tx, auditCategorize, input.ID, imageAuditData{
 				TypesBefore: previousTypes,
 				TypesAfter:  input.Types,
@@ -303,6 +252,16 @@ func (s *Image) SetOrganized(ctx context.Context, input models.ImageSetOrganized
 			Organized: input.Organized,
 		})
 		if err != nil {
+			return err
+		}
+		// A lock can be withdrawn and restored between daily scans. Discard
+		// any earlier countdown so the final sign-off gets the full period.
+		if dbImage.OriginalImageID.Valid {
+			if err := tx.ResetImageRetention(ctx, []uuid.UUID{dbImage.OriginalImageID.UUID}); err != nil {
+				return err
+			}
+		}
+		if err := tx.TouchPerformersByImage(ctx, input.ID); err != nil {
 			return err
 		}
 		return writeImageAudit(ctx, tx, auditOrganize, input.ID, imageAuditData{
@@ -460,18 +419,88 @@ func (s *Image) UnorganizedCount(ctx context.Context, filter models.UnorganizedI
 	return int(count), nil
 }
 
+// Recrop cuts a new frame from an image's retained original, or its own bytes, reusing identical stored output
+func (s *Image) Recrop(ctx context.Context, input models.ImageRecropInput) (*models.Image, error) {
+	source, err := s.Find(ctx, input.ImageID)
+	if err != nil {
+		return nil, err
+	}
+	if source == nil {
+		return nil, errors.New("image not found")
+	}
+	if source.Organized {
+		return nil, errOrganized
+	}
+
+	assigned, err := imagetype.ImageAssignedTypes(ctx, s.queries, source.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	types := input.Types
+	if types == nil {
+		types = typeSetSlice(assigned)
+	}
+	date := source.Date
+	if input.Date.IsSet() {
+		date = input.Date.Value()
+	}
+
+	// Every generation of a crop reads the same original.
+	cropTarget := source
+	if source.OriginalImageID.Valid {
+		cropTarget, err = s.Find(ctx, source.OriginalImageID.UUID)
+		if err != nil {
+			return nil, err
+		}
+		if cropTarget == nil {
+			return nil, errors.New("original image not found")
+		}
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, storageTimeout)
+	defer cancel()
+	reader, _, err := s.Read(readCtx, *cropTarget)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+
+	file, err := io.ReadAll(io.LimitReader(reader, maxUploadBytes+1))
+	if err != nil {
+		return nil, err
+	}
+
+	if int64(len(file)) > maxUploadBytes {
+		return nil, errUploadTooBig
+	}
+	cropped, err := imagepkg.Crop(file, *input.Crop)
+	if err != nil {
+		return nil, err
+	}
+	return s.storeFile(ctx, cropped, storeParams{
+		originalID: uuid.NullUUID{UUID: cropTarget.ID, Valid: true},
+		types:      types, date: date, inheritedTypes: assigned,
+	})
+}
+
 func (s *Image) Destroy(ctx context.Context, id uuid.UUID) error {
 	image, err := s.Find(ctx, id)
 	if err != nil {
 		return err
+	}
+	if image == nil {
+		return errors.New("image not found")
 	}
 
 	if err := s.queries.DeleteImage(ctx, id); err != nil {
 		return err
 	}
 
-	// delete the file. Suppress any error
-	_ = storage.Image().DestroyFile(image)
+	// Once the row is gone, finish cleanup even if the caller disconnects.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), storageTimeout)
+	defer cancel()
+	_ = storage.Image().DestroyFile(cleanup, image)
 
 	// Clear image from cache
 	cacheManager := cache.GetCacheManager()
@@ -501,82 +530,12 @@ func (s *Image) FindBySceneID(ctx context.Context, sceneID uuid.UUID) ([]models.
 	return converter.ImagesToModels(dbImages), nil
 }
 
-func (s *Image) FindByChecksum(ctx context.Context, checksum string) (*models.Image, error) {
-	dbImage, err := s.queries.FindImageByChecksum(ctx, checksum)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return converter.ImageToModelPtr(dbImage), nil
-}
-
 func (s *Image) FindEdits(ctx context.Context, imageID uuid.UUID) ([]models.Edit, error) {
 	rows, err := s.queries.FindEditsByImageID(ctx, imageID)
 	if err != nil {
 		return nil, err
 	}
 	return converter.EditsToModels(rows), nil
-}
-
-func (s *Image) DestroyUnusedImages(ctx context.Context) error {
-
-	unused, err := s.FindUnused(ctx)
-	if err != nil {
-		return err
-	}
-
-	cacheManager := cache.GetCacheManager()
-
-	for len(unused) > 0 {
-		for _, i := range unused {
-			err = s.Destroy(ctx, i.ID)
-			if err != nil {
-				return err
-			}
-			// Clear image from cache
-			if cacheManager != nil {
-				_ = cacheManager.Delete(i.ID)
-			}
-		}
-
-		unused, err = s.FindUnused(ctx)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-
-}
-
-func (s *Image) DestroyUnusedImage(ctx context.Context, imageID uuid.UUID) error {
-	unused, err := s.IsUnused(ctx, imageID)
-	if err != nil {
-		return err
-	}
-
-	if unused {
-		err = s.Destroy(ctx, imageID)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (s *Image) FindUnused(ctx context.Context) ([]models.Image, error) {
-	dbImages, err := s.queries.FindUnusedImages(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return converter.ImagesToModels(dbImages), nil
-}
-
-func (s *Image) IsUnused(ctx context.Context, imageID uuid.UUID) (bool, error) {
-	return s.queries.IsImageUnused(ctx, imageID)
 }
 
 // Dataloader for images by ids
@@ -626,8 +585,8 @@ func (s *Image) LoadByStudioIds(ctx context.Context, ids []uuid.UUID) ([][]uuid.
 	)
 }
 
-func (s *Image) Read(image models.Image) (io.ReadCloser, int64, error) {
-	return storage.Image().ReadFile(image)
+func (s *Image) Read(ctx context.Context, image models.Image) (io.ReadCloser, int64, error) {
+	return storage.Image().ReadFile(ctx, image)
 }
 
 // sameTypeSet compares by set, not sequence: reordering isn't a change.

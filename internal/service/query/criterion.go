@@ -2,6 +2,7 @@ package query
 
 import (
 	"fmt"
+	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/gofrs/uuid"
@@ -147,23 +148,72 @@ func ApplyStringValueCriterion(query sq.SelectBuilder, field string, value *stri
 	}
 }
 
-// ApplyDateCriterion applies date criterion (equals, not equals, greater than, less than, is null, not null)
-// Returns the modified query
-func ApplyDateCriterion(query sq.SelectBuilder, field string, criterion *models.DateCriterionInput) sq.SelectBuilder {
-	switch criterion.Modifier {
-	case models.CriterionModifierEquals:
-		return query.Where(sq.Eq{field: criterion.Value})
-	case models.CriterionModifierNotEquals:
-		return query.Where(sq.NotEq{field: criterion.Value})
-	case models.CriterionModifierGreaterThan:
-		return query.Where(sq.Gt{field: criterion.Value})
-	case models.CriterionModifierLessThan:
-		return query.Where(sq.Lt{field: criterion.Value})
-	case models.CriterionModifierIsNull:
-		return query.Where(field + " IS NULL")
-	case models.CriterionModifierNotNull:
-		return query.Where(field + " IS NOT NULL")
-	default:
-		return query
+// A stored ISO date overlaps value if it falls between value and the last
+// day of its period, or is a shorter prefix of value (e.g. "1990" for "1990-02").
+// Compute these bounds once so the indexed column stays bare in the query.
+func dateBounds(value string) (end string, prefixes []string, err error) {
+	start, err := models.ParseFuzzyDate(value)
+	if err != nil {
+		return "", nil, err
 	}
+
+	switch len(value) {
+	case 4:
+		return value + "-12-31", nil, nil
+	case 7:
+		return start.AddDate(0, 1, -1).Format(time.DateOnly), []string{value[:4]}, nil
+	default:
+		return value, []string{value[:4], value[:7]}, nil
+	}
+}
+
+// ApplyDateCriterion compares dates at their shared precision. Overlapping
+// periods match EQUALS and are excluded from both strict comparisons.
+func ApplyDateCriterion(query sq.SelectBuilder, field string, criterion *models.DateCriterionInput) (sq.SelectBuilder, error) {
+	if criterion == nil {
+		return query, nil
+	}
+
+	switch criterion.Modifier {
+	case models.CriterionModifierIsNull:
+		return query.Where(field + " IS NULL"), nil
+	case models.CriterionModifierNotNull:
+		return query.Where(field + " IS NOT NULL"), nil
+	case models.CriterionModifierEquals, models.CriterionModifierNotEquals,
+		models.CriterionModifierLessThan, models.CriterionModifierGreaterThan:
+		// These comparisons require a valid date.
+	default:
+		return query, nil
+	}
+
+	value := criterion.Value
+	end, prefixes, err := dateBounds(value)
+	if err != nil {
+		return query, fmt.Errorf("%s: %w", field, err)
+	}
+
+	if criterion.Modifier == models.CriterionModifierGreaterThan {
+		return query.Where(sq.Gt{field: end}), nil
+	}
+	if criterion.Modifier == models.CriterionModifierLessThan {
+		query = query.Where(sq.Lt{field: value})
+		if len(prefixes) > 0 {
+			query = query.Where(sq.NotEq{field: prefixes})
+		}
+		return query, nil
+	}
+
+	var overlap sq.Sqlizer
+	if value == end {
+		overlap = sq.Eq{field: append(prefixes, value)}
+	} else {
+		overlap = sq.Expr(field+" BETWEEN ? AND ?", value, end)
+		if len(prefixes) > 0 {
+			overlap = sq.Or{sq.Eq{field: prefixes}, overlap}
+		}
+	}
+	if criterion.Modifier == models.CriterionModifierNotEquals {
+		overlap = sq.Expr("NOT (?)", overlap)
+	}
+	return query.Where(overlap), nil
 }

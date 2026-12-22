@@ -22,14 +22,14 @@ import StudioSelect from "src/components/studioSelect";
 import TagSelect from "src/components/tagSelect";
 import URLInput from "src/components/urlInput";
 import {
+  type CroppableImageFragment,
   type FingerprintAlgorithm,
   type GenderEnum,
-  type ImageFragment,
   type SceneFragment as Scene,
   type SceneEditDetailsInput,
   ValidSiteTypeEnum,
 } from "src/graphql";
-import { useBeforeUnload } from "src/hooks/useBeforeUnload";
+import { useBeforeUnload, usePendingURLField } from "src/hooks";
 import { formatDuration, parseDuration, performerHref } from "src/utils";
 import DiffScene from "./diff";
 import ExistingSceneAlert from "./ExistingSceneAlert";
@@ -66,6 +66,8 @@ const SceneForm: FC<SceneProps> = ({
     control,
     handleSubmit,
     watch,
+    setValue,
+    trigger,
     formState: { errors },
   } = useForm({
     resolver: yupResolver(SceneSchema),
@@ -83,6 +85,7 @@ const SceneForm: FC<SceneProps> = ({
       images: initial?.images ?? scene?.images ?? [],
       studio: initial?.studio ?? scene?.studio ?? undefined,
       tags: initial?.tags ?? scene?.tags ?? [],
+      pendingUrl: "",
       performers: (initial?.performers ?? scene?.performers ?? []).map((p) => ({
         performerId: p.performer.id,
         name: p.performer.name,
@@ -106,6 +109,7 @@ const SceneForm: FC<SceneProps> = ({
   });
 
   const lens = useLens({ control });
+  const onPendingURLChange = usePendingURLField(setValue, "pendingUrl");
 
   const fieldData = watch();
   const [oldSceneChanges, newSceneChanges] = useMemo(
@@ -121,7 +125,6 @@ const SceneForm: FC<SceneProps> = ({
 
   const [isChanging, setChange] = useState<number | undefined>();
   const [activeTab, setActiveTab] = useState("details");
-  const [file, setFile] = useState<File | undefined>();
 
   const onSubmit = (data: SceneFormData) => {
     const sceneData: SceneEditDetailsInput = {
@@ -318,6 +321,7 @@ const SceneForm: FC<SceneProps> = ({
       error: errors.urls?.find?.((u) => u?.url?.message)?.url?.message,
       tab: "links",
     },
+    { error: errors.pendingUrl?.message, tab: "links" },
   ].filter((e) => e.error) as { error: string; tab: string }[];
 
   return (
@@ -495,11 +499,18 @@ const SceneForm: FC<SceneProps> = ({
           <NavButtons onNext={() => setActiveTab("links")} />
         </Tab>
 
-        <Tab eventKey="links" title="Links" className="col-xl-9">
+        <Tab
+          eventKey="links"
+          title="Links"
+          className="col-xl-9"
+          onExit={() => trigger("pendingUrl")}
+        >
           <URLInput
             lens={lens.focus("urls").defined()}
             type={ValidSiteTypeEnum.SCENE}
             errors={errors.urls}
+            pendingURLError={errors.pendingUrl?.message}
+            onPendingURLChange={onPendingURLChange}
           />
 
           <NavButtons onNext={() => setActiveTab("images")} />
@@ -507,27 +518,12 @@ const SceneForm: FC<SceneProps> = ({
 
         <Tab eventKey="images" title="Images">
           <EditImages
-            lens={lens.focus("images").cast<ImageFragment[]>()}
+            lens={lens.focus("images").cast<CroppableImageFragment[]>()}
             maxImages={1}
-            file={file}
-            setFile={(f) => setFile(f)}
             original={scene?.images}
           />
 
-          <NavButtons
-            onNext={() => setActiveTab("confirm")}
-            disabled={!!file}
-          />
-
-          <div className="d-flex">
-            {/* dummy element for feedback */}
-            <div className="ms-auto">
-              <span className={file ? "is-invalid" : ""} />
-              <Form.Control.Feedback type="invalid">
-                Upload or remove image to continue.
-              </Form.Control.Feedback>
-            </div>
-          </div>
+          <NavButtons onNext={() => setActiveTab("confirm")} />
         </Tab>
         <Tab eventKey="confirm" title="Confirm" className="mt-2 col-xl-9">
           {renderSceneDetails(newSceneChanges, oldSceneChanges, !!scene)}

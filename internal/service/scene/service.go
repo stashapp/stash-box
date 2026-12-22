@@ -2,10 +2,9 @@ package scene
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,22 +12,28 @@ import (
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/converter"
+	"github.com/stashapp/stash-box/internal/mihamming"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
 )
 
 // Scene handles scene-related operations
 type Scene struct {
+	phash   *mihamming.Store
+	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewScene creates a new scene service
-func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc) *Scene {
+func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store, phash *mihamming.Store) *Scene {
 	return &Scene{
+		index:   index,
 		queries: queries,
+		phash:   phash,
 		withTxn: withTxn,
 	}
 }
@@ -58,6 +63,10 @@ func (s *Scene) FindByID(ctx context.Context, id uuid.UUID) (*models.Scene, erro
 	return converter.SceneToModelPtr(scene), nil
 }
 
+func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	return s.queries.SceneChangelog(ctx, since, afterID, limit)
+}
+
 func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {
 	scenes, err := s.queries.FindSceneByURL(ctx, queries.FindSceneByURLParams{
 		Url:   &url,
@@ -67,30 +76,34 @@ func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.
 }
 
 func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerprints [][]models.FingerprintQueryInput) ([][]*models.Scene, error) {
-	var fingerprints []models.FingerprintQueryInput
-	for _, scene := range sceneFingerprints {
-		fingerprints = append(fingerprints, scene...)
-	}
-
 	var phashes []int64
 	var hashes []int64
 
 	distance := config.GetPHashDistance()
-	for _, fp := range fingerprints {
-		if fp.Algorithm == models.FingerprintAlgorithmPhash && distance > 0 {
-			phashes = append(phashes, fp.Hash.Int64())
-		} else {
-			hashes = append(hashes, fp.Hash.Int64())
+	for _, group := range sceneFingerprints {
+		for _, fp := range group {
+			if fp.Algorithm == models.FingerprintAlgorithmPhash && distance > 0 {
+				phashes = append(phashes, fp.Hash.Int64())
+			} else {
+				hashes = append(hashes, fp.Hash.Int64())
+			}
 		}
 	}
 
 	var rows []queries.FindScenesByFullFingerprintsWithHashRow
 	var err error
-	if distance > 0 {
-		rows, err = s.queries.FindScenesByFullFingerprintsWithHash(ctx, queries.FindScenesByFullFingerprintsWithHashParams{
-			Phashes:  phashes,
-			Hashes:   hashes,
-			Distance: distance,
+	if len(phashes) > 0 {
+		err = s.phash.Read(ctx, func(q *queries.Queries, index mihamming.Snapshot) error {
+			args := queries.FindScenesByFullFingerprintsWithHashParams{Hashes: hashes}
+			err := index.Search(ctx, phashes, distance, func(target int64, match mihamming.Entry) {
+				args.FingerprintIds = append(args.FingerprintIds, match.ID)
+				args.Targets = append(args.Targets, target)
+			})
+			if err != nil {
+				return err
+			}
+			rows, err = q.FindScenesByFullFingerprintsWithHash(ctx, args)
+			return err
 		})
 	} else {
 		var exactRows []queries.FindScenesByFingerprintsExactWithHashRow
@@ -103,29 +116,24 @@ func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerpr
 		return make([][]*models.Scene, len(sceneFingerprints)), err
 	}
 
-	sceneMap := make(map[models.FingerprintHash][]models.Scene)
+	// The same hash can be requested as both an exact OSHASH and a fuzzy PHASH.
+	sceneMap := make(map[models.FingerprintQueryInput][]models.Scene)
 	for _, row := range rows {
-		scene := converter.SceneToModel(row.Scene)
-		sceneMap[models.FingerprintHash(row.Hash)] = append(sceneMap[models.FingerprintHash(row.Hash)], scene)
+		fp := models.FingerprintQueryInput{
+			Algorithm: models.FingerprintAlgorithm(row.Algorithm),
+			Hash:      models.FingerprintHash(row.Hash),
+		}
+		sceneMap[fp] = append(sceneMap[fp], converter.SceneToModel(row.Scene))
 	}
 
-	// Deduplicate list of scenes for each group of fingerprints
-	var result = make([][]*models.Scene, len(sceneFingerprints))
+	result := make([][]*models.Scene, len(sceneFingerprints))
 	for i, fingerprints := range sceneFingerprints {
-		// Track which scenes we've already added for this group to avoid duplicates
-		seenScenes := make(map[string]bool)
+		seen := make(map[uuid.UUID]bool)
 		for _, fp := range fingerprints {
-			scenes, match := sceneMap[fp.Hash]
-			if match {
-				// Add all scenes that match this fingerprint
-				for _, scene := range scenes {
-					// Only add the scene if we haven't already added it for this fingerprint group
-					sceneID := scene.ID.String()
-					if !seenScenes[sceneID] {
-						sceneCopy := scene
-						result[i] = append(result[i], &sceneCopy)
-						seenScenes[sceneID] = true
-					}
+			for _, scene := range sceneMap[fp] {
+				if !seen[scene.ID] {
+					result[i] = append(result[i], &scene)
+					seen[scene.ID] = true
 				}
 			}
 		}
@@ -135,29 +143,17 @@ func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerpr
 }
 
 func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit int, offset int) (*models.SceneQuery, error) {
-	// Tokenize on whitespace; each token is scored independently by SearchScenes.
-	tokens := strings.Fields(term)
-	if len(tokens) == 0 {
-		return &models.SceneQuery{
-			SearchResults: &models.SceneSearchResults{Scenes: []models.Scene{}, Count: 0},
-		}, nil
-	}
-
-	rows, err := s.queries.SearchScenes(ctx, queries.SearchScenesParams{
-		Tokens: tokens,
-		Limit:  int32(limit),
-		Offset: int32(offset),
-	})
+	result, err := s.index.Search(ctx, search.Scene, term, limit, offset, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	ids := make([]uuid.UUID, len(rows))
-	for i, row := range rows {
-		ids[i] = row.SceneID
+	ids := result.IDs
+	scenePtrs, errs := s.LoadIds(ctx, ids)
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
 	}
-
-	scenePtrs, _ := s.LoadIds(ctx, ids)
 	scenes := make([]models.Scene, 0, len(scenePtrs))
 	for _, scene := range scenePtrs {
 		if scene != nil {
@@ -165,36 +161,12 @@ func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit in
 		}
 	}
 
-	count := 0
-	if len(rows) > 0 {
-		count = parseParadeDBCount(rows[0].TotalCount)
-	}
-
 	return &models.SceneQuery{
 		SearchResults: &models.SceneSearchResults{
 			Scenes: scenes,
-			Count:  count,
+			Count:  result.Count,
 		},
 	}, nil
-}
-
-type paradeDBCountResult struct {
-	Value float64 `json:"value"`
-}
-
-func parseParadeDBCount(raw any) int {
-	if raw == nil {
-		return 0
-	}
-	jsonBytes, err := json.Marshal(raw)
-	if err != nil {
-		return 0
-	}
-	var result paradeDBCountResult
-	if err := json.Unmarshal(jsonBytes, &result); err != nil {
-		return 0
-	}
-	return int(result.Value)
 }
 
 func (s *Scene) CountByPerformer(ctx context.Context, performerID uuid.UUID) (int, error) {
@@ -913,7 +885,6 @@ func createImages(ctx context.Context, tx *queries.Queries, sceneID uuid.UUID, i
 }
 
 func updateImages(ctx context.Context, tx *queries.Queries, sceneID uuid.UUID, images []uuid.UUID) error {
-	// TODO Remove unused images
 	if err := tx.DeleteSceneImages(ctx, sceneID); err != nil {
 		return err
 	}

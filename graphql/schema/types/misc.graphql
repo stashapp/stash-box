@@ -29,3 +29,15 @@ input URLInput {
   url: String!
   site_id: ID!
 }
+
+"""
+Latest state per ID, excluding hard deletes and their cascades.
+For the next page, pass the last row's updated_at and id as since and after_id.
+Overlap polls and deduplicate by (id, updated_at) to catch late commits.
+"""
+type EntityChange {
+  id: ID!
+  updated_at: Time!
+  deleted: Boolean!
+  redirect_to: ID
+}

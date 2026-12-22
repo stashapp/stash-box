@@ -1,7 +1,11 @@
+#import "../fragments/CroppableImage.gql"
 #import "../fragments/PerformerFragment.gql"
 query FullPerformer($id: ID!) {
   findPerformer(id: $id) {
     ...PerformerFragment
+    images {
+      ...CroppableImage
+    }
     studios {
       scene_count
       studio {

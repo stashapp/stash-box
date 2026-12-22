@@ -4,7 +4,8 @@
     border: 3px dashed $text-color;
     border-radius: 10px;
     display: flex;
-    height: 400px;
+    aspect-ratio: 1;
+    max-width: 100%;
     justify-content: center;
     margin: auto;
     position: relative;
@@ -42,40 +43,71 @@
     flex-wrap: wrap;
     justify-content: space-between;
   }
+}
 
-  &-input-container {
+.ImageEditor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 1.5rem;
+  min-width: 0;
+
+  &-form {
     display: flex;
-    min-height: 200px;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  &-form .modal-body, &-image, &-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  &:disabled {
+    opacity: 0.65;
+    pointer-events: none;
   }
 
   &-image {
-    margin: auto;
-    max-height: 600px;
-    max-width: 100%;
-    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+
+  &-card {
+    flex: 1;
+    background-color: rgba($dark, 15%);
+    border: 1px solid $secondary;
+    border-radius: 4px;
+  }
+
+  &-preview {
+    flex: 1;
+    min-height: 0;
 
     img {
-      max-height: 600px;
-      max-width: 100%;
+      height: 100%;
+      object-fit: scale-down;
+      width: 100%;
     }
+  }
 
-    .LoadingIndicator {
-      display: none;
-      position: absolute;
-      text-align: center;
-      text-shadow: 2px 2px black;
-      top: 40%;
-    }
+  &-panels {
+    display: flex;
+    flex: 0 0 16rem;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+    overflow-y: auto;
+  }
 
-    &-uploading {
-      img {
-        opacity: 0.5;
-      }
+  @include media-breakpoint-down(md) {
+    flex-direction: column;
+    gap: 0.75rem;
 
-      .LoadingIndicator {
-        display: block;
-        opacity: 1;
-      }
+    &-panels {
+      flex: 0 1 30%;
     }
   }
 }

@@ -1,8 +1,6 @@
 name: Set up PostgreSQL
 description: >
-  Build the custom stash-box Postgres image from
-  docker/production/postgres/Dockerfile and start a container the workflow
-  can connect to on localhost:5432 as postgres/postgres. Optionally creates
+  Start PostgreSQL on localhost:5432 as postgres/postgres. Optionally creates
   an additional database for callers that need one beyond the default
   `postgres`.
 
@@ -15,10 +13,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Build custom PostgreSQL image
-      shell: bash
-      run: docker build -t stash-box-postgres -f docker/production/postgres/Dockerfile docker/production/postgres
-
     - name: Start PostgreSQL container
       shell: bash
       run: |
@@ -32,7 +26,7 @@ runs:
           --health-interval 10s \
           --health-timeout 5s \
           --health-retries 5 \
-          stash-box-postgres
+          postgres:18
 
     - name: Wait for PostgreSQL to be ready
       shell: bash

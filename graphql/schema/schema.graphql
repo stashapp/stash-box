@@ -15,6 +15,8 @@ type Query {
   """
   findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
   queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
+  """Find performers changed since the cursor. See EntityChange for polling details."""
+  performerChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Studios ####
 
@@ -29,6 +31,8 @@ type Query {
   """
   findStudios(ids: [ID!]!): [Studio]! @hasRole(role: READ)
   queryStudios(input: StudioQueryInput!): QueryStudiosResultType! @hasRole(role: READ)
+  """Find studios changed since the cursor. See EntityChange for polling details."""
+  studioChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Tags ####
 
@@ -49,6 +53,8 @@ type Query {
   """Find a tag category by ID"""
   findTagCategory(id: ID!): TagCategory @hasRole(role: READ)
   queryTagCategories: QueryTagCategoriesResultType! @hasRole(role: READ)
+  """Find tags changed since the cursor. See EntityChange for polling details."""
+  tagChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   #### Scenes ####
 
@@ -67,6 +73,8 @@ type Query {
   findScenesBySceneFingerprints(fingerprints: [[FingerprintQueryInput!]!]!): [[Scene]!]! @hasRole(role: READ)
 
   queryScenes(input: SceneQueryInput!): QueryScenesResultType! @hasRole(role: READ)
+  """Find scenes changed since the cursor. See EntityChange for polling details."""
+  sceneChangelog(since: Time!, after_id: ID, limit: Int = 5000): [EntityChange!]! @hasRole(role: READ)
 
   """Find an external site by ID"""
   findSite(id: ID!): Site @hasRole(role: READ)
@@ -166,6 +174,8 @@ type Mutation {
   Restores an image's labels and date to what they were before the most recent change as recorded in the audit log.
   """
   imageRevertCategorization(input: ImageRevertCategorizationInput!): Image @hasRole(role: MODERATE)
+  """Crops from the retained original and returns the stored image. Identical output reuses the existing image."""
+  imageRecrop(input: ImageRecropInput!): Image @hasRole(role: EDIT)
   imageDestroy(input: ImageDestroyInput!): Boolean! @hasRole(role: MODIFY)
 
   """User interface for registering"""

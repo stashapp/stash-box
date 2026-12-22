@@ -28,6 +28,13 @@ FROM users WHERE users.id = $1;
 -- name: FindUserByName :one
 SELECT * FROM users WHERE UPPER(name) = UPPER(sqlc.arg(name)::text);
 
+-- name: UsernameTakenByOtherUser :one
+SELECT EXISTS (
+    SELECT 1 FROM users
+    WHERE UPPER(name) = UPPER(sqlc.arg(name)::text)
+      AND id <> sqlc.arg(user_id)
+);
+
 -- name: FindUserByEmail :one
 SELECT * FROM users WHERE UPPER(email) = UPPER($1);
 

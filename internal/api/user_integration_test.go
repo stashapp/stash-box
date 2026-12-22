@@ -4,13 +4,16 @@ package api_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/internal/service/user"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type userTestRunner struct {
@@ -133,6 +136,44 @@ func (s *userTestRunner) testUpdateUserName() {
 
 	input.Name = updatedName
 	s.verifyCreatedUser(*input, updatedUser)
+}
+
+func (s *userTestRunner) testUpdateUserNameCaseInsensitiveDuplicate() {
+	existingName := s.generateUserName()
+	_, err := s.createTestUser(&models.UserCreateInput{
+		Name:     existingName,
+		Email:    existingName + "@example.com",
+		Password: "password" + existingName,
+	}, nil)
+	assert.NoError(s.t, err)
+
+	name := s.generateUserName()
+	createdUser, err := s.createTestUser(&models.UserCreateInput{
+		Name:     name,
+		Email:    name + "@example.com",
+		Password: "password" + name,
+	}, nil)
+	assert.NoError(s.t, err)
+
+	ctx := s.updateContext([]string{
+		"name",
+	})
+
+	duplicateName := strings.ToUpper(existingName)
+	_, err = s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{
+		ID:   createdUser.ID,
+		Name: &duplicateName,
+	})
+	assert.ErrorIs(s.t, err, user.ErrUsernameTaken)
+
+	// changing only the case of the user's own name is allowed
+	ownName := strings.ToUpper(name)
+	updatedUser, err := s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{
+		ID:   createdUser.ID,
+		Name: &ownName,
+	})
+	assert.NoError(s.t, err)
+	assert.Equal(s.t, ownName, updatedUser.Name)
 }
 
 func (s *userTestRunner) testUpdatePassword() {
@@ -318,6 +359,40 @@ func TestQueryUserByName(t *testing.T) {
 func TestUpdateUserName(t *testing.T) {
 	pt := createUserTestRunner(t)
 	pt.testUpdateUserName()
+}
+
+func TestUpdateUserNameCaseInsensitiveDuplicate(t *testing.T) {
+	pt := createUserTestRunner(t)
+	pt.testUpdateUserNameCaseInsensitiveDuplicate()
+}
+
+func TestUpdateUserNameWithExistingCaseConflict(t *testing.T) {
+	s := createUserTestRunner(t)
+	mixedCase := "Legacy" + s.generateUserName()
+	var ids []uuid.UUID
+	for _, name := range []string{strings.ToLower(mixedCase), strings.ToUpper(mixedCase)} {
+		u, err := s.createTestUser(&models.UserCreateInput{
+			Name:     name,
+			Email:    s.generateUserName() + "@example.com",
+			Password: "password" + name,
+		}, nil)
+		require.NoError(t, err)
+		ids = append(ids, u.ID)
+	}
+
+	ctx := s.updateContext([]string{"name"})
+	// Neither account can claim a third spelling while the other still matches.
+	for _, id := range ids {
+		_, err := s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{ID: id, Name: &mixedCase})
+		assert.ErrorIs(t, err, user.ErrUsernameTaken)
+	}
+
+	// An admin can resolve the conflict by moving one account to a free name.
+	freeName := s.generateUserName()
+	_, err := s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{ID: ids[0], Name: &freeName})
+	require.NoError(t, err)
+	_, err = s.resolver.Mutation().UserUpdate(ctx, models.UserUpdateInput{ID: ids[1], Name: &mixedCase})
+	require.NoError(t, err)
 }
 
 func TestUpdateUserPassword(t *testing.T) {

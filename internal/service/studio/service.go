@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gofrs/uuid"
 
@@ -11,19 +12,22 @@ import (
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
 )
 
 // Studio handles studio-related operations
 type Studio struct {
+	index   *search.Store
 	queries *queries.Queries
 	withTxn queries.WithTxnFunc
 }
 
 // NewStudio creates a new studio service
-func NewStudio(queries *queries.Queries, withTxn queries.WithTxnFunc) *Studio {
+func NewStudio(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search.Store) *Studio {
 	return &Studio{
+		index:   index,
 		queries: queries,
 		withTxn: withTxn,
 	}
@@ -42,6 +46,10 @@ func (s *Studio) FindByID(ctx context.Context, id uuid.UUID) (*models.Studio, er
 		return nil, errutil.IgnoreNotFound(err)
 	}
 	return converter.StudioToModelPtr(studio), nil
+}
+
+func (s *Studio) Changelog(ctx context.Context, since time.Time, afterID uuid.UUID, limit int32) ([]models.EntityChange, error) {
+	return s.queries.StudioChangelog(ctx, since, afterID, limit)
 }
 
 func (s *Studio) FindByName(ctx context.Context, name string) (*models.Studio, error) {
@@ -147,6 +155,9 @@ func (s *Studio) Create(ctx context.Context, input models.StudioCreateInput) (*m
 	var studio *models.Studio
 	err = s.withTxn(func(tx *queries.Queries) error {
 		var err error
+		if err := ValidateParent(ctx, tx, newStudio.ID, input.ParentID); err != nil {
+			return err
+		}
 		dbStudio, err := tx.CreateStudio(ctx, newStudio)
 		if err != nil {
 			return err
@@ -173,6 +184,9 @@ func (s *Studio) Create(ctx context.Context, input models.StudioCreateInput) (*m
 func (s *Studio) Update(ctx context.Context, input models.StudioUpdateInput) (*models.Studio, error) {
 	var studio *models.Studio
 	err := s.withTxn(func(tx *queries.Queries) error {
+		if err := ValidateParent(ctx, tx, input.ID, input.ParentID); err != nil {
+			return err
+		}
 		// Get the existing studio and modify it
 		existingStudio, err := tx.FindStudio(ctx, input.ID)
 		if err != nil {
@@ -238,22 +252,18 @@ func (s *Studio) Favorite(ctx context.Context, id uuid.UUID, favorite bool) erro
 }
 
 func (s *Studio) Search(ctx context.Context, term string, limit int) ([]models.Studio, error) {
-	rows, err := s.queries.SearchStudios(ctx, queries.SearchStudiosParams{
-		Term:  &term,
-		Limit: int32(limit),
-	})
+	result, err := s.index.Search(ctx, search.Studio, term, limit, 0, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	// Extract studio IDs
-	ids := make([]uuid.UUID, len(rows))
-	for i, row := range rows {
-		ids[i] = row.StudioID
-	}
-
+	ids := result.IDs
 	// Load full studios
-	studioPtrs, _ := s.LoadIds(ctx, ids)
+	studioPtrs, errs := s.LoadIds(ctx, ids)
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
 	studios := make([]models.Studio, 0, len(studioPtrs))
 	for _, studio := range studioPtrs {
 		if studio != nil {
@@ -317,7 +327,6 @@ func createImages(ctx context.Context, tx *queries.Queries, studioID uuid.UUID, 
 }
 
 func updateImages(ctx context.Context, tx *queries.Queries, studioID uuid.UUID, images []uuid.UUID) error {
-	// TODO Remove unused images
 	if err := tx.DeleteStudioImages(ctx, studioID); err != nil {
 		return err
 	}

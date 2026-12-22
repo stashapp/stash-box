@@ -30,14 +30,11 @@ To build stash-box on linux [libvips](https://www.libvips.org/) must be installe
 
 1. Run `make` to build the application.
 2. Stash-box requires access to a PostgreSQL database server. Suppose stash-box doesn't find a configuration file (defaults to `stash-box-config.yml` in the current directory). In that case, it will generate a default configuration file with a default PostgreSQL connection string (`postgres@localhost/stash-box?sslmode=disable`). You can adjust the connection string as needed.
-3. The database must be created and available. If the PostgreSQL user is not a superuser, run `CREATE EXTENSION pg_search CASCADE; CREATE EXTENSION bktree;` by a superuser before rerunning Stash-box. If the schema is not present, it will be created within the database.
+3. Create the database and grant the application user permission to create schema objects. No PostgreSQL extensions are required.
 4. The `sslmode` parameter is documented [here](https://godoc.org/github.com/lib/pq). Use `sslmode=disable` to not use SSL for the database connection. The default is `require`.
 5. After ensuring the database connection and availability, rerun Stash-box.
 
-The provided production PostgreSQL image includes ParadeDB and its pgvector dependency.
-For an independently managed PostgreSQL server, install both extensions, add
-`pg_search` to `shared_preload_libraries`, and restart PostgreSQL before starting
-Stash-box.
+Stash-box builds the text search and pHash indexes in memory at startup. It updates them asynchronously after database changes commit.
 
 #### Schema migrations and initial Admin user
 The second time that stash-box is run, stash-box will run the schema migrations to create the required tables. It will also generate a `root` user with a random password and an API key. These credentials are printed once to stdout and are not logged. The system will regenerate the root user on startup if it does not exist. You can force the system to create a new root user by deleting the root user row from the database and restarting Stash-box. You'll need to capture the console output with your Admin user on the first successful StashDB executable start. Otherwise, you will need to allow Postgres to re-create the database before it will re-post a new `root` user.
@@ -96,6 +93,9 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `image_backend` | (`file`) | Storage solution for images. Can be set to either `file` or `s3`. |
 | `image_jpeg_quality` | `75` | Quality setting when resizing JPEG images. Valid values are 0-100. |
 | `image_max_size` | (none) | Max size of image, if no size is specified. Omit to return full size. |
+| `image_retention_historical` | `-1` | Days to keep previously published images after removal. The default preserves them indefinitely. |
+| `image_retention_orphans` | `30` | Days to keep unpublished, unused images after the daily job first detects them. Use `-1` to keep indefinitely. A minimum of one day applies even at `0` to allow uploads awaiting submission. |
+| `image_retention_originals` | `30` | Days to keep a source after all its published crops are locked. Use `-1` to keep indefinitely or `0` to save only the crop on cropped uploads and expire eligible sources at the next daily check. |
 | `image_resizing.enabled` | false | Whether to resize images shown in the frontend. |
 | `image_resizing.cache_path` | (none) | Folder in which resized images will be saved for later requests. Recommended when resizing is enabled. |
 | `image_resizing.min_size` | (none) | Only resize images above a certain size |
@@ -106,7 +106,7 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `s3.secret` | (none) | Secret Access key used for authentication. |
 | `s3.max_dimension` | (none) | If set, a resized copy will be created for any image whose dimensions exceed this number. This copy will be served in place of the original. |
 | `s3.upload_headers` | (none) | A map of headers to send with each upload request. For example, DigitalOcean requires the `x-amz-acl` header to be set to `public-read` or it does not make the uploaded images available. |
-| `phash_distance` | 0 | Determines what binary distance is considered a match when querying with a pHash fingerprint. Using more than 8 is not recommended and may lead to large amounts of false positives. **Note**: The [pg-spgist_hamming extension](#phash-distance-matching) must be installed to use distance matching, otherwise you will get errors. |
+| `phash_distance` | 0 | Determines what binary distance is considered a match when querying with a pHash fingerprint. Using more than 8 is not recommended and may lead to large amounts of false positives. See [pHash distance matching](#phash-distance-matching). |
 | `favicon_path` | (none) | Location where favicons for linked sites should be stored. Leave empty to disable. |
 | `draft_time_limit` | (24h) | Time, in seconds, before a draft is deleted. |
 | `profiler_port` | 0 | Port on which to serve pprof output. Omit to disable entirely. |
@@ -122,6 +122,12 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `autocert.domain` | (none) | The domain to generate certificates for.|
 | `autocert.email` | (none) | A valid email. Will be submitted to Let's Encrypt, but otherwise not made public. |
 | `mod_audit_retention_days` | 30 | Number of days to retain audit logs of moderator actions. Set `0` to disable. |
+
+### Image retention
+
+The daily cleanup job protects images attached to performers, scenes or studios. Drafts and pending edits protect both the images they reference and their crop originals. Once those protections end, an image added or removed by any applied edit follows the historical policy, even if a crop still uses it. Rejected, cancelled and failed edits do not establish publication. Direct gallery changes without an applied edit leave no publication record once detached.
+
+The daily job keeps a source while any gallery crop using it is unlocked. The countdown starts at the first daily check after the last crop is locked and any pending submissions have cleared. Unlocking or recropping resets the timer. When an original expires, existing crops keep their own files and future crops use those files. If no crop remains in a gallery, an unpublished source follows the general orphan policy with a fresh grace period.
 
 ## SSL (HTTPS)
 
@@ -155,11 +161,7 @@ Once you've generated the certificate and key pair, make sure they're named `sta
 
 ## pHash Distance Matching
 
-If you want to enable distance matching for pHashes in stash-box, you'll need to install the [pg-spgist_hamming](https://github.com/infinitestash/pg-spgist_hamming) Postgres extension.
-
-The recommended way to do this is to use the [docker image](docker/production/postgres/Dockerfile). Still, you can also install it manually by following the build instructions in the pg-spgist_hamming repository.
-
-Suppose you install the extension after you've run the migrations. In that case, you'll need to run migration #14 manually to install the extension and add the index. If you don't want to do this, you can wipe the database, and the migrations will run the next time you start stash-box.
+Set `phash_distance` above 0 to allow scene lookup to match similar pHash fingerprints. The value is the maximum number of bits that may differ between two hashes.
 
 # Join Our Community
 
