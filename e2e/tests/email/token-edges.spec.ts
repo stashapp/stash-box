@@ -168,11 +168,11 @@ test("email cooldown blocks a second reset-password request within the window", 
   await ctx2.dispose();
 
   // Either the server returns an error or `resetPassword` returns false /
-  // a non-success status. The cooldown surface is "pending-email-change".
+  // a non-success status. The cooldown error asks the user to wait.
   const message =
     body.errors?.[0]?.message ?? (body.data?.resetPassword === false ? "false" : "");
   expect(
-    message.match(/pending-email-change|cooldown|wait/i) ||
+    message.match(/please wait/i) ||
       body.data?.resetPassword === false,
   ).toBeTruthy();
 

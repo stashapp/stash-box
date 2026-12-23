@@ -24,7 +24,7 @@ func (m *Manager) validateEmailCooldown(email string) error {
 	m.clearExpired()
 
 	if _, found := m.lastEmailed[email]; found {
-		return errors.New("pending-email-change")
+		return errors.New("an email was recently sent to this address, please wait a few minutes before trying again")
 	}
 
 	return nil
