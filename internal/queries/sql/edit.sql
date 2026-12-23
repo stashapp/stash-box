@@ -12,7 +12,13 @@ RETURNING *;
 UPDATE edits 
 SET data = $2, votes = $3,
     status = $4, applied = $5, closed_at = $6, update_count = $7, updated_at = now()
-WHERE id = $1
+WHERE id = $1 AND status = 'PENDING'
+RETURNING *;
+
+-- name: ClosePendingEdit :one
+UPDATE edits
+SET status = $2, applied = $3, closed_at = $4, updated_at = now()
+WHERE id = $1 AND status = 'PENDING'
 RETURNING *;
 
 -- name: DeleteEdit :exec
@@ -21,8 +27,12 @@ DELETE FROM edits WHERE id = $1;
 -- name: FindEdit :one
 SELECT * FROM edits WHERE id = $1;
 
+-- name: FindEditForUpdate :one
+SELECT * FROM edits WHERE id = $1 FOR UPDATE;
+
 -- name: CancelUserEdits :exec
-UPDATE edits SET status = 'CANCELED', updated_at = NOW() WHERE user_id = $1;
+UPDATE edits SET status = 'CANCELED', closed_at = NOW(), updated_at = NOW()
+WHERE user_id = $1 AND status = 'PENDING';
 
 -- name: FindPendingPerformerCreation :many
 SELECT * FROM edits
@@ -114,6 +124,13 @@ DO UPDATE SET (vote, created_at) = ($3, NOW());
 
 -- name: GetEditVotes :many
 SELECT * FROM edit_votes WHERE edit_id = $1;
+
+-- name: GetEditVoteTally :one
+-- Run after locking the edit, so the snapshot includes votes committed while waiting.
+SELECT COUNT(*) FILTER (WHERE vote = 'ACCEPT') AS accept_count,
+       COUNT(*) FILTER (WHERE vote = 'REJECT') AS reject_count,
+       statement_timestamp()::timestamp AS checked_at
+FROM edit_votes WHERE edit_id = $1;
 
 -- name: GetEditVotesByEditIDs :many
 SELECT * FROM edit_votes WHERE edit_id = ANY(sqlc.arg(edit_ids)::UUID[]);

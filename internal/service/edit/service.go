@@ -14,7 +14,6 @@ import (
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
-	"github.com/stashapp/stash-box/internal/models/validator"
 	"github.com/stashapp/stash-box/internal/queries"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
@@ -753,7 +752,7 @@ func (s *Edit) UpdateSceneEdit(ctx context.Context, id uuid.UUID, input models.S
 
 	var edit *models.Edit
 	err := s.withTxn(func(tx *queries.Queries) error {
-		dbEdit, err := tx.FindEdit(ctx, id)
+		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -821,7 +820,7 @@ func (s *Edit) UpdateStudioEdit(ctx context.Context, id uuid.UUID, input models.
 
 	var edit *models.Edit
 	err := s.withTxn(func(tx *queries.Queries) error {
-		dbEdit, err := tx.FindEdit(ctx, id)
+		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -895,7 +894,7 @@ func (s *Edit) UpdateTagEdit(ctx context.Context, id uuid.UUID, input models.Tag
 
 	var edit *models.Edit
 	err := s.withTxn(func(tx *queries.Queries) error {
-		dbEdit, err := tx.FindEdit(ctx, id)
+		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -969,7 +968,7 @@ func (s *Edit) UpdatePerformerEdit(ctx context.Context, id uuid.UUID, input mode
 
 	var edit *models.Edit
 	err := s.withTxn(func(tx *queries.Queries) error {
-		dbEdit, err := tx.FindEdit(ctx, id)
+		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -994,65 +993,6 @@ func (s *Edit) UpdatePerformerEdit(ctx context.Context, id uuid.UUID, input mode
 	})
 
 	return edit, err
-}
-
-func (s *Edit) CreateVote(ctx context.Context, input models.EditVoteInput) (*models.Edit, error) {
-	currentUser := auth.GetCurrentUser(ctx)
-	var voteEdit *models.Edit
-	if err := s.withTxn(func(tx *queries.Queries) error {
-		var err error
-		dbEdit, err := tx.FindEdit(ctx, input.ID)
-		if err != nil {
-			return err
-		}
-		voteEdit = converter.EditToModelPtr(dbEdit)
-
-		if voteEdit.Status != models.VoteStatusEnumPending.String() {
-			return ErrClosedEdit
-		}
-
-		if err := auth.ValidateOwner(ctx, voteEdit.UserID.UUID); err == nil {
-			return auth.ErrUnauthorized
-		}
-
-		if err := tx.CreateEditVote(ctx, queries.CreateEditVoteParams{
-			UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
-			EditID: voteEdit.ID,
-			Vote:   input.Vote.String(),
-		}); err != nil {
-			return err
-		}
-
-		// Re-fetch the edit to get the updated vote_count from the database trigger
-		dbEdit, err = tx.FindEdit(ctx, input.ID)
-		if err != nil {
-			return err
-		}
-		voteEdit = converter.EditToModelPtr(dbEdit)
-
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-
-	result, err := s.resolveEditStatus(ctx, voteEdit)
-	// nolint: exhaustive
-	switch result {
-	case models.VoteStatusEnumAccepted:
-		updatedEdit, applyErr := s.ApplyEdit(ctx, input.ID, false)
-		if applyErr != nil {
-			return nil, applyErr
-		}
-		return updatedEdit, nil
-	case models.VoteStatusEnumRejected:
-		updatedEdit, closeErr := s.CloseEdit(ctx, input.ID, models.VoteStatusEnumRejected)
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		return updatedEdit, nil
-	}
-
-	return voteEdit, err
 }
 
 func (s *Edit) CreateComment(ctx context.Context, input models.EditCommentInput) (*models.Edit, *models.EditComment, error) {
@@ -1083,50 +1023,6 @@ func (s *Edit) CreateComment(ctx context.Context, input models.EditCommentInput)
 	return converter.EditToModelPtr(edit), comment, err
 }
 
-func (s *Edit) Cancel(ctx context.Context, input models.CancelEditInput) (*models.Edit, error) {
-	e, err := s.queries.FindEdit(ctx, input.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = auth.ValidateOwner(ctx, e.UserID.UUID); err == nil {
-		return s.CloseEdit(ctx, input.ID, models.VoteStatusEnumCanceled)
-	} else if err = auth.ValidateRole(ctx, models.RoleEnumModerate); err == nil {
-		currentUser := auth.GetCurrentUser(ctx)
-
-		if err := s.queries.CreateEditVote(ctx, queries.CreateEditVoteParams{
-			UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
-			EditID: e.ID,
-			Vote:   models.VoteTypeEnumImmediateReject.String(),
-		}); err != nil {
-			return nil, err
-		}
-
-		return s.CloseEdit(ctx, input.ID, models.VoteStatusEnumImmediateRejected)
-	}
-
-	return nil, err
-}
-
-func (s *Edit) Apply(ctx context.Context, input models.ApproveEditInput) (*models.Edit, error) {
-	edit, err := s.queries.FindEdit(ctx, input.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	currentUser := auth.GetCurrentUser(ctx)
-
-	if err := s.queries.CreateEditVote(ctx, queries.CreateEditVoteParams{
-		UserID: uuid.NullUUID{UUID: currentUser.ID, Valid: true},
-		EditID: edit.ID,
-		Vote:   models.VoteTypeEnumImmediateAccept.String(),
-	}); err != nil {
-		return nil, err
-	}
-
-	return s.ApplyEdit(ctx, input.ID, true)
-}
-
 func validateBotEdit(ctx context.Context, input *models.EditInput) error {
 	if input.Bot != nil && *input.Bot {
 		if err := auth.ValidateBot(ctx); err != nil {
@@ -1142,7 +1038,7 @@ func validateEditUpdate(edit models.Edit, userID uuid.UUID) error {
 		return ErrUnauthorizedUpdate
 	}
 
-	if edit.ClosedAt != nil {
+	if edit.ClosedAt != nil || edit.Status != models.VoteStatusEnumPending.String() {
 		return ErrUpdateClosedEdit
 	}
 
@@ -1151,129 +1047,6 @@ func validateEditUpdate(edit models.Edit, userID uuid.UUID) error {
 	}
 
 	return nil
-}
-
-func (s *Edit) ApplyEdit(ctx context.Context, editID uuid.UUID, immediate bool) (*models.Edit, error) {
-	var updatedEdit *models.Edit
-	dbEdit, err := s.queries.FindEdit(ctx, editID)
-	if err != nil {
-		return nil, err
-	}
-
-	edit := converter.EditToModelPtr(dbEdit)
-	if err := validateEditPresence(edit); err != nil {
-		return nil, err
-	}
-	if err := validateEditPrerequisites(edit); err != nil {
-		edit.Fail()
-		return nil, err
-	}
-
-	var operation models.OperationEnum
-	utils.ResolveEnumString(edit.Operation, &operation)
-	var targetType models.TargetTypeEnum
-	utils.ResolveEnumString(edit.TargetType, &targetType)
-
-	err = s.withTxn(func(tx *queries.Queries) error {
-		var applyer editApplyer
-		switch targetType {
-		case models.TargetTypeEnumTag:
-			applyer = Tag(ctx, tx, edit)
-		case models.TargetTypeEnumPerformer:
-			applyer = Performer(ctx, tx, edit)
-		case models.TargetTypeEnumStudio:
-			applyer = Studio(ctx, tx, edit)
-		case models.TargetTypeEnumScene:
-			applyer = Scene(ctx, tx, edit)
-		}
-
-		return applyer.apply()
-	})
-
-	success := true
-	if err != nil {
-		// Failed apply, so we create a comment with error details
-		success = false
-		commentID, _ := uuid.NewV7()
-		text := "###### Edit application failed: ######\n"
-		if prereqErr := (*validator.ErrEditPrerequisiteFailed)(nil); errors.As(err, &prereqErr) {
-			text = fmt.Sprintf("%sPrerequisite failed: %v", text, err)
-		} else {
-			text = fmt.Sprintf("%sUnknown Error: %v", text, err)
-		}
-		modBotID := getModBot(ctx, s.queries)
-
-		comment := models.NewEditComment(commentID, modBotID, edit, text)
-		_, err = s.queries.CreateEditComment(ctx, converter.EditCommentToCreateParams(*comment))
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	switch {
-	case !success:
-		edit.Fail()
-	case immediate:
-		edit.ImmediateAccept()
-	default:
-		edit.Accept()
-	}
-	dbEdit, err = s.queries.UpdateEdit(ctx, converter.EditToUpdateParams(*edit))
-	if err != nil {
-		return nil, err
-	}
-	updatedEdit = converter.EditToModelPtr(dbEdit)
-
-	// TODO: Maybe use cron instead
-	if success {
-		userPromotionThreshold := config.GetVotePromotionThreshold()
-		if userPromotionThreshold != nil && updatedEdit.UserID.Valid {
-			go func() {
-				if err := s.PromoteUserVoteRights(context.Background(), updatedEdit.UserID.UUID, *userPromotionThreshold); err != nil {
-					logger.Errorf("Failed to promote user vote rights: %v", err)
-				}
-			}()
-		}
-	}
-
-	return updatedEdit, err
-}
-
-func (s *Edit) CloseEdit(ctx context.Context, editID uuid.UUID, status models.VoteStatusEnum) (*models.Edit, error) {
-	var updatedEdit *models.Edit
-	err := s.withTxn(func(tx *queries.Queries) error {
-		dbEdit, err := tx.FindEdit(ctx, editID)
-		if err != nil {
-			return err
-		}
-
-		edit := converter.EditToModelPtr(dbEdit)
-		if err := validateEditPresence(edit); err != nil {
-			return err
-		}
-		if err := validateEditPrerequisites(edit); err != nil {
-			edit.Fail()
-			return err
-		}
-
-		switch status {
-		case models.VoteStatusEnumImmediateRejected:
-			edit.ImmediateReject()
-		case models.VoteStatusEnumRejected:
-			edit.Reject()
-		case models.VoteStatusEnumCanceled:
-			edit.Cancel()
-		default:
-			return fmt.Errorf("tried to close with invalid status: %s", status)
-		}
-
-		dbEdit, err = tx.UpdateEdit(ctx, converter.EditToUpdateParams(*edit))
-		updatedEdit = converter.EditToModelPtr(dbEdit)
-
-		return err
-	})
-
-	return updatedEdit, err
 }
 
 type editTally struct {
@@ -1321,16 +1094,6 @@ func (s *Edit) Passing(edit *models.Edit) bool {
 	return edit.VoteCount >= netVoteThreshold(edit.IsDestructive())
 }
 
-func (s *Edit) tallyVotes(ctx context.Context, editID uuid.UUID) (accept int, reject int, err error) {
-	votes, err := s.GetVotes(ctx, editID)
-	if err != nil {
-		return 0, 0, err
-	}
-
-	accept, reject = countVotes(votes)
-	return accept, reject, nil
-}
-
 func countVotes(votes []models.EditVote) (accept int, reject int) {
 	for _, vote := range votes {
 		switch vote.Vote {
@@ -1370,20 +1133,20 @@ func (s *Edit) ExpiryTime(edit *models.Edit, votes []models.EditVote) *time.Time
 	return &expiry
 }
 
-func (s *Edit) resolveEditStatus(ctx context.Context, edit *models.Edit) (models.VoteStatusEnum, error) {
-	accept, reject, err := s.tallyVotes(ctx, edit.ID)
+func resolveEditStatus(ctx context.Context, tx *queries.Queries, edit *models.Edit) (models.VoteStatusEnum, error) {
+	tally, err := tx.GetEditVoteTally(ctx, edit.ID)
 	if err != nil {
 		return models.VoteStatusEnumPending, err
 	}
 
-	elapsed := time.Since(editOpenedAt(edit)).Seconds()
+	elapsed := tally.CheckedAt.Sub(editOpenedAt(edit))
 
 	return decideEdit(editTally{
-		Accept:            accept,
-		Reject:            reject,
+		Accept:            int(tally.AcceptCount),
+		Reject:            int(tally.RejectCount),
 		Destructive:       edit.IsDestructive(),
-		MinPeriodElapsed:  elapsed > float64(config.GetMinDestructiveVotingPeriod()),
-		FullPeriodElapsed: elapsed > float64(config.GetVotingPeriod()),
+		MinPeriodElapsed:  elapsed >= time.Duration(config.GetMinDestructiveVotingPeriod())*time.Second,
+		FullPeriodElapsed: elapsed >= time.Duration(config.GetVotingPeriod())*time.Second,
 	}), nil
 }
 
@@ -1434,23 +1197,24 @@ func (s *Edit) CloseCompleted(ctx context.Context) ([]*models.Edit, error) {
 	for _, row := range rows {
 		e := converter.EditToModel(row.Edit)
 
-		var err error
-		var closedEdit *models.Edit
-		switch decideEdit(editTally{
+		if decideEdit(editTally{
 			Accept:            int(row.AcceptCount),
 			Reject:            int(row.RejectCount),
 			Destructive:       e.IsDestructive(),
 			MinPeriodElapsed:  row.MinPeriodElapsed,
 			FullPeriodElapsed: row.FullPeriodElapsed,
-		}) {
-		case models.VoteStatusEnumAccepted:
-			closedEdit, err = s.ApplyEdit(ctx, e.ID, false)
-		case models.VoteStatusEnumRejected:
-			closedEdit, err = s.CloseEdit(ctx, e.ID, models.VoteStatusEnumRejected)
-		default:
+		}) == models.VoteStatusEnumPending {
 			continue
 		}
 
+		// The sweep is only a shortlist. Votes or the edit itself can change
+		// before we get the lock, and another request may have closed it.
+		closedEdit, err := s.processEdit(ctx, e.ID, func(tx *queries.Queries, edit *models.Edit) (models.VoteStatusEnum, error) {
+			return resolveEditStatus(ctx, tx, edit)
+		})
+		if errors.Is(err, ErrEditAlreadyApplied) || errors.Is(err, ErrInvalidVoteStatus) {
+			continue
+		}
 		// One failure must not block the rest of the queue on every subsequent run.
 		if err != nil {
 			logger.Errorf("Failed to close edit %s: %v", e.ID, err)
@@ -1458,7 +1222,9 @@ func (s *Edit) CloseCompleted(ctx context.Context) ([]*models.Edit, error) {
 			continue
 		}
 
-		closedEdits = append(closedEdits, closedEdit)
+		if closedEdit.Status != models.VoteStatusEnumPending.String() {
+			closedEdits = append(closedEdits, closedEdit)
+		}
 	}
 
 	logger.Debugf("Closed %d of %d candidate edits", len(closedEdits), len(rows))
