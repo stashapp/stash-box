@@ -28,7 +28,7 @@ DELETE FROM edits WHERE id = $1;
 SELECT * FROM edits WHERE id = $1;
 
 -- name: FindEditForUpdate :one
-SELECT * FROM edits WHERE id = $1 FOR UPDATE;
+SELECT * FROM edits WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: CancelUserEdits :exec
 UPDATE edits SET status = 'CANCELED', closed_at = NOW(), updated_at = NOW()

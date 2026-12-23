@@ -353,7 +353,7 @@ func (q *Queries) FindEditComment(ctx context.Context, id uuid.UUID) (EditCommen
 }
 
 const findEditForUpdate = `-- name: FindEditForUpdate :one
-SELECT id, user_id, operation, target_type, data, votes, status, applied, created_at, updated_at, closed_at, bot, update_count FROM edits WHERE id = $1 FOR UPDATE
+SELECT id, user_id, operation, target_type, data, votes, status, applied, created_at, updated_at, closed_at, bot, update_count FROM edits WHERE id = $1 FOR NO KEY UPDATE
 `
 
 func (q *Queries) FindEditForUpdate(ctx context.Context, id uuid.UUID) (Edit, error) {
