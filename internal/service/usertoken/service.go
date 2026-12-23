@@ -25,8 +25,8 @@ func NewUserToken(queries *queries.Queries, withTxn queries.WithTxnFunc) *UserTo
 }
 
 // WithTxn executes a function within a transaction
-func (s *UserToken) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *UserToken) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 // Create creates a new user token

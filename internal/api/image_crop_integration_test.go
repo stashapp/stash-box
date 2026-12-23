@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -350,12 +351,12 @@ func TestCropCleanupFollowsTransactionOutcome(t *testing.T) {
 				require.NoError(t, err)
 			}
 			first := true
-			store := imageservice.NewImage(queries.New(dbtest.Pool()), func(fn func(*queries.Queries) error) error {
+			store := imageservice.NewImage(queries.New(dbtest.Pool()), func(ctx context.Context, fn func(*queries.Queries) error) error {
 				if !first {
-					return images.WithTxn(fn)
+					return images.WithTxn(ctx, fn)
 				}
 				first = false
-				err := images.WithTxn(func(tx *queries.Queries) error {
+				err := images.WithTxn(ctx, func(tx *queries.Queries) error {
 					if err := fn(tx); err != nil {
 						return err
 					}

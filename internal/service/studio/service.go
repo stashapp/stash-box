@@ -34,8 +34,8 @@ func NewStudio(queries *queries.Queries, withTxn queries.WithTxnFunc, index *sea
 }
 
 // WithTxn executes a function within a transaction
-func (s *Studio) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Studio) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 // Queries
@@ -153,7 +153,7 @@ func (s *Studio) Create(ctx context.Context, input models.StudioCreateInput) (*m
 	}
 
 	var studio *models.Studio
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		var err error
 		if err := ValidateParent(ctx, tx, newStudio.ID, input.ParentID); err != nil {
 			return err
@@ -183,7 +183,7 @@ func (s *Studio) Create(ctx context.Context, input models.StudioCreateInput) (*m
 
 func (s *Studio) Update(ctx context.Context, input models.StudioUpdateInput) (*models.Studio, error) {
 	var studio *models.Studio
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		if err := ValidateParent(ctx, tx, input.ID, input.ParentID); err != nil {
 			return err
 		}
@@ -220,7 +220,7 @@ func (s *Studio) Update(ctx context.Context, input models.StudioUpdateInput) (*m
 }
 
 func (s *Studio) Delete(ctx context.Context, id uuid.UUID) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		// references have on delete cascade, so shouldn't be necessary
 		// to remove them explicitly
 		return tx.DeleteStudio(ctx, id)
@@ -229,7 +229,7 @@ func (s *Studio) Delete(ctx context.Context, id uuid.UUID) error {
 
 func (s *Studio) Favorite(ctx context.Context, id uuid.UUID, favorite bool) error {
 	currentUser := auth.GetCurrentUser(ctx)
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		studio, err := tx.FindStudio(ctx, id)
 		if err != nil {
 			return err

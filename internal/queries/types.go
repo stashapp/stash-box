@@ -1,10 +1,12 @@
 package queries
 
-// WithTxnFunc is a function type for handling transactions
-// The function receives a *Queries object initialized with the transaction
-type WithTxnFunc func(func(*Queries) error) error
+import "context"
+
+// WithTxnFunc runs fn in a transaction. The caller's context governs
+// acquisition and BEGIN. Use that same context for queries inside fn.
+type WithTxnFunc func(context.Context, func(*Queries) error) error
 
 // Service interface that all services should implement
 type Service interface {
-	WithTxn(func(*Queries) error) error
+	WithTxn(context.Context, func(*Queries) error) error
 }
