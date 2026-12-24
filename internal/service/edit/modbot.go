@@ -25,8 +25,7 @@ func commentOnFailure(ctx context.Context, tx *queries.Queries, edit *models.Edi
 		return err
 	}
 	text := "###### Edit application failed: ######\n"
-	var prereqErr *validator.ErrEditPrerequisiteFailed
-	if errors.As(cause, &prereqErr) {
+	if _, ok := errors.AsType[*validator.ErrEditPrerequisiteFailed](cause); ok {
 		text += fmt.Sprintf("Prerequisite failed: %v", cause)
 	} else {
 		text += fmt.Sprintf("Unknown Error: %v", cause)
