@@ -76,16 +76,16 @@ func TestTransactionCanceledDuringQuery(t *testing.T) {
 type txnTraceKey struct{}
 
 type txnTrace struct {
-	command  string
-	value    any
-	deadline time.Time
-	err      error
+	command     string
+	value       any
+	hasDeadline bool
+	err         error
 }
 
 func (tr *txnTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	tr.command = data.SQL
 	tr.value = ctx.Value(txnTraceKey{})
-	tr.deadline, _ = ctx.Deadline()
+	_, tr.hasDeadline = ctx.Deadline()
 	tr.err = ctx.Err()
 	return ctx
 }
@@ -112,11 +112,12 @@ func TestTransactionFinalization(t *testing.T) {
 			require.NoError(t, err)
 			wakes := 0
 			withTxn := createWithTxnFunc(pool, func() { wakes++ })
-			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), txnTraceKey{}, t.Name()))
+			ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), txnTraceKey{}, t.Name()), time.Minute)
 			defer cancel()
 			run := func() {
 				err = withTxn(ctx, func(tx *queries.Queries) error {
 					require.Equal(t, "begin", trace.command)
+					require.True(t, trace.hasDeadline)
 					require.Equal(t, t.Name(), trace.value)
 					if _, err := tx.DB().Exec(ctx, "INSERT INTO txn_test VALUES (1)"); err != nil {
 						return err
@@ -137,7 +138,7 @@ func TestTransactionFinalization(t *testing.T) {
 			require.Equal(t, tc.command, trace.command)
 			require.NoError(t, trace.err)
 			require.Equal(t, t.Name(), trace.value)
-			require.WithinDuration(t, time.Now().Add(txnFinalizeTimeout), trace.deadline, time.Second)
+			require.False(t, trace.hasDeadline)
 			require.Equal(t, tc.rows, wakes)
 
 			var count int

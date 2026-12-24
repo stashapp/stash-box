@@ -2,14 +2,11 @@ package service
 
 import (
 	"context"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/stashapp/stash-box/internal/queries"
 )
-
-const txnFinalizeTimeout = 5 * time.Second
 
 // createWithTxnFunc creates a WithTxn function using the provided pgx pool.
 func createWithTxnFunc(pool *pgxpool.Pool, wake func()) queries.WithTxnFunc {
@@ -19,11 +16,9 @@ func createWithTxnFunc(pool *pgxpool.Pool, wake func()) queries.WithTxnFunc {
 			return err
 		}
 
-		// Once fn returns, finish the transaction even if the caller has gone
-		// away. Start the timeout here so long queries don't consume it.
+		// Finish the transaction even if the caller cancels or its deadline expires.
 		defer func() {
-			finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), txnFinalizeTimeout)
-			defer cancel()
+			finalizeCtx := context.WithoutCancel(ctx)
 
 			if p := recover(); p != nil {
 				_ = tx.Rollback(finalizeCtx)
