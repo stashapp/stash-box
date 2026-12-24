@@ -32,8 +32,8 @@ func NewTag(queries *queries.Queries, withTxn queries.WithTxnFunc, index *search
 }
 
 // WithTxn executes a function within a transaction
-func (s *Tag) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Tag) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 // Queries
@@ -126,7 +126,7 @@ func (s *Tag) LoadAliases(ctx context.Context, ids []uuid.UUID) ([][]string, []e
 
 func (s *Tag) Create(ctx context.Context, input models.TagCreateInput) (*models.Tag, error) {
 	var tag queries.Tag
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		params, err := converter.TagCreateInputToCreateParams(input)
 		if err != nil {
 			return err
@@ -145,7 +145,7 @@ func (s *Tag) Create(ctx context.Context, input models.TagCreateInput) (*models.
 
 func (s *Tag) Update(ctx context.Context, input models.TagUpdateInput) (*models.Tag, error) {
 	var tag queries.Tag
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingTag, err := tx.FindTag(ctx, input.ID)
 		if err != nil {
 			return err
@@ -164,7 +164,7 @@ func (s *Tag) Update(ctx context.Context, input models.TagUpdateInput) (*models.
 }
 
 func (s *Tag) Delete(ctx context.Context, input models.TagDestroyInput) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		return tx.DeleteTag(ctx, input.ID)
 	})
 }
@@ -176,7 +176,7 @@ func (s *Tag) CreateCategory(ctx context.Context, input models.TagCategoryCreate
 	}
 
 	var category queries.TagCategory
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		category, err = tx.CreateTagCategory(ctx, params)
 		return err
 	})
@@ -186,7 +186,7 @@ func (s *Tag) CreateCategory(ctx context.Context, input models.TagCategoryCreate
 
 func (s *Tag) UpdateCategory(ctx context.Context, input models.TagCategoryUpdateInput) (*models.TagCategory, error) {
 	var category queries.TagCategory
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingCategory, err := tx.FindTagCategory(ctx, input.ID)
 		if err != nil {
 			return err
@@ -202,7 +202,7 @@ func (s *Tag) UpdateCategory(ctx context.Context, input models.TagCategoryUpdate
 }
 
 func (s *Tag) DeleteCategory(ctx context.Context, input models.TagCategoryDestroyInput) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		return tx.DeleteTagCategory(ctx, input.ID)
 	})
 }

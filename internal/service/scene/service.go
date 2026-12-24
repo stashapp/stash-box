@@ -39,8 +39,8 @@ func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *sear
 }
 
 // WithTxn executes a function within a transaction
-func (s *Scene) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Scene) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 func (s *Scene) RefreshPopularityAllTime(ctx context.Context) error {
@@ -325,7 +325,7 @@ func (s *Scene) Create(ctx context.Context, input models.SceneCreateInput) (*mod
 	newScene.ID = id
 
 	var scene models.Scene
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbScene, err := tx.CreateScene(ctx, converter.SceneToCreateParams(newScene))
 		if err != nil {
 			return err
@@ -370,7 +370,7 @@ func (s *Scene) Update(ctx context.Context, input models.SceneUpdateInput) (*mod
 	// Populate scene from the input
 	converter.UpdateSceneFromUpdateInput(&updatedScene, input)
 
-	if err := s.withTxn(func(tx *queries.Queries) error {
+	if err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		scene, err := tx.UpdateScene(ctx, converter.SceneToUpdateParams(updatedScene))
 		if err != nil {
 			return err
@@ -508,7 +508,7 @@ func (s *Scene) SubmitFingerprints(ctx context.Context, inputs []models.Fingerpr
 	currentUserID := auth.GetCurrentUser(ctx).ID
 
 	// Wrap all database operations in a transaction
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		// Batch fetch scenes
 		scenes, err := tx.GetScenes(ctx, sceneIDs)
 		if err != nil {
@@ -610,7 +610,7 @@ func (s *Scene) SubmitFingerprints(ctx context.Context, inputs []models.Fingerpr
 // MoveFingerprintSubmissions returns the users whose submissions were moved, keyed by fingerprint hash.
 func (s *Scene) MoveFingerprintSubmissions(ctx context.Context, input models.MoveFingerprintSubmissionsInput) (map[models.FingerprintHash][]uuid.UUID, error) {
 	movedUsers := make(map[models.FingerprintHash][]uuid.UUID)
-	err := s.withTxn(func(txnQueries *queries.Queries) error {
+	err := s.withTxn(ctx, func(txnQueries *queries.Queries) error {
 		// Validate source scene exists and is not deleted
 		sourceScene, err := txnQueries.FindScene(ctx, input.SourceSceneID)
 		if err != nil {
@@ -675,7 +675,7 @@ func (s *Scene) MoveFingerprintSubmissions(ctx context.Context, input models.Mov
 }
 
 func (s *Scene) DeleteFingerprintSubmissions(ctx context.Context, input models.DeleteFingerprintSubmissionsInput) error {
-	return s.withTxn(func(txnQueries *queries.Queries) error {
+	return s.withTxn(ctx, func(txnQueries *queries.Queries) error {
 		// Validate scene exists and is not deleted
 		scene, err := txnQueries.FindScene(ctx, input.SceneID)
 		if err != nil {

@@ -35,8 +35,8 @@ func NewPerformer(queries *queries.Queries, withTxn queries.WithTxnFunc, index *
 }
 
 // WithTxn executes a function within a transaction
-func (s *Performer) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Performer) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 func (s *Performer) RefreshPopularityAllTime(ctx context.Context) error {
@@ -256,7 +256,7 @@ func (s *Performer) Create(ctx context.Context, input models.PerformerCreateInpu
 	newPerformer.ID = id
 
 	var performer *models.Performer
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbPerformer, err := tx.CreatePerformer(ctx, converter.PerformerToCreateParams(newPerformer))
 		if err != nil {
 			return err
@@ -287,7 +287,7 @@ func (s *Performer) Create(ctx context.Context, input models.PerformerCreateInpu
 
 func (s *Performer) Update(ctx context.Context, input models.PerformerUpdateInput) (*models.Performer, error) {
 	var performer *models.Performer
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		// get the existing performer and modify it
 		updatedPerformer, err := s.FindByID(ctx, input.ID)
 		if err != nil {

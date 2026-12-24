@@ -18,7 +18,7 @@ func (s *ImageType) UpdateOrder(ctx context.Context, input models.ImageTypeOrder
 		return nil, err
 	}
 
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbTypes, err := tx.GetAllImageTypes(ctx)
 		if err != nil {
 			return err
@@ -111,7 +111,7 @@ func (s *ImageType) SetEnabled(ctx context.Context, input models.ImageTypeEnable
 		types[i] = string(imageType)
 	}
 
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		if err := tx.SetImageTypeGroupsEnabled(ctx, groups); err != nil {
 			return err
 		}

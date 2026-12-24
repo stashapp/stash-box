@@ -4,43 +4,36 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/stashapp/stash-box/internal/queries"
 )
 
-// createWithTxnFunc creates a WithTxn function using the provided pgx pool
+// createWithTxnFunc creates a WithTxn function using the provided pgx pool.
 func createWithTxnFunc(pool *pgxpool.Pool, wake func()) queries.WithTxnFunc {
-	return func(fn func(*queries.Queries) error) (err error) {
-		ctx := context.Background()
-
-		// Start a transaction
+	return func(ctx context.Context, fn func(*queries.Queries) error) (err error) {
 		tx, err := pool.Begin(ctx)
 		if err != nil {
 			return err
 		}
 
-		// Ensure transaction is properly closed
+		// Finish the transaction even if the caller cancels or its deadline expires.
 		defer func() {
+			finalizeCtx := context.WithoutCancel(ctx)
+
 			if p := recover(); p != nil {
-				// If there was a panic, rollback and re-panic
-				_ = tx.Rollback(ctx)
+				_ = tx.Rollback(finalizeCtx)
 				panic(p)
-			} else if err != nil {
-				// If there was an error, rollback
-				_ = tx.Rollback(ctx)
-			} else {
-				// If everything was successful, commit
-				err = tx.Commit(ctx)
-				if err == nil && wake != nil {
-					wake()
-				}
+			}
+			if err != nil {
+				_ = tx.Rollback(finalizeCtx)
+				return
+			}
+			err = tx.Commit(finalizeCtx)
+			if err == nil && wake != nil {
+				wake()
 			}
 		}()
 
-		// Create Queries object with the transaction
-		q := queries.New(tx)
-
-		// Execute the function with the transaction-bound queries
-		err = fn(q)
-		return err
+		return fn(queries.New(tx))
 	}
 }
