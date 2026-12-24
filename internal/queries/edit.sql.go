@@ -13,12 +13,53 @@ import (
 )
 
 const cancelUserEdits = `-- name: CancelUserEdits :exec
-UPDATE edits SET status = 'CANCELED', updated_at = NOW() WHERE user_id = $1
+UPDATE edits SET status = 'CANCELED', closed_at = NOW(), updated_at = NOW()
+WHERE user_id = $1 AND status = 'PENDING'
 `
 
 func (q *Queries) CancelUserEdits(ctx context.Context, userID uuid.NullUUID) error {
 	_, err := q.db.Exec(ctx, cancelUserEdits, userID)
 	return err
+}
+
+const closePendingEdit = `-- name: ClosePendingEdit :one
+UPDATE edits
+SET status = $2, applied = $3, closed_at = $4, updated_at = now()
+WHERE id = $1 AND status = 'PENDING'
+RETURNING id, user_id, operation, target_type, data, votes, status, applied, created_at, updated_at, closed_at, bot, update_count
+`
+
+type ClosePendingEditParams struct {
+	ID       uuid.UUID  `db:"id" json:"id"`
+	Status   string     `db:"status" json:"status"`
+	Applied  bool       `db:"applied" json:"applied"`
+	ClosedAt *time.Time `db:"closed_at" json:"closed_at"`
+}
+
+func (q *Queries) ClosePendingEdit(ctx context.Context, arg ClosePendingEditParams) (Edit, error) {
+	row := q.db.QueryRow(ctx, closePendingEdit,
+		arg.ID,
+		arg.Status,
+		arg.Applied,
+		arg.ClosedAt,
+	)
+	var i Edit
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Operation,
+		&i.TargetType,
+		&i.Data,
+		&i.Votes,
+		&i.Status,
+		&i.Applied,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.Bot,
+		&i.UpdateCount,
+	)
+	return i, err
 }
 
 const createEdit = `-- name: CreateEdit :one
@@ -307,6 +348,31 @@ func (q *Queries) FindEditComment(ctx context.Context, id uuid.UUID) (EditCommen
 		&i.Text,
 		&i.UpdatedAt,
 		&i.IsHidden,
+	)
+	return i, err
+}
+
+const findEditForUpdate = `-- name: FindEditForUpdate :one
+SELECT id, user_id, operation, target_type, data, votes, status, applied, created_at, updated_at, closed_at, bot, update_count FROM edits WHERE id = $1 FOR NO KEY UPDATE
+`
+
+func (q *Queries) FindEditForUpdate(ctx context.Context, id uuid.UUID) (Edit, error) {
+	row := q.db.QueryRow(ctx, findEditForUpdate, id)
+	var i Edit
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Operation,
+		&i.TargetType,
+		&i.Data,
+		&i.Votes,
+		&i.Status,
+		&i.Applied,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.Bot,
+		&i.UpdateCount,
 	)
 	return i, err
 }
@@ -652,6 +718,27 @@ func (q *Queries) GetEditTargetID(ctx context.Context, id uuid.UUID) (GetEditTar
 	row := q.db.QueryRow(ctx, getEditTargetID, id)
 	var i GetEditTargetIDRow
 	err := row.Scan(&i.ID, &i.TargetType)
+	return i, err
+}
+
+const getEditVoteTally = `-- name: GetEditVoteTally :one
+SELECT COUNT(*) FILTER (WHERE vote = 'ACCEPT') AS accept_count,
+       COUNT(*) FILTER (WHERE vote = 'REJECT') AS reject_count,
+       statement_timestamp()::timestamp AS checked_at
+FROM edit_votes WHERE edit_id = $1
+`
+
+type GetEditVoteTallyRow struct {
+	AcceptCount int64     `db:"accept_count" json:"accept_count"`
+	RejectCount int64     `db:"reject_count" json:"reject_count"`
+	CheckedAt   time.Time `db:"checked_at" json:"checked_at"`
+}
+
+// Run after locking the edit, so the snapshot includes votes committed while waiting.
+func (q *Queries) GetEditVoteTally(ctx context.Context, editID uuid.UUID) (GetEditVoteTallyRow, error) {
+	row := q.db.QueryRow(ctx, getEditVoteTally, editID)
+	var i GetEditVoteTallyRow
+	err := row.Scan(&i.AcceptCount, &i.RejectCount, &i.CheckedAt)
 	return i, err
 }
 
@@ -1363,7 +1450,7 @@ const updateEdit = `-- name: UpdateEdit :one
 UPDATE edits 
 SET data = $2, votes = $3,
     status = $4, applied = $5, closed_at = $6, update_count = $7, updated_at = now()
-WHERE id = $1
+WHERE id = $1 AND status = 'PENDING'
 RETURNING id, user_id, operation, target_type, data, votes, status, applied, created_at, updated_at, closed_at, bot, update_count
 `
 
