@@ -278,16 +278,10 @@ const UserComponent: FC<Props> = ({ user, refetch }) => {
         });
       })
       .catch((error: unknown) => {
-        let message: React.ReactNode | string | undefined =
-          CombinedGraphQLErrors.is(error) && error.message;
-        if (message === "pending-email-change")
-          message = (
-            <>
-              <h5>Pending email change</h5>
-              <div>Email change already requested. Please try again later.</div>
-            </>
-          );
-        toast({ variant: "danger", content: message });
+        toast({
+          variant: "danger",
+          content: CombinedGraphQLErrors.is(error) && error.message,
+        });
       });
   };
 

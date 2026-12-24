@@ -3,13 +3,18 @@
 package api_test
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/99designs/gqlgen/client"
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/auth"
+	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service/user"
 	"github.com/stretchr/testify/assert"
@@ -713,4 +718,67 @@ func (s *userTestRunner) testNewUser() {
 func TestNewUser(t *testing.T) {
 	pt := createUserTestRunner(t)
 	pt.testNewUser()
+}
+
+// startMailServer accepts and discards all mail, and configures it as the email host.
+func startMailServer(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	original := config.C
+	t.Cleanup(func() {
+		config.C = original
+		listener.Close()
+	})
+	config.C.EmailHost = "127.0.0.1"
+	config.C.EmailPort = listener.Addr().(*net.TCPAddr).Port
+	config.C.EmailFrom = "stash-box@example.com"
+	config.C.EmailTLSMode = "none"
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprint(conn, "220 ready\r\n")
+			inBody := false
+			for lines := bufio.NewScanner(conn); lines.Scan(); {
+				switch line := lines.Text(); {
+				case inBody && line != ".":
+				case line == "DATA":
+					inBody = true
+					fmt.Fprint(conn, "354 send body\r\n")
+				case line == "QUIT":
+					fmt.Fprint(conn, "221 bye\r\n")
+				default:
+					inBody = false
+					fmt.Fprint(conn, "250 ok\r\n")
+				}
+			}
+			conn.Close()
+		}
+	}()
+}
+
+func (s *userTestRunner) testEmailCooldown() {
+	startMailServer(s.t)
+	const cooldownError = "an email was recently sent to this address, please wait a few minutes before trying again"
+
+	resetPassword := func() error {
+		var resp struct{ ResetPassword bool }
+		return s.client.Post(`mutation($input: ResetPasswordInput!) { resetPassword(input: $input) }`, &resp,
+			client.Var("input", map[string]string{"email": userDB.read.Email}))
+	}
+	require.NoError(s.t, resetPassword())
+	assert.ErrorContains(s.t, resetPassword(), cooldownError)
+
+	// the cooldown is shared by every email sent to the address
+	var resp struct{ RequestChangeEmail string }
+	err := s.client.Post(`mutation { requestChangeEmail }`, &resp)
+	assert.ErrorContains(s.t, err, cooldownError)
+}
+
+func TestEmailCooldown(t *testing.T) {
+	pt := &userTestRunner{testRunner: *asRead(t)}
+	pt.testEmailCooldown()
 }
