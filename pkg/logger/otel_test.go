@@ -68,8 +68,8 @@ func TestOTLPLogExport(t *testing.T) {
 	require.False(t, span.SpanContext().IsSampled())
 	WithContext(ctx).WithFields(logrus.Fields{
 		"user.name": "alice", "graphql.operation.name": "Browse",
-		"graphql.requested_page_size": 75000, "api_key": "secret key",
-	}).WithError(errors.New("secret variable")).Warn("oversized request")
+		"graphql.field.name": "queryScenes", "api_key": "secret key",
+	}).WithError(errors.New("secret variable")).Error("GraphQL error")
 	span.End()
 	logger.Debug("below configured level")
 	logger.Info("background message")
@@ -91,11 +91,11 @@ func TestOTLPLogExport(t *testing.T) {
 	}
 	require.Len(t, records, 2)
 	first := records[0]
-	require.Equal(t, "oversized request", first.Body.GetStringValue())
-	require.Equal(t, logs.SeverityNumber_SEVERITY_NUMBER_WARN, first.SeverityNumber)
+	require.Equal(t, "GraphQL error", first.Body.GetStringValue())
+	require.Equal(t, logs.SeverityNumber_SEVERITY_NUMBER_ERROR, first.SeverityNumber)
 	require.Equal(t, "alice", attr(first.Attributes, "user.name").GetStringValue())
 	require.Equal(t, "Browse", attr(first.Attributes, "graphql.operation.name").GetStringValue())
-	require.EqualValues(t, 75000, attr(first.Attributes, "graphql.requested_page_size").GetIntValue())
+	require.Equal(t, "queryScenes", attr(first.Attributes, "graphql.field.name").GetStringValue())
 	traceID, spanID := span.SpanContext().TraceID(), span.SpanContext().SpanID()
 	require.Equal(t, traceID[:], first.TraceId)
 	require.Equal(t, spanID[:], first.SpanId)

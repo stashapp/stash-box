@@ -185,7 +185,7 @@ func Start(fac service.Factory, ui embed.FS) {
 	otelConfig := config.GetOTelConfig()
 	logsEnabled := otelConfig != nil && otelConfig.Logs
 	if logsEnabled {
-		gqlSrv.AroundRootFields(logGraphQLRoot)
+		gqlSrv.AroundRootFields(trackRootCancellation)
 	}
 	gqlSrv.SetErrorPresenter(func(ctx context.Context, e error) *gqlerror.Error {
 		err := graphql.DefaultErrorPresenter(ctx, e)

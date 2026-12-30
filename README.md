@@ -139,7 +139,7 @@ otel:
 
 Log export respects `logLevel` (default `Info`) and works even with `trace_ratio: 0`. The collector receives the same service name as traces. The configured console and file outputs remain active. User management and progress logs stay local.
 
-With export enabled, stash-box warns before running a top-level query or search that requests more than 100 results per page. Look for `Oversized GraphQL page requested` and the attributes `graphql.field.name`, `graphql.page` and `graphql.requested_page_size`. Authenticated requests include `user.name`, and named operations include `graphql.operation.name`. Request logs include trace and span IDs when available. At `Debug` level, repeated cancellations are logged once per root field.
+GraphQL error logs include the username (`user.name`), operation name (`graphql.operation.name`), root field (`graphql.field.name`), and trace and span IDs when available. At `Debug` level, repeated cancellations are logged once per root field.
 
 These GraphQL log records exclude query text, search terms, raw variables and error details. This setting leaves existing trace collection unchanged. Restrict access to exported logs because they can contain usernames and application messages.
 

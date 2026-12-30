@@ -98,8 +98,7 @@ func (h applicationHook) Fire(entry *logrus.Entry) error {
 		safe.Data = logrus.Fields{}
 		for key, v := range entry.Data {
 			switch key {
-			case "user.name", "graphql.operation.name", "graphql.field.name",
-				"graphql.requested_page_size", "graphql.page", "graphql.error.kind":
+			case "user.name", "graphql.operation.name", "graphql.field.name", "graphql.error.kind":
 				safe.Data[key] = v
 			}
 		}
