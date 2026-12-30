@@ -9,6 +9,7 @@ import (
 
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
+	queryhelper "github.com/stashapp/stash-box/internal/service/query"
 )
 
 func (r *queryResolver) FindScene(ctx context.Context, id uuid.UUID) (*models.Scene, error) {
@@ -100,21 +101,10 @@ func (r *queryResolver) searchScenes(ctx context.Context, term string, limit *in
 		}, err
 	}
 
-	searchLimit := 10
-	searchOffset := 0
-
-	if perPage != nil && *perPage > 0 {
-		searchLimit = *perPage
-	} else if limit != nil && *limit > 0 {
-		searchLimit = *limit
-	}
-
-	if page != nil && *page > 1 {
-		searchOffset = (*page - 1) * searchLimit
-	}
+	p := queryhelper.SearchPagination(limit, page, perPage)
 
 	if strings.HasPrefix(trimmedQuery, "https://") || strings.HasPrefix(trimmedQuery, "http://") {
-		scenes, err := r.services.Scene().FindByURL(ctx, trimmedQuery, searchLimit)
+		scenes, err := r.services.Scene().FindByURL(ctx, trimmedQuery, int(p.Limit))
 		return &models.SceneQuery{
 			SearchResults: &models.SceneSearchResults{
 				Scenes: scenes,
@@ -123,5 +113,5 @@ func (r *queryResolver) searchScenes(ctx context.Context, term string, limit *in
 		}, err
 	}
 
-	return r.services.Scene().SearchScenesWithCount(ctx, trimmedQuery, searchLimit, searchOffset)
+	return r.services.Scene().SearchScenesWithCount(ctx, trimmedQuery, int(p.Limit), int(p.Offset))
 }

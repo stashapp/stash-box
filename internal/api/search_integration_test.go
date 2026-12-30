@@ -156,6 +156,32 @@ func TestSearchSceneByTerm(t *testing.T) {
 	pt.testSearchSceneByTerm()
 }
 
+func TestSearchScenesPageCap(t *testing.T) {
+	s := createSearchTestRunner(t)
+	term := "paginationprobe"
+	for range 101 {
+		_, err := s.createTestScene(&models.SceneCreateInput{Title: &term, Date: "2026-01-02"})
+		require.NoError(t, err)
+	}
+
+	first, err := s.resolver.Query().SearchScenes(s.ctx, term, nil, nil, new(1000))
+	require.NoError(t, err)
+	require.Len(t, first.SearchResults.Scenes, 100)
+	require.Equal(t, 101, first.SearchResults.Count)
+
+	second, err := s.resolver.Query().SearchScenes(s.ctx, term, nil, new(2), new(1000))
+	require.NoError(t, err)
+	require.Len(t, second.SearchResults.Scenes, 1)
+	require.Equal(t, 101, second.SearchResults.Count)
+	for _, scene := range first.SearchResults.Scenes {
+		require.NotEqual(t, scene.ID, second.SearchResults.Scenes[0].ID)
+	}
+
+	legacy, err := s.resolver.Query().SearchScene(s.ctx, term, new(1000))
+	require.NoError(t, err)
+	require.Len(t, legacy, 100)
+}
+
 func TestSearchSceneByID(t *testing.T) {
 	pt := createSearchTestRunner(t)
 	pt.testSearchSceneByID()

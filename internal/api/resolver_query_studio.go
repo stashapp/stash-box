@@ -7,6 +7,7 @@ import (
 
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
+	queryhelper "github.com/stashapp/stash-box/internal/service/query"
 )
 
 func (r *queryResolver) FindStudio(ctx context.Context, id *uuid.UUID, name *string) (*models.Studio, error) {
@@ -40,10 +41,5 @@ func (r *queryResolver) SearchStudio(ctx context.Context, term string, limit *in
 		return studios, err
 	}
 
-	searchLimit := 10
-	if limit != nil {
-		searchLimit = *limit
-	}
-
-	return s.Search(ctx, term, searchLimit)
+	return s.Search(ctx, term, queryhelper.SearchLimit(limit))
 }

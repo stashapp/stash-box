@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	sq "github.com/Masterminds/squirrel"
@@ -17,6 +18,8 @@ const DefaultPerPage = 25
 
 // MaxPerPage is the maximum number of results a paginated query returns per page.
 const MaxPerPage = 100
+
+const defaultSearchLimit = 10
 
 // PageParams holds the normalized limit and offset for a paginated query.
 type PageParams struct {
@@ -37,10 +40,38 @@ func Pagination(page, perPage int) PageParams {
 	if perPage > MaxPerPage {
 		perPage = MaxPerPage
 	}
+	// An out-of-range page must not wrap back to an earlier page.
+	if page-1 > math.MaxInt32/perPage {
+		return PageParams{Limit: int32(perPage), Offset: math.MaxInt32}
+	}
 	return PageParams{
 		Limit:  int32(perPage),
 		Offset: int32((page - 1) * perPage),
 	}
+}
+
+// SearchPagination prefers a positive per_page over the legacy limit argument.
+func SearchPagination(limit, page, perPage *int) PageParams {
+	size := defaultSearchLimit
+	if perPage != nil && *perPage > 0 {
+		size = *perPage
+	} else if limit != nil && *limit > 0 {
+		size = *limit
+	}
+
+	number := 1
+	if page != nil {
+		number = *page
+	}
+	return Pagination(number, size)
+}
+
+// SearchLimit caps limit-only searches while preserving explicit zero limits.
+func SearchLimit(limit *int) int {
+	if limit == nil {
+		return defaultSearchLimit
+	}
+	return min(*limit, MaxPerPage)
 }
 
 // ApplyPagination applies normalized pagination to a query with default values

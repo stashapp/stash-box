@@ -8,6 +8,7 @@ import (
 
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
+	queryhelper "github.com/stashapp/stash-box/internal/service/query"
 )
 
 func (r *queryResolver) FindTag(ctx context.Context, id *uuid.UUID, name *string) (*models.Tag, error) {
@@ -60,10 +61,5 @@ func (r *queryResolver) SearchTag(ctx context.Context, term string, limit *int) 
 		return tags, err
 	}
 
-	searchLimit := 10
-	if limit != nil {
-		searchLimit = *limit
-	}
-
-	return r.services.Tag().SearchTags(ctx, trimmedQuery, searchLimit)
+	return r.services.Tag().SearchTags(ctx, trimmedQuery, queryhelper.SearchLimit(limit))
 }
