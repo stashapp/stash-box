@@ -96,7 +96,7 @@ func authenticateHandler(fac service.Factory) func(http.Handler) http.Handler {
 			}
 
 			if err != nil {
-				logger.Debugf("auth rejected: %v", err)
+				logger.WithContext(ctx).WithError(err).Debug("auth rejected")
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
@@ -160,7 +160,7 @@ func Start(fac service.Factory, ui embed.FS) {
 	r.Use(BaseURLMiddleware)
 
 	recoverFunc := func(ctx context.Context, err any) error {
-		logger.Error(err)
+		graphqlLog(ctx).WithField("panic", err).Error("GraphQL panic")
 		debug.PrintStack()
 
 		message := fmt.Sprintf("Internal system error. Error <%v>", err)
@@ -182,8 +182,18 @@ func Start(fac service.Factory, ui embed.FS) {
 	gqlSrv.AddTransport(gqlTransport.MultipartForm{})
 	gqlSrv.Use(gqlExtension.Introspection{})
 	gqlSrv.Use(otelgqlgen.Middleware(otelgqlgen.WithCreateSpanFromFields(func(*graphql.FieldContext) bool { return false })))
+	otelConfig := config.GetOTelConfig()
+	logsEnabled := otelConfig != nil && otelConfig.Logs
+	if logsEnabled {
+		gqlSrv.AroundRootFields(logGraphQLRoot)
+	}
 	gqlSrv.SetErrorPresenter(func(ctx context.Context, e error) *gqlerror.Error {
 		err := graphql.DefaultErrorPresenter(ctx, e)
+
+		if logsEnabled {
+			logGraphQLError(ctx, err)
+			return err
+		}
 
 		// Get username from context if available
 		username := "anonymous"

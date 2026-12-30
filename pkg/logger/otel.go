@@ -2,21 +2,28 @@ package logger
 
 import (
 	"context"
+	"errors"
 	"log"
+	"time"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stashapp/stash-box/internal/config"
+	"go.opentelemetry.io/contrib/bridges/otellogrus"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-func InitTracer() func(context.Context) error {
+// InitTelemetry configures tracing and optional application log export.
+func InitTelemetry() func(context.Context) error {
 	otelConfig := config.GetOTelConfig()
 	if otelConfig == nil {
-		return nil
+		return func(context.Context) error { return nil }
 	}
 
 	exporter, err := otlptrace.New(
@@ -42,15 +49,60 @@ func InitTracer() func(context.Context) error {
 		log.Print("Could not set resources: ", err)
 	}
 
-	otel.SetTracerProvider(
-		sdktrace.NewTracerProvider(
-			sdktrace.WithSampler(sdktrace.TraceIDRatioBased(otelConfig.TraceRatio)),
-			sdktrace.WithBatcher(exporter),
-			sdktrace.WithResource(resources),
-		),
+	traces := sdktrace.NewTracerProvider(
+		sdktrace.WithSampler(sdktrace.TraceIDRatioBased(otelConfig.TraceRatio)),
+		sdktrace.WithBatcher(exporter),
+		sdktrace.WithResource(resources),
 	)
-
+	otel.SetTracerProvider(traces)
 	logger.Infof("otel initialized with collector: %s, ratio: %f", otelConfig.Endpoint, otelConfig.TraceRatio)
 
-	return exporter.Shutdown
+	if !otelConfig.Logs {
+		return traces.Shutdown
+	}
+
+	logExporter, err := otlploggrpc.New(context.Background(),
+		otlploggrpc.WithInsecure(),
+		otlploggrpc.WithEndpoint(otelConfig.Endpoint),
+	)
+	if err != nil {
+		log.Printf("Could not initialize OTLP log export: %v", err)
+		return traces.Shutdown
+	}
+
+	logs := sdklog.NewLoggerProvider(
+		sdklog.WithResource(resources),
+		sdklog.WithProcessor(sdklog.NewBatchProcessor(logExporter,
+			sdklog.WithMaxQueueSize(2048),
+			sdklog.WithExportInterval(time.Second),
+		)),
+	)
+	hook := otellogrus.NewHook("github.com/stashapp/stash-box/pkg/logger", otellogrus.WithLoggerProvider(logs))
+	logger.AddHook(applicationHook{hook})
+	return func(ctx context.Context) error {
+		return errors.Join(logs.Shutdown(ctx), traces.Shutdown(ctx))
+	}
+}
+
+// applicationHook keeps raw errors and arbitrary fields local. In particular,
+// GraphQL validation errors may quote submitted values.
+type applicationHook struct{ logrus.Hook }
+
+func (h applicationHook) Fire(entry *logrus.Entry) error {
+	safe := *entry
+	if safe.Context == nil {
+		safe.Context = context.Background()
+	}
+	safe.Data = nil
+	if len(entry.Data) > 0 {
+		safe.Data = logrus.Fields{}
+		for key, v := range entry.Data {
+			switch key {
+			case "user.name", "graphql.operation.name", "graphql.field.name",
+				"graphql.requested_page_size", "graphql.page", "graphql.error.kind":
+				safe.Data[key] = v
+			}
+		}
+	}
+	return h.Hook.Fire(&safe)
 }

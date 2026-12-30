@@ -100,6 +100,9 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `image_resizing.cache_path` | (none) | Folder in which resized images will be saved for later requests. Recommended when resizing is enabled. |
 | `image_resizing.min_size` | (none) | Only resize images above a certain size |
 | `userLogFile` | (none) | Path to the user log file, which logs user operations. If not set, then these will be output to stderr. |
+| `otel.endpoint` | (none) | OpenTelemetry Collector OTLP/gRPC address in `host:port` format. Use a trusted network because the connection is unencrypted. |
+| `otel.trace_ratio` | 0 | Fraction of traces to sample, from 0 to 1. |
+| `otel.logs` | false | Export application logs to the configured collector. Requires `otel.endpoint`. |
 | `s3.endpoint` | (none) | Hostname to s3 endpoint used for image storage. |
 | `s3.bucket` | (none) | Name of S3 bucket used to store images. |
 | `s3.access_key` | (none) | Access key used for authentication. |
@@ -122,6 +125,25 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `autocert.domain` | (none) | The domain to generate certificates for.|
 | `autocert.email` | (none) | A valid email. Will be submitted to Let's Encrypt, but otherwise not made public. |
 | `mod_audit_retention_days` | 30 | Number of days to retain audit logs of moderator actions. Set `0` to disable. |
+
+### OpenTelemetry logs
+
+To export application logs, enable the collector's OTLP/gRPC logs pipeline and set `logs: true` under `otel` in the stash-box configuration.
+
+```yaml
+otel:
+  endpoint: otel-collector:4317
+  trace_ratio: 0.05
+  logs: true
+```
+
+Log export respects `logLevel` (default `Info`) and works even with `trace_ratio: 0`. The collector receives the same service name as traces. The configured console and file outputs remain active. User management and progress logs stay local.
+
+With export enabled, stash-box warns before running a top-level query or search that requests more than 100 results per page. Look for `Oversized GraphQL page requested` and the attributes `graphql.field.name`, `graphql.page` and `graphql.requested_page_size`. Authenticated requests include `user.name`, and named operations include `graphql.operation.name`. Request logs include trace and span IDs when available. At `Debug` level, repeated cancellations are logged once per root field.
+
+These GraphQL log records exclude query text, search terms, raw variables and error details. This setting leaves existing trace collection unchanged. Restrict access to exported logs because they can contain usernames and application messages.
+
+The exporter batches logs asynchronously with a 2,048-record queue and a one-second export interval. A full queue or a sudden process kill can lose records. On SIGTERM or interrupt, stash-box allows up to five seconds to flush telemetry.
 
 ### Image retention
 
