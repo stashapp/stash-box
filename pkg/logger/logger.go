@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -188,6 +189,11 @@ func Progressf(format string, args ...any) {
 	}
 	addLogItem(l)
 
+}
+
+// WithContext links a structured application log to the active span.
+func WithContext(ctx context.Context) *logrus.Entry {
+	return logger.WithContext(ctx)
 }
 
 func Trace(args ...any) {

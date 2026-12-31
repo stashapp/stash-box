@@ -13,6 +13,11 @@ Stash-box is an open-source video indexing and metadata API server for porn deve
 
 If you're a Stash user, you don't need to install stash-box. The Stash community has a server with many titles from which you can pull data. You can get the login information from our guide to [Accessing StashDB](https://guidelines.stashdb.org/docs/faq_getting-started/stashdb/accessing-stashdb/).
 
+# Join Our Community
+
+We are excited to announce that we have a new home for support, feature requests, and discussions related to Stash and its associated projects. Join our community on the [Discourse forum](https://discourse.stashapp.cc) to connect with other users, share your ideas, and get help from fellow enthusiasts.
+
+
 # Docker install
 
 You can find a `docker-compose` file for production deployment [here](docker/production/docker-compose.yml). You can omit Traefik if you don't need a reverse proxy.
@@ -100,6 +105,9 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `image_resizing.cache_path` | (none) | Folder in which resized images will be saved for later requests. Recommended when resizing is enabled. |
 | `image_resizing.min_size` | (none) | Only resize images above a certain size |
 | `userLogFile` | (none) | Path to the user log file, which logs user operations. If not set, then these will be output to stderr. |
+| `otel.endpoint` | (none) | OTLP/gRPC collector address (`host:port`). Use a trusted network because the connection is unencrypted. |
+| `otel.trace_ratio` | 0 | Fraction of traces to sample, from 0 to 1. |
+| `otel.logs` | false | Export application logs at the configured `logLevel`, independent of trace sampling. |
 | `s3.endpoint` | (none) | Hostname to s3 endpoint used for image storage. |
 | `s3.bucket` | (none) | Name of S3 bucket used to store images. |
 | `s3.access_key` | (none) | Access key used for authentication. |
@@ -163,9 +171,17 @@ Once you've generated the certificate and key pair, make sure they're named `sta
 
 Set `phash_distance` above 0 to allow scene lookup to match similar pHash fingerprints. The value is the maximum number of bits that may differ between two hashes.
 
-# Join Our Community
 
-We are excited to announce that we have a new home for support, feature requests, and discussions related to Stash and its associated projects. Join our community on the [Discourse forum](https://discourse.stashapp.cc) to connect with other users, share your ideas, and get help from fellow enthusiasts.
+### OpenTelemetry
+
+Stash-box can optionally trace HTTP requests, GraphQL operations, PostgreSQL queries, image processing, and scheduled jobs. This example sets trace sampling to 5% and sends both traces and application logs to an OpenTelemetry Collector.
+
+```yaml
+otel:
+  endpoint: otel-collector:4317
+  trace_ratio: 0.05
+  logs: true
+```
 
 # Development
 
