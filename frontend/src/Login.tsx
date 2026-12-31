@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { ROUTE_FORGOT_PASSWORD, ROUTE_REGISTER } from "src/constants/route";
 import { getCredentialsSetting, getPlatformURL } from "src/utils/createClient";
+import { getSafeRedirect } from "src/utils/url";
 import * as yup from "yup";
 
 import "./App.scss";
@@ -20,20 +21,6 @@ type LoginFormData = yup.InferType<typeof schema>;
 const Messages: Record<string, string> = {
   "password-reset": "Password successfully reset",
   "account-created": "Account successfully created",
-};
-
-// Only allow post-login redirects to a path on this origin. Anything else
-// (absolute or protocol-relative URLs, javascript: and data: URLs) falls back to "/".
-const getSafeRedirect = (redirect: string | null): string => {
-  if (!redirect) return "/";
-
-  try {
-    const url = new URL(redirect, window.location.origin);
-    if (url.origin !== window.location.origin) return "/";
-    return `${url.pathname}${url.search}${url.hash}`;
-  } catch {
-    return "/";
-  }
 };
 
 const Login: FC = () => {
