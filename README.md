@@ -189,8 +189,8 @@ otel:
 
 * [Go](https://golang.org/dl/), minimum version 1.22.
 * [golangci-lint](https://golangci-lint.run/) - Linter aggregator
-    * Follow instructions for your platform from [https://golangci-lint.run/usage/install/](https://golangci-lint.run/usage/install/).
-    * Run the linters with `make lint`.
+    * Follow the [installation instructions](https://golangci-lint.run/usage/install/) for your platform.
+    * Run `make lint` before pushing.
 * [PNPM](https://pnpm.io/installation) - PNPM package manager
 
 ## Commands
@@ -204,7 +204,7 @@ otel:
 * `make lint` - Run the linter
 * `make fmt` - Formats and aligns whitespace
 
-**Note:** the integration tests run against a temporary sqlite3 database by default. They can be run against a Postgres server by setting the environment variable `POSTGRES_DB` to the Postgres connection string. For example: `postgres@localhost/stash-box-test?sslmode=disable`. **Be aware that the integration tests drop all tables before and after the tests.**
+**Note:** integration tests use PostgreSQL at `postgres@localhost/stash-box-test?sslmode=disable` by default. Set `POSTGRES_DB` to select a dedicated test database. **Be aware that the integration tests drop all tables before and after the tests.**
 
 ## Frontend development
 

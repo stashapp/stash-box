@@ -1,6 +1,12 @@
-# CLAUDE.md
+# Working in stash-box
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+## Verification and pushes
+
+- Run `make lint` after Go changes and before every push. Re-run it after fixes. A failed command, package loading error, or skipped check means verification is incomplete. Report any remaining failure.
+- If the sandbox makes the default Go caches read-only, run `GOCACHE="$PWD/.go-cache/build" GOLANGCI_LINT_CACHE="$PWD/.go-cache/lint" make lint`. Export both variables for tests in that shell.
+- Lint covers integration tests and local untracked Go packages. Check `git status --short` before attributing issues to CI. CI checks the committed files only.
+- For frontend changes, run `make ui-validate ui-test`.
+- Only push or change GitHub state when the user explicitly requests that action. Reviews are read-only unless the user requests a specific GitHub action.
 
 ## Project Overview
 
@@ -12,10 +18,10 @@ Stash-box is an open-source video indexing and metadata API server for adult con
 - `make build` - Build the Go binary with embedded frontend
 - `make test` - Run unit tests
 - `make it` - Run integration tests
-- `make lint` - Run golangci-lint on Go code
+- `make lint` - Run golangci-lint with integration tests and check Go modernizations
 - `make fmt` - Format Go code with gofmt
 - `make generate` - Regenerate GraphQL files, sqlc queries, and UI types
-- `make generate-backend` - Generate Go GraphQL files only
+- `make generate-backend` - Run backend code generation
 - `make generate-ui` - Generate frontend GraphQL types only
 - `make generate-sqlc` - Generate sqlc query code only
 - `make generate-goverter` - Generate goverter type conversion code
@@ -25,7 +31,7 @@ Stash-box is an open-source video indexing and metadata API server for adult con
 - `make pre-ui` - Install frontend dependencies via pnpm
 - `make ui` - Build the frontend for production
 - `make ui-start` - Start frontend development server
-- `make ui-fmt` - Format frontend code with prettier
+- `make ui-fmt` - Format frontend code with Biome
 - `make ui-validate` - Run linting, format checking, and TypeScript validation
 
 ### Complete Build Process
@@ -97,12 +103,12 @@ PostgreSQL extensions are not required.
 - **Test Data Setup**: Tests use the service layer to create test data (see `internal/api/integration_test.go` for user setup example)
 
 ### Frontend Tests
-- `cd frontend && pnpm run validate` - Runs ESLint, stylelint, prettier check, and TypeScript compilation
-- No unit tests currently implemented in frontend
+- `cd frontend && pnpm run validate` - Runs Biome and TypeScript checks
+- Run frontend tests with `make ui-test` (Vitest)
 
 ## Development Workflow
 
-1. **Setup**: Ensure PostgreSQL is running with required extensions
+1. **Setup**: Ensure PostgreSQL is running
 2. **Dependencies**: Run `make pre-ui` to install frontend packages
 3. **Development**: Use `make ui-start` for frontend development server
 4. **API Development**: Modify GraphQL schema, run `make generate` to update code

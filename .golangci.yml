@@ -1,5 +1,6 @@
 version: "2"
 run:
+  build-tags: [integration]
   go: "1.27"
 linters:
   enable:
@@ -72,3 +73,7 @@ formatters:
       - third_party$
       - builtin$
       - examples$
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

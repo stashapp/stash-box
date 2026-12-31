@@ -31,7 +31,7 @@ func (s *sceneTestRunner) testCreateScene() {
 	title := "Title"
 	details := "Details"
 	date := "2003-02-01"
-	production_date := "2003-03-09"
+	productionDate := "2003-03-09"
 
 	performer, _ := s.createTestPerformer(nil)
 	studio, _ := s.createTestStudio(nil)
@@ -48,7 +48,7 @@ func (s *sceneTestRunner) testCreateScene() {
 		Title:          &title,
 		Details:        &details,
 		Date:           date,
-		ProductionDate: &production_date,
+		ProductionDate: &productionDate,
 		Fingerprints: []models.FingerprintEditInput{
 			s.generateSceneFingerprint(nil),
 		},
@@ -92,7 +92,7 @@ func (s *sceneTestRunner) verifyCreatedScene(input models.SceneCreateInput, scen
 	assert.True(s.t, compareTags(input.TagIds, scene.Tags))
 }
 
-func (s *sceneTestRunner) testFindSceneById() {
+func (s *sceneTestRunner) testFindSceneByID() {
 	createdScene, err := s.createTestScene(nil)
 	assert.NoError(s.t, err)
 
@@ -110,7 +110,7 @@ func (s *sceneTestRunner) testUpdateScene() {
 	title := "Title"
 	details := "Details"
 	date := "2003-02-01"
-	production_date := "2003-01-30"
+	productionDate := "2003-01-30"
 
 	performer, _ := s.createTestPerformer(nil)
 	studio, _ := s.createTestStudio(nil)
@@ -127,7 +127,7 @@ func (s *sceneTestRunner) testUpdateScene() {
 		Title:          &title,
 		Details:        &details,
 		Date:           date,
-		ProductionDate: &production_date,
+		ProductionDate: &productionDate,
 		Fingerprints: []models.FingerprintEditInput{
 			// fingerprint that will be kept
 			s.generateSceneFingerprint([]uuid.UUID{
@@ -974,7 +974,7 @@ func TestQueryScenesByText(t *testing.T) {
 
 func TestFindSceneById(t *testing.T) {
 	pt := createSceneTestRunner(t)
-	pt.testFindSceneById()
+	pt.testFindSceneByID()
 }
 
 func TestUpdateScene(t *testing.T) {

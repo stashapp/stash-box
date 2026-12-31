@@ -42,7 +42,7 @@ func (s *tagTestRunner) verifyCreatedTag(input models.TagCreateInput, tag *model
 	assert.Equal(s.t, tag.Description, input.Description)
 }
 
-func (s *tagTestRunner) testFindTagById() {
+func (s *tagTestRunner) testFindTagByID() {
 	createdTag, err := s.createTestTag(nil)
 	assert.NoError(s.t, err)
 
@@ -207,7 +207,7 @@ func TestCreateTag(t *testing.T) {
 
 func TestFindTagById(t *testing.T) {
 	pt := createTagTestRunner(t)
-	pt.testFindTagById()
+	pt.testFindTagByID()
 }
 
 func TestFindTagByName(t *testing.T) {

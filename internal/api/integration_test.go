@@ -180,7 +180,6 @@ type testRunner struct {
 	client   *graphqlClient
 	resolver api.Resolver
 	ctx      context.Context
-	err      error
 }
 
 var sceneSuffix int
@@ -267,8 +266,8 @@ func createTestRunner(t *testing.T, u *models.User, roles []models.RoleEnum) *te
 
 // newRequest discards the dataloader caches, as a new HTTP request would.
 // Needed when a test reads a loader-backed field, mutates, then reads again.
-func (t *testRunner) newRequest() {
-	t.ctx = context.WithValue(t.ctx, dataloader.GetLoadersKey(), dataloader.GetLoaders(t.ctx, *dbtest.Factory()))
+func (s *testRunner) newRequest() {
+	s.ctx = context.WithValue(s.ctx, dataloader.GetLoadersKey(), dataloader.GetLoaders(s.ctx, *dbtest.Factory()))
 }
 
 func asAdmin(t *testing.T) *testRunner {
@@ -295,20 +294,12 @@ func asEdit(t *testing.T) *testRunner {
 	return createTestRunner(t, userDB.edit, userDB.editRoles)
 }
 
-func (t *testRunner) doTest(test func()) {
-	if t.t.Failed() {
-		return
-	}
-
-	test()
+func (s *testRunner) fieldMismatch(expected any, actual any, field string) {
+	s.t.Helper()
+	s.t.Errorf("%s mismatch: %+v != %+v", field, actual, expected)
 }
 
-func (t *testRunner) fieldMismatch(expected any, actual any, field string) {
-	t.t.Helper()
-	t.t.Errorf("%s mismatch: %+v != %+v", field, actual, expected)
-}
-
-func (t *testRunner) updateContext(fields []string) context.Context {
+func (s *testRunner) updateContext(fields []string) context.Context {
 	variables := make(map[string]any)
 	for _, v := range fields {
 		variables[v] = true
@@ -317,11 +308,11 @@ func (t *testRunner) updateContext(fields []string) context.Context {
 	rctx := &graphql.OperationContext{
 		Variables: variables,
 	}
-	return graphql.WithOperationContext(t.ctx, rctx)
+	return graphql.WithOperationContext(s.ctx, rctx)
 }
 
 func (s *testRunner) generatePerformerName() string {
-	performerSuffix += 1
+	performerSuffix++
 	return "performer-" + strconv.Itoa(performerSuffix)
 }
 
@@ -407,7 +398,7 @@ func (s *testRunner) createFullPerformerCreateInput() *models.PerformerCreateInp
 }
 
 func (s *testRunner) generateStudioName() string {
-	studioSuffix += 1
+	studioSuffix++
 	return "studio-" + strconv.Itoa(studioSuffix)
 }
 
@@ -430,7 +421,7 @@ func (s *testRunner) createTestStudio(input *models.StudioCreateInput) (*studioO
 }
 
 func (s *testRunner) generateTagName() string {
-	tagSuffix += 1
+	tagSuffix++
 	return "testtag" + strconv.Itoa(tagSuffix)
 }
 
@@ -453,7 +444,7 @@ func (s *testRunner) createTestTag(input *models.TagCreateInput) (*tagOutput, er
 }
 
 func (s *testRunner) generateSceneName() string {
-	sceneSuffix += 1
+	sceneSuffix++
 	return "scene-" + strconv.Itoa(sceneSuffix)
 }
 
@@ -493,7 +484,7 @@ func (s *testRunner) generateSceneFingerprintWithAlgorithm(algorithm models.Fing
 		userIDs = []uuid.UUID{}
 	}
 
-	sceneChecksumSuffix += 1
+	sceneChecksumSuffix++
 	return models.FingerprintEditInput{
 		Algorithm: algorithm,
 		Hash:      models.FingerprintHash(sceneChecksumSuffix),
@@ -503,7 +494,7 @@ func (s *testRunner) generateSceneFingerprintWithAlgorithm(algorithm models.Fing
 }
 
 func (s *testRunner) generateUserName() string {
-	userSuffix += 1
+	userSuffix++
 	return "user-" + strconv.Itoa(userSuffix)
 }
 
@@ -538,7 +529,7 @@ func (s *testRunner) createTestUser(input *models.UserCreateInput, roles []model
 }
 
 func (s *testRunner) generateCategoryName() string {
-	categorySuffix += 1
+	categorySuffix++
 	return "category-" + strconv.Itoa(categorySuffix)
 }
 
@@ -848,7 +839,7 @@ func (s *testRunner) createFullSceneCreateInput() *models.SceneCreateInput {
 	title := s.generateSceneName()
 	details := "Details"
 	date := "2000-02-03"
-	production_date := "2000-01-09"
+	productionDate := "2000-01-09"
 	duration := 123
 	director := "Director"
 	code := "SomeCode"
@@ -867,7 +858,7 @@ func (s *testRunner) createFullSceneCreateInput() *models.SceneCreateInput {
 			},
 		},
 		Date:           date,
-		ProductionDate: &production_date,
+		ProductionDate: &productionDate,
 		Fingerprints: []models.FingerprintEditInput{
 			s.generateSceneFingerprint(nil),
 		},
@@ -881,7 +872,7 @@ func (s *testRunner) createSceneEditDetailsInput() *models.SceneEditDetailsInput
 	title := s.generateSceneName()
 	details := "Details"
 	date := "2000-02-03"
-	production_date := "2000-01-09"
+	productionDate := "2000-01-09"
 	duration := 123
 	director := "Director"
 	code := "SomeCode"
@@ -900,7 +891,7 @@ func (s *testRunner) createSceneEditDetailsInput() *models.SceneEditDetailsInput
 			},
 		},
 		Date:           &date,
-		ProductionDate: &production_date,
+		ProductionDate: &productionDate,
 		Duration:       &duration,
 		Director:       &director,
 		Code:           &code,
@@ -922,7 +913,7 @@ func (s *testRunner) createFullSceneEditDetailsInput() *models.SceneEditDetailsI
 	title := s.generateSceneName()
 	details := "Details"
 	date := "2000-02-03"
-	production_date := "2000-01-09"
+	productionDate := "2000-01-09"
 	duration := 123
 	director := "Director"
 	code := "SomeCode"
@@ -942,7 +933,7 @@ func (s *testRunner) createFullSceneEditDetailsInput() *models.SceneEditDetailsI
 			},
 		},
 		Date:           &date,
-		ProductionDate: &production_date,
+		ProductionDate: &productionDate,
 		Performers: []models.PerformerAppearanceInput{
 			{
 				PerformerID: createdPerformer.UUID(),
@@ -1010,7 +1001,7 @@ func (s *testRunner) getEditSceneTarget(input *models.Edit) *models.Scene {
 }
 
 func (s *testRunner) generateSiteCategoryName() string {
-	siteCategorySuffix += 1
+	siteCategorySuffix++
 	return "site-category-" + strconv.Itoa(siteCategorySuffix)
 }
 
@@ -1037,7 +1028,7 @@ func (s *testRunner) createTestSiteCategory(input *models.SiteCategoryCreateInpu
 }
 
 func (s *testRunner) generateSiteName() string {
-	siteSuffix += 1
+	siteSuffix++
 	return "site-" + strconv.Itoa(siteSuffix)
 }
 
@@ -1148,20 +1139,6 @@ func compareFingerprints(input []models.FingerprintEditInput, fingerprints []fin
 
 	for i, v := range fingerprints {
 		if input[i].Algorithm != v.Algorithm || input[i].Hash.Hex() != v.Hash {
-			return false
-		}
-	}
-
-	return true
-}
-
-func compareFingerprintsInput(input, fingerprints []models.FingerprintEditInput) bool {
-	if len(input) != len(fingerprints) {
-		return false
-	}
-
-	for i, v := range fingerprints {
-		if input[i].Algorithm != v.Algorithm || input[i].Hash != v.Hash {
 			return false
 		}
 	}

@@ -23,7 +23,7 @@ func createStudioTestRunner(t *testing.T) *studioTestRunner {
 }
 
 func (s *studioTestRunner) generateStudioName() string {
-	s.studioSuffix += 1
+	s.studioSuffix++
 	return "studioTestRunner-" + strconv.Itoa(s.studioSuffix)
 }
 
@@ -45,7 +45,7 @@ func (s *studioTestRunner) verifyCreatedStudio(input models.StudioCreateInput, s
 	assert.True(s.t, studio.ID != uuid.Nil, "Expected created studio id to be non-zero")
 }
 
-func (s *studioTestRunner) testFindStudioById() {
+func (s *studioTestRunner) testFindStudioByID() {
 	createdStudio, err := s.createTestStudio(nil)
 	assert.NoError(s.t, err)
 
@@ -100,11 +100,6 @@ func (s *studioTestRunner) testUpdateStudioName() {
 
 	input.Name = updatedName
 	s.verifyCreatedStudio(*input, updatedStudio)
-}
-
-func (s *studioTestRunner) verifyUpdatedStudio(input models.StudioUpdateInput, studio *models.Studio) {
-	// ensure basic attributes are set correctly
-	assert.True(s.t, input.Name == nil || (*input.Name == studio.Name))
 }
 
 func (s *studioTestRunner) testDestroyStudio() {
@@ -185,7 +180,7 @@ func TestCreateStudio(t *testing.T) {
 
 func TestFindStudioById(t *testing.T) {
 	pt := createStudioTestRunner(t)
-	pt.testFindStudioById()
+	pt.testFindStudioByID()
 }
 
 func TestFindStudioByName(t *testing.T) {

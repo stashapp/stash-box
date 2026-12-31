@@ -55,7 +55,8 @@ func (s *studioEditTestRunner) verifyCreatedStudioEdit(input models.StudioEditDe
 	assert.Equal(s.t, *input.ParentID, *studioDetails.ParentID)
 }
 
-func (s *studioEditTestRunner) testFindEditById() {
+func TestFindStudioEditByID(t *testing.T) {
+	s := createStudioEditTestRunner(t)
 	createdEdit, err := s.createTestStudioEdit(models.OperationEnumCreate, nil, nil)
 	assert.NoError(s.t, err)
 
@@ -161,6 +162,7 @@ func (s *studioEditTestRunner) testMergeStudioEdit() {
 	assert.NoError(s.t, err)
 
 	createdMergeStudio, err := s.createTestStudio(nil)
+	assert.NoError(s.t, err)
 
 	newName := "newName2"
 	studioEditDetailsInput := models.StudioEditDetailsInput{
@@ -253,14 +255,14 @@ func (s *studioEditTestRunner) testApplyModifyStudioEdit() {
 	assert.NoError(s.t, err)
 
 	newParentID := newParent.UUID()
-	newUrl := models.URL{
+	newURL := models.URL{
 		URL:    "http://example.org/new",
 		SiteID: site.ID,
 	}
 	studioEditDetailsInput := models.StudioEditDetailsInput{
 		Name:     &newName,
 		ParentID: &newParentID,
-		Urls:     []models.URL{newUrl},
+		Urls:     []models.URL{newURL},
 	}
 	id := createdStudio.UUID()
 	editInput := models.EditInput{
@@ -340,7 +342,7 @@ func (s *studioEditTestRunner) testApplyModifyUnsetStudioEdit() {
 		FindStudio struct {
 			Name   string
 			Parent struct {
-				Id uuid.NullUUID
+				ID uuid.NullUUID
 			}
 			URLs []models.URL
 		}
@@ -361,7 +363,7 @@ func (s *studioEditTestRunner) testApplyModifyUnsetStudioEdit() {
 	`, id), &studio)
 
 	assert.Equal(s.t, newName, studio.FindStudio.Name)
-	assert.True(s.t, studio.FindStudio.Parent.Id.UUID.IsNil())
+	assert.True(s.t, studio.FindStudio.Parent.ID.UUID.IsNil())
 	assert.True(s.t, len(studio.FindStudio.URLs) == 0)
 }
 

@@ -386,7 +386,7 @@ func TestSearchNotificationAfterCommit(t *testing.T) {
 	defer conn.Close(s.ctx)
 	tx, err := conn.Begin(s.ctx)
 	require.NoError(t, err)
-	defer tx.Rollback(s.ctx)
+	defer func() { _ = tx.Rollback(s.ctx) }()
 	const newName = "Notificationafter"
 	_, err = tx.Exec(s.ctx, "UPDATE studios SET name=$1 WHERE id=$2", newName, studio.UUID())
 	require.NoError(t, err)

@@ -65,7 +65,7 @@ func (s *userTestRunner) verifyCreatedUser(input models.UserCreateInput, user *m
 
 }
 
-func (s *userTestRunner) testFindUserById() {
+func (s *userTestRunner) testFindUserByID() {
 	createdUser, err := s.createTestUser(nil, nil)
 	assert.NoError(s.t, err)
 
@@ -216,11 +216,6 @@ func (s *userTestRunner) testUpdatePassword() {
 	assert.True(s.t, updatedUser.PasswordHash != oldPassword, "Password was not changed")
 }
 
-func (s *userTestRunner) verifyUpdatedUser(input models.UserUpdateInput, user *models.User) {
-	// ensure basic attributes are set correctly
-	assert.True(s.t, input.Name == nil || *input.Name == user.Name)
-}
-
 func (s *userTestRunner) testDestroyUser() {
 	createdUser, err := s.createTestUser(nil, nil)
 	assert.NoError(s.t, err)
@@ -351,7 +346,7 @@ func TestCreateUser(t *testing.T) {
 
 func TestFindUserById(t *testing.T) {
 	pt := createUserTestRunner(t)
-	pt.testFindUserById()
+	pt.testFindUserByID()
 }
 
 func TestFindUserByName(t *testing.T) {
@@ -725,7 +720,7 @@ func TestNewUser(t *testing.T) {
 
 // startMailServer accepts and discards all mail, and configures it as the email host.
 func startMailServer(t *testing.T, onMessage func()) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	original := config.C
 	t.Cleanup(func() {

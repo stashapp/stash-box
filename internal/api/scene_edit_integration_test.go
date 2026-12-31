@@ -42,7 +42,8 @@ func (s *sceneEditTestRunner) verifyCreatedSceneEdit(input models.SceneEditDetai
 	s.verifySceneEditDetails(input, edit)
 }
 
-func (s *sceneEditTestRunner) testFindEditById() {
+func TestFindSceneEditByID(t *testing.T) {
+	s := createSceneEditTestRunner(t)
 	createdEdit, err := s.createTestSceneEdit(models.OperationEnumCreate, nil, nil)
 	assert.NoError(s.t, err)
 
@@ -134,19 +135,19 @@ func (s *sceneEditTestRunner) verifySceneEdit(input models.SceneEditDetailsInput
 
 	tags, _ := resolver.Tags(s.ctx, scene)
 
-	var tagIdObjs []idObject
+	var tagIDObjs []idObject
 	for _, t := range tags {
-		tagIdObjs = append(tagIdObjs, idObject{ID: t.ID.String()})
+		tagIDObjs = append(tagIDObjs, idObject{ID: t.ID.String()})
 	}
 
-	if !compareTags(input.TagIds, tagIdObjs) {
+	if !compareTags(input.TagIds, tagIDObjs) {
 		s.fieldMismatch(input.TagIds, tags, "Tags")
 	}
 
 	performers, _ := resolver.Performers(s.ctx, scene)
-	var performerIdObjs []performerAppearance
+	var performerIDObjs []performerAppearance
 	for _, p := range performers {
-		performerIdObjs = append(performerIdObjs, performerAppearance{
+		performerIDObjs = append(performerIDObjs, performerAppearance{
 			Performer: &idObject{
 				ID: p.Performer.ID.String(),
 			},
@@ -154,7 +155,7 @@ func (s *sceneEditTestRunner) verifySceneEdit(input models.SceneEditDetailsInput
 		})
 	}
 
-	if !comparePerformers(input.Performers, performerIdObjs) {
+	if !comparePerformers(input.Performers, performerIDObjs) {
 		s.fieldMismatch(input.Performers, performers, "Performers")
 	}
 }
@@ -198,6 +199,7 @@ func (s *sceneEditTestRunner) testMergeSceneEdit() {
 	assert.NoError(s.t, err)
 
 	createdMergeScene, err := s.createTestScene(nil)
+	assert.NoError(s.t, err)
 
 	sceneEditDetailsInput := s.createFullSceneEditDetailsInput()
 	id := createdPrimaryScene.UUID()
@@ -234,6 +236,7 @@ func (s *sceneEditTestRunner) verifyMergeSceneEdit(originalScene *sceneOutput, i
 func (s *sceneEditTestRunner) testApplyCreateSceneEdit() {
 	sceneEditDetailsInput := s.createFullSceneEditDetailsInput()
 	edit, err := s.createTestSceneEdit(models.OperationEnumCreate, sceneEditDetailsInput, nil)
+	assert.NoError(s.t, err)
 	appliedEdit, err := s.approveEdit(edit.ID)
 	assert.NoError(s.t, err)
 	s.verifyAppliedSceneCreateEdit(*sceneEditDetailsInput, appliedEdit)
