@@ -239,7 +239,11 @@ GraphQL error. Browser session requests are exempt.
 Processing time measures cumulative handler wall time.
 Time includes downstream waits, and concurrent requests each contribute their
 own duration. A request counts at admission and contributes its full elapsed
-time on completion to windows that still include its admission time.
+time on completion to the minute in which it was admitted. Reports aggregate
+requests per account and client in one-minute buckets. They include the entire
+minute overlapping the start of the selected window, so a report may include
+up to one extra minute of activity. Rate limits use exact admission timestamps
+independently of these reporting buckets.
 Counters and quotas live in each server process and reset on restart.
 
 Administrators can open **Admin → API usage** to select a window, filter by

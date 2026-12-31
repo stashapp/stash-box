@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
-	"unique"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/auth"
@@ -19,24 +19,37 @@ type quota struct {
 	count  int
 	period time.Duration
 }
-type apiCall struct {
-	sequence uint64
-	elapsed  time.Duration
-	at       time.Duration // monotonic elapsed time since tracker startup
-	client   unique.Handle[string]
+
+// Each client has one bucket per active minute since tracker startup.
+// In-flight handlers keep their bucket even if cleanup drops it from the report.
+type usageBucket struct {
+	minute   time.Duration
+	requests int
+	elapsed  atomic.Int64
 }
+
+func (b *usageBucket) finish(start time.Time) {
+	b.elapsed.Add(int64(time.Since(start)))
+}
+
+type userUsage struct {
+	name    string
+	clients map[string][]*usageBucket
+}
+
 type usageShard struct {
 	sync.Mutex
-	sequence uint64
-	users    map[uuid.UUID][]apiCall
-	names    map[uuid.UUID]string
+	admissions map[uuid.UUID][]time.Duration
+	users      map[uuid.UUID]*userUsage
 }
+
 type usageTracker struct {
-	started   time.Time
-	windows   map[string]time.Duration
-	limits    []quota
-	retention time.Duration
-	shards    [64]usageShard
+	started        time.Time
+	windows        map[string]time.Duration
+	limits         []quota
+	usageRetention time.Duration
+	limitRetention time.Duration
+	shards         [64]usageShard
 }
 
 func newUsageTracker(windows, limits []string) (*usageTracker, error) {
@@ -50,7 +63,7 @@ func newUsageTracker(windows, limits []string) (*usageTracker, error) {
 			return nil, fmt.Errorf("invalid api_usage_windows entry %q", label)
 		}
 		t.windows[label] = d
-		t.retention = max(t.retention, d)
+		t.usageRetention = max(t.usageRetention, d)
 	}
 	for _, label := range limits {
 		n, p, _ := strings.Cut(label, "/")
@@ -64,75 +77,109 @@ func newUsageTracker(windows, limits []string) (*usageTracker, error) {
 			return nil, fmt.Errorf("invalid api_rate_limits entry %q", label)
 		}
 		t.limits = append(t.limits, quota{count, d})
-		t.retention = max(t.retention, d)
+		t.limitRetention = max(t.limitRetention, d)
 	}
 	for i := range t.shards {
-		t.shards[i].users = make(map[uuid.UUID][]apiCall)
+		if len(t.limits) > 0 {
+			t.shards[i].admissions = make(map[uuid.UUID][]time.Duration)
+		}
 		if len(t.windows) > 0 {
-			t.shards[i].names = make(map[uuid.UUID]string)
+			t.shards[i].users = make(map[uuid.UUID]*userUsage)
 		}
 	}
 	return t, nil
 }
 
-// Calls stay in admission order because the shard lock also protects the clock read.
-func (t *usageTracker) admit(user *auth.AuthUser, client string) (uint64, time.Duration) {
+// The shard lock keeps the clock read, quota check and admission atomic.
+func (t *usageTracker) admit(user *auth.AuthUser, client string) (*usageBucket, time.Duration) {
 	id := user.ID
 	s := &t.shards[id[0]%64]
 	s.Lock()
 	defer s.Unlock()
 	now := time.Since(t.started)
-	calls := s.users[id]
-	var retry time.Duration
-	for _, q := range t.limits {
-		if i := len(calls) - q.count; i >= 0 {
-			retry = max(retry, q.period-(now-calls[i].at))
+	if s.admissions != nil {
+		times := s.admissions[id]
+		var retry time.Duration
+		for _, q := range t.limits {
+			if i := len(times) - q.count; i >= 0 {
+				retry = max(retry, q.period-(now-times[i]))
+			}
 		}
+		if retry > 0 {
+			return nil, retry
+		}
+		s.admissions[id] = append(recentAdmissions(times, now-t.limitRetention), now)
 	}
-	if retry > 0 {
-		return 0, retry
+	if s.users == nil {
+		return nil, 0
 	}
-	if s.names != nil {
-		s.names[id] = user.Name
+
+	u := s.users[id]
+	if u == nil {
+		u = &userUsage{clients: make(map[string][]*usageBucket)}
+		s.users[id] = u
 	}
-	s.sequence++
-	s.users[id] = append(calls, apiCall{sequence: s.sequence, at: now, client: unique.Make(client)})
-	return s.sequence, 0
+	u.name = user.Name
+	buckets := u.clients[client]
+	minute := now.Truncate(time.Minute)
+	if len(buckets) == 0 || buckets[len(buckets)-1].minute != minute {
+		// Avoid retaining the entire HTTP header backing string.
+		client = strings.Clone(client)
+		buckets = append(buckets, &usageBucket{minute: minute})
+		u.clients[client] = buckets
+	}
+	b := buckets[len(buckets)-1]
+	b.requests++
+	return b, 0
 }
 
-// Locate the original admission even if calls have completed out of order or
-// cleanup has removed older entries while the handler was running.
-func (t *usageTracker) finish(id uuid.UUID, sequence uint64, start time.Time) {
-	elapsed := time.Since(start)
-	s := &t.shards[id[0]%64]
-	s.Lock()
-	defer s.Unlock()
-	calls := s.users[id]
-	i := sort.Search(len(calls), func(i int) bool { return calls[i].sequence >= sequence })
-	if i < len(calls) && calls[i].sequence == sequence {
-		calls[i].elapsed = elapsed
+func recentAdmissions(times []time.Duration, cutoff time.Duration) []time.Duration {
+	for len(times) > 0 && times[0] <= cutoff {
+		times = times[1:]
 	}
+	return times
+}
+
+// Include the entire minute overlapping the start of the requested window.
+func recentBuckets(buckets []*usageBucket, cutoff time.Duration) []*usageBucket {
+	first := sort.Search(len(buckets), func(i int) bool { return buckets[i].minute+time.Minute > cutoff })
+	return buckets[first:]
 }
 
 func (t *usageTracker) cleanup() {
 	ticker := time.NewTicker(time.Minute)
 	for range ticker.C {
-		for i := range t.shards {
-			s := &t.shards[i]
-			s.Lock()
-			cutoff := time.Since(t.started) - t.retention
-			for id, calls := range s.users {
-				first := sort.Search(len(calls), func(i int) bool { return calls[i].at > cutoff })
-				if first == len(calls) {
-					delete(s.users, id)
-					delete(s.names, id)
-				} else if first > 0 {
-					clear(calls[:first])
-					s.users[id] = calls[first:]
+		t.prune()
+	}
+}
+
+func (t *usageTracker) prune() {
+	for i := range t.shards {
+		s := &t.shards[i]
+		s.Lock()
+		now := time.Since(t.started)
+		for id, times := range s.admissions {
+			if recent := recentAdmissions(times, now-t.limitRetention); len(recent) > 0 {
+				s.admissions[id] = recent
+			} else {
+				delete(s.admissions, id)
+			}
+		}
+		for id, u := range s.users {
+			for client, buckets := range u.clients {
+				recent := recentBuckets(buckets, now-t.usageRetention)
+				if len(recent) == 0 {
+					delete(u.clients, client)
+				} else if len(recent) < len(buckets) {
+					clear(buckets[:len(buckets)-len(recent)])
+					u.clients[client] = recent
 				}
 			}
-			s.Unlock()
+			if len(u.clients) == 0 {
+				delete(s.users, id)
+			}
 		}
+		s.Unlock()
 	}
 }
 
@@ -147,15 +194,15 @@ func (t *usageTracker) middleware(next http.Handler) http.Handler {
 				http.Error(w, "Provide a valid UTF-8 client identifier of 1 to 512 bytes in Api-User-Agent or User-Agent", http.StatusBadRequest)
 				return
 			}
-			sequence, retry := t.admit(u, client)
+			bucket, retry := t.admit(u, client)
 			if retry > 0 {
 				seconds := int64((retry-1)/time.Second) + 1
 				w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
 				http.Error(w, "API rate limit exceeded", http.StatusTooManyRequests)
 				return
 			}
-			if len(t.windows) > 0 {
-				defer t.finish(u.ID, sequence, time.Now())
+			if bucket != nil {
+				defer bucket.finish(time.Now())
 			}
 		}
 		next.ServeHTTP(w, r)

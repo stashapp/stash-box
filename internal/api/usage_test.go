@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql/handler"
@@ -49,10 +51,14 @@ func TestUsageAcrossClients(t *testing.T) {
 		r.Header.Set("Api-User-Agent", client)
 		return r.WithContext(context.WithValue(r.Context(), auth.ContextUser, &auth.AuthUser{ID: id}))
 	}
-	handler := tracker.middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		calls := tracker.shards[0].users[id]
-		if call := calls[len(calls)-1]; call.elapsed != 0 {
-			t.Fatalf("in-flight duration = %v", call.elapsed)
+	handler := tracker.middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		client := r.Header.Get("Api-User-Agent")
+		if client == "" {
+			client = r.UserAgent()
+		}
+		bucket := tracker.shards[0].users[id].clients[client][0]
+		if bucket.requests != 1 || bucket.elapsed.Load() != 0 {
+			t.Fatal("expected one in-flight request")
 		}
 	}))
 	for _, header := range []string{"Api-User-Agent", "User-Agent"} {
@@ -77,18 +83,88 @@ func TestUsageAcrossClients(t *testing.T) {
 	if w.Code != 429 || w.Header().Get("Retry-After") != "60" {
 		t.Fatal(w.Code, w.Header())
 	}
-	// Age the first call beyond the minute and hour, but within the day.
-	tracker.shards[0].users[id][0].at -= 2 * time.Hour
-	if _, retry := tracker.admit(&auth.AuthUser{ID: id}, "two"); retry != 0 {
-		t.Fatal(retry)
+	clients := tracker.shards[0].users[id].clients
+	if len(clients) != 2 || clients["Café"][0].elapsed.Load() <= 0 || clients["fallback"][0].elapsed.Load() <= 0 {
+		t.Fatal("expected completed calls for both clients")
 	}
-	calls := tracker.shards[0].users[id]
-	if len(calls) != 3 || calls[0].client.Value() != "Café" || calls[1].client.Value() != "fallback" {
-		t.Fatalf("unexpected recorded calls: %+v", calls)
-	}
-	if calls[0].elapsed <= 0 || calls[1].elapsed <= 0 {
-		t.Fatalf("expected completed request durations: %+v", calls)
-	}
+}
+
+func TestUsageIndependentWindows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tracker, err := newUsageTracker([]string{"1m", "24h"}, []string{"2/m", "3/2m"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := &auth.AuthUser{Name: "alice"}
+		s := &tracker.shards[0]
+		start := time.Now()
+		first, _ := tracker.admit(u, "app")
+		time.Sleep(30 * time.Second)
+		second, _ := tracker.admit(u, "app")
+		if first != second || first.requests != 2 {
+			t.Fatal("expected a single bucket")
+		}
+		second.finish(time.Now().Add(-time.Second))
+		if _, retry := tracker.admit(u, "app"); retry != 30*time.Second {
+			t.Fatalf("short limit retry: %v", retry)
+		}
+		time.Sleep(30 * time.Second)
+		third, retry := tracker.admit(u, "app")
+		if retry != 0 || third == first {
+			t.Fatal("expected admission in new minute")
+		}
+		first.finish(start)
+		if _, retry := tracker.admit(u, "app"); retry != time.Minute {
+			t.Fatalf("long limit retry: %v", retry)
+		}
+		check := func(window string, requests int, seconds float64) {
+			t.Helper()
+			r, err := tracker.queryReport(t.Context(), models.APIUsageQueryInput{Window: &window, Page: 1, PerPage: 25, Group: models.APIUsageGroupUser})
+			if err != nil || r.Requests != requests || r.ProcessingTimeSeconds != seconds {
+				t.Fatalf("%s: %+v, %v", window, r, err)
+			}
+		}
+		check("1m", 3, 61)
+		time.Sleep(time.Minute)
+		tracker.prune()
+		check("1m", 1, 0)
+		check("24h", 3, 61)
+		if len(s.admissions[u.ID]) != 2 {
+			t.Fatal("expected oldest admission to expire at exact limit boundary")
+		}
+		time.Sleep(time.Minute)
+		tracker.prune()
+		if len(s.admissions) != 0 {
+			t.Fatal("quota timestamps retained for report")
+		}
+		check("24h", 3, 61)
+		time.Sleep(24 * time.Hour)
+		tracker.prune()
+		third.finish(start)
+		if len(s.users) != 0 {
+			t.Fatal("expired report data retained")
+		}
+		check("24h", 0, 0)
+	})
+}
+
+func TestUsageCleanupPreservesLongerQuota(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tracker, err := newUsageTracker([]string{"1m"}, []string{"1/h"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := &auth.AuthUser{}
+		tracker.admit(u, "app")
+		time.Sleep(2 * time.Minute)
+		tracker.prune()
+		if len(tracker.shards[0].users) != 0 {
+			t.Fatal("expired usage retained for quota")
+		}
+		if _, retry := tracker.admit(u, "other"); retry != 58*time.Minute {
+			t.Fatalf("retry: %v", retry)
+		}
+	})
 }
 
 func TestConcurrentUsageQuota(t *testing.T) {
@@ -106,8 +182,37 @@ func TestConcurrentUsageQuota(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	if tracker.shards[0].users != nil {
+		t.Fatal("limit-only tracker allocated usage data")
+	}
 	if admitted.Load() != 10 {
 		t.Fatal(admitted.Load())
+	}
+}
+
+func TestConcurrentUsageReport(t *testing.T) {
+	tracker, err := newUsageTracker([]string{"1h"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := models.APIUsageQueryInput{Group: models.APIUsageGroupUserAndUserAgent, Page: 1, PerPage: 25}
+	var wg sync.WaitGroup
+	for range 100 {
+		wg.Go(func() {
+			bucket, _ := tracker.admit(&auth.AuthUser{}, "app")
+			bucket.finish(time.Now().Add(-time.Second))
+			if _, err := tracker.queryReport(t.Context(), input); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	r, err := tracker.queryReport(t.Context(), input)
+	if err != nil || r.Count != 1 || r.Requests != 100 || r.ProcessingTimeSeconds < 100 {
+		t.Fatalf("unexpected concurrent totals: %+v, %v", r, err)
+	}
+	if tracker.shards[0].admissions != nil {
+		t.Fatal("report-only tracker allocated quota data")
 	}
 }
 
@@ -117,8 +222,8 @@ func BenchmarkUsageAdmission(b *testing.B) {
 		b.Fatal(err)
 	}
 	for b.Loop() {
-		if len(tracker.shards[0].users[uuid.Nil]) == 999 {
-			tracker.shards[0].users[uuid.Nil] = tracker.shards[0].users[uuid.Nil][:0]
+		if len(tracker.shards[0].admissions[uuid.Nil]) == 999 {
+			tracker.shards[0].admissions[uuid.Nil] = tracker.shards[0].admissions[uuid.Nil][:0]
 		}
 		tracker.admit(&auth.AuthUser{}, "benchmark-client")
 	}
@@ -150,6 +255,29 @@ func BenchmarkUsageReport(b *testing.B) {
 	}
 }
 
+func BenchmarkUsageReportDistinctClients(b *testing.B) {
+	tracker, err := newUsageTracker([]string{"24h"}, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	const clients = 100_000
+	user := &auth.AuthUser{}
+	for i := range clients {
+		tracker.admit(user, "client-"+strconv.Itoa(i))
+	}
+	input := models.APIUsageQueryInput{Group: models.APIUsageGroupUserAndUserAgent, Page: 1, PerPage: 25}
+	b.ReportAllocs()
+	for b.Loop() {
+		report, err := tracker.queryReport(b.Context(), input)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if report.Count != clients || len(report.Rows) != input.PerPage {
+			b.Fatal("unexpected client page")
+		}
+	}
+}
+
 func TestAdminUsageReport(t *testing.T) {
 	tracker, err := newUsageTracker([]string{"1h", "24h"}, nil)
 	if err != nil {
@@ -157,12 +285,12 @@ func TestAdminUsageReport(t *testing.T) {
 	}
 	alice := &auth.AuthUser{Name: "alice"}
 	bob := &auth.AuthUser{ID: uuid.Must(uuid.NewV4()), Name: "bob"}
-	sequence, _ := tracker.admit(alice, "Old")
-	tracker.finish(alice.ID, sequence, time.Now().Add(-time.Second))
-	tracker.shards[0].users[alice.ID][0].at -= 2 * time.Hour
+	bucket, _ := tracker.admit(alice, "Old")
+	bucket.finish(time.Now().Add(-time.Second))
+	tracker.started = tracker.started.Add(-2 * time.Hour)
 	for _, user := range []*auth.AuthUser{alice, bob} {
-		sequence, _ := tracker.admit(user, "Shared")
-		tracker.finish(user.ID, sequence, time.Now().Add(-time.Second))
+		bucket, _ := tracker.admit(user, "Shared")
+		bucket.finish(time.Now().Add(-time.Second))
 	}
 	tracker.admit(bob, "Other")
 

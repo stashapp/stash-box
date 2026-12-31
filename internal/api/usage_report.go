@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"sort"
+
 	"strings"
 	"time"
 
@@ -40,12 +40,11 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 	report.Window = &window
 
 	userFilter, agentFilter := normalizeUsageFilter(input.User), normalizeUsageFilter(input.UserAgent)
-	type rowKey struct{ user, agent string }
-	grouped := make(map[rowKey]models.APIUsageRow)
+	rows := make([]models.APIUsageRow, 0)
+	groups := make(map[string]int)
 	now := time.Since(t.started)
 	var totalTime time.Duration
-	// Each user's calls are fully aggregated before the next snapshot.
-	var calls []apiCall
+	var clients []clientUsage
 	for i := range t.shards {
 		shard := &t.shards[i]
 		shard.Lock()
@@ -61,37 +60,46 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 			}
 			userID := id.String()
 			var username string
-			username, calls = shard.snapshot(id, now-duration, now, userID, userFilter, calls)
-			for _, call := range calls {
-				agent := call.client.Value()
+			username, clients = shard.snapshot(id, now-duration, userID, userFilter, clients)
+			if input.Group == models.APIUsageGroupUserAndUserAgent && agentFilter == "" {
+				rows = slices.Grow(rows, len(clients))
+			}
+			for _, client := range clients {
+				agent := client.agent
 				if agentFilter != "" && !strings.Contains(strings.ToLower(agent), agentFilter) {
 					continue
 				}
-				key := rowKey{user: userID, agent: agent}
-				if input.Group == models.APIUsageGroupUser {
-					key.agent = ""
+				// Each snapshot already has one total per user/client pair.
+				row := models.APIUsageRow{
+					UserID: userID, Username: username, UserAgent: agent,
+					Requests:              client.requests,
+					ProcessingTimeSeconds: client.elapsed.Seconds(),
 				}
-				if input.Group == models.APIUsageGroupUserAgent {
-					key.user = ""
+				report.Requests += client.requests
+				totalTime += client.elapsed
+				var key string
+				switch input.Group {
+				case models.APIUsageGroupUser:
+					key = userID
+					row.UserAgent = ""
+				case models.APIUsageGroupUserAgent:
+					key = agent
+					row.UserID, row.Username = "", ""
+				default:
+					rows = append(rows, row)
+					continue
 				}
-				row := grouped[key]
-				row.UserID, row.UserAgent = key.user, key.agent
-				if key.user != "" {
-					row.Username = username
+				if index, ok := groups[key]; ok {
+					rows[index].Requests += row.Requests
+					rows[index].ProcessingTimeSeconds += row.ProcessingTimeSeconds
+				} else {
+					groups[key] = len(rows)
+					rows = append(rows, row)
 				}
-				row.Requests++
-				row.ProcessingTimeSeconds += call.elapsed.Seconds()
-				grouped[key] = row
-				report.Requests++
-				totalTime += call.elapsed
 			}
 		}
 	}
 
-	rows := make([]models.APIUsageRow, 0, len(grouped))
-	for _, row := range grouped {
-		rows = append(rows, row)
-	}
 	slices.SortFunc(rows, func(a, b models.APIUsageRow) int {
 		return cmp.Or(cmp.Compare(b.Requests, a.Requests), strings.Compare(a.UserID, b.UserID), strings.Compare(a.UserAgent, b.UserAgent))
 	})
@@ -110,16 +118,30 @@ func normalizeUsageFilter(filter *string) string {
 	return strings.ToLower(strings.TrimSpace(*filter))
 }
 
-func (s *usageShard) snapshot(id uuid.UUID, cutoff, now time.Duration, userID, filter string, scratch []apiCall) (string, []apiCall) {
+type clientUsage struct {
+	agent    string
+	requests int
+	elapsed  time.Duration
+}
+
+func (s *usageShard) snapshot(id uuid.UUID, cutoff time.Duration, userID, filter string, scratch []clientUsage) (string, []clientUsage) {
 	scratch = scratch[:0]
 	s.Lock()
 	defer s.Unlock()
-	name := s.names[id]
-	if filter != "" && !strings.Contains(strings.ToLower(name), filter) && !strings.Contains(userID, filter) {
-		return name, scratch
+	u := s.users[id]
+	if u == nil || (filter != "" && !strings.Contains(strings.ToLower(u.name), filter) && !strings.Contains(userID, filter)) {
+		return "", scratch
 	}
-	calls := s.users[id]
-	first := sort.Search(len(calls), func(i int) bool { return calls[i].at > cutoff })
-	last := first + sort.Search(len(calls)-first, func(i int) bool { return calls[first+i].at > now })
-	return name, append(scratch, calls[first:last]...)
+	scratch = slices.Grow(scratch, len(u.clients))
+	for agent, buckets := range u.clients {
+		client := clientUsage{agent: agent}
+		for _, b := range recentBuckets(buckets, cutoff) {
+			client.requests += b.requests
+			client.elapsed += time.Duration(b.elapsed.Load())
+		}
+		if client.requests > 0 {
+			scratch = append(scratch, client)
+		}
+	}
+	return u.name, scratch
 }
