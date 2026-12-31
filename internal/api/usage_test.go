@@ -26,6 +26,7 @@ func TestUsageAcrossClients(t *testing.T) {
 	id := uuid.Nil
 	request := func(client string) *http.Request {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		r.Header.Set("Origin", "https://client.example")
 		r.Header.Set(auth.APIKeyHeader, "key")
 		r.Header.Set("User-Agent", "fallback")
 		r.Header.Set("Api-User-Agent", client)
@@ -60,6 +61,9 @@ func TestUsageAcrossClients(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, request("stash/v1"))
+	if got := w.Header().Get("Access-Control-Expose-Headers"); got != "Retry-After" {
+		t.Fatalf("expected Retry-After exposed to browser clients, got %q", got)
+	}
 	if w.Code != 429 || w.Header().Get("Retry-After") != "60" {
 		t.Fatal(w.Code, w.Header())
 	}

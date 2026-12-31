@@ -26,6 +26,7 @@ func usageMiddleware(t *usage.Tracker) func(http.Handler) http.Handler {
 				bucket, retry := t.Admit(u.ID, u.Name, client)
 				if retry > 0 {
 					seconds := int64((retry-1)/time.Second) + 1
+					w.Header().Add("Access-Control-Expose-Headers", "Retry-After")
 					w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
 					http.Error(w, "API rate limit exceeded", http.StatusTooManyRequests)
 					return

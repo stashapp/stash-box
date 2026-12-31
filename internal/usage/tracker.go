@@ -24,6 +24,11 @@ func (b *Bucket) Finish(start time.Time) {
 	b.elapsed.Add(int64(time.Since(start)))
 }
 
+const (
+	maxNamedClients = 128
+	overflowClient  = "(Other clients)"
+)
+
 type userUsage struct {
 	name    string
 	clients map[string][]*Bucket
@@ -103,6 +108,13 @@ func (t *Tracker) Admit(id uuid.UUID, username, client string) (*Bucket, time.Du
 	}
 	u.name = username
 	buckets := u.clients[client]
+	if buckets == nil && len(u.clients) >= maxNamedClients {
+		// The reserved overflow row doesn't consume a named client slot.
+		overflow := u.clients[overflowClient]
+		if overflow == nil || len(u.clients) > maxNamedClients {
+			client, buckets = overflowClient, overflow
+		}
+	}
 	minute := now.Truncate(time.Minute)
 	if len(buckets) == 0 || buckets[len(buckets)-1].minute != minute {
 		// Avoid retaining the entire backing string of a client identifier.

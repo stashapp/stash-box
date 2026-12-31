@@ -107,6 +107,47 @@ func TestUsageCleanupPreservesLongerQuota(t *testing.T) {
 	})
 }
 
+func TestClientOverflow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tracker, err := NewTracker([]string{"1m"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := uuid.Nil
+		for i := range maxNamedClients {
+			tracker.Admit(id, "alice", strconv.Itoa(i))
+		}
+		time.Sleep(time.Minute)
+		for i := range 1000 {
+			b, _ := tracker.Admit(id, "alice", "extra-"+strconv.Itoa(i))
+			b.Finish(time.Now().Add(-time.Second))
+		}
+		tracker.Admit(id, "alice", "0")
+		report, err := tracker.Report(t.Context(), Query{Page: 1, PerPage: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Count != maxNamedClients+1 || report.Requests != maxNamedClients+1001 || len(report.Rows) != 2 {
+			t.Fatalf("unexpected totals: %+v", report)
+		}
+		if row := report.Rows[0]; row.UserAgent != overflowClient || row.Requests != 1000 || row.ProcessingTime != 1000*time.Second {
+			t.Fatalf("unexpected overflow: %+v", row)
+		}
+		if row := report.Rows[1]; row.UserAgent != "0" || row.Requests != 2 {
+			t.Fatalf("existing client lost: %+v", row)
+		}
+		time.Sleep(time.Minute)
+		tracker.prune()
+		for i := range maxNamedClients {
+			tracker.Admit(id, "alice", strconv.Itoa(i))
+		}
+		clients := tracker.shards[0].users[id].clients
+		if len(clients) != maxNamedClients+1 || clients[strconv.Itoa(maxNamedClients-1)] == nil {
+			t.Fatal("expired client slots were not reused")
+		}
+	})
+}
+
 func TestConcurrentUsageQuota(t *testing.T) {
 	tracker, err := NewTracker(nil, []string{"10/h"})
 	if err != nil {
@@ -201,8 +242,9 @@ func BenchmarkUsageReportDistinctClients(b *testing.B) {
 		b.Fatal(err)
 	}
 	const clients = 100_000
-	id := uuid.Nil
 	for i := range clients {
+		user := i / maxNamedClients
+		id := uuid.UUID{byte(user), byte(user >> 8)}
 		tracker.Admit(id, "", "client-"+strconv.Itoa(i))
 	}
 	input := Query{Group: GroupUserAndUserAgent, Page: 1, PerPage: 25}

@@ -220,7 +220,10 @@ You can access the GraphQL playground at `host:port/playground`, and the GraphQL
 When either feature is enabled, API-key requests to GraphQL require a stable client
 name encoded as valid UTF-8 (1–512 bytes). Send it in `Api-User-Agent` or
 `User-Agent`. The former takes precedence. Clients that send the same identifier
-are counted together.
+are counted together. Reports retain up to 128 named clients per account.
+Additional identifiers share the reserved `(Other clients)` row, including
+their request counts and processing time. Cleanup frees slots when named
+clients age out of the longest reporting window.
 
 Both features are opt-in. Omit a list or leave it empty to disable that feature.
 The example below enables both. Periods accept Go durations such as `15m` and `2h`.
