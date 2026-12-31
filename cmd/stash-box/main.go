@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/pflag"
 	"github.com/stashapp/stash-box/frontend"
@@ -31,9 +33,8 @@ func main() {
 	// Initialize logger
 	logger.Init(config.GetLogFile(), config.GetUserLogFile(), config.GetLogOut(), config.GetLogLevel())
 
-	cleanup := logger.InitTracer()
-	//nolint:errcheck
-	defer cleanup(context.Background())
+	shutdown := logger.InitTelemetry()
+	defer shutdown()
 
 	api.InitializeSession()
 
@@ -58,12 +59,9 @@ func main() {
 		panic(err)
 	}
 
-	blockForever()
-}
-
-func blockForever() {
-	c := make(chan struct{})
-	<-c
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	<-ctx.Done()
 }
 
 // bootstrapAdminFromEnv creates an ADMIN user from STASH_BOX_BOOTSTRAP_ADMIN_*

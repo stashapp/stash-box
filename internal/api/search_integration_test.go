@@ -4,9 +4,11 @@ package api_test
 
 import (
 	"os"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/99designs/gqlgen/client"
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -154,6 +156,110 @@ func TestSearchPerformerByNonExistentID(t *testing.T) {
 func TestSearchSceneByTerm(t *testing.T) {
 	pt := createSearchTestRunner(t)
 	pt.testSearchSceneByTerm()
+}
+
+func TestSearchRejectsOversizedPage(t *testing.T) {
+	s := createSearchTestRunner(t)
+	for _, tc := range []struct {
+		field, term, param string
+	}{
+		{"searchScenes", "https://example.org/shared", "per_page"},
+		{"searchPerformers", "https://example.org/shared", "per_page"},
+		{"searchScenes", "scene", "limit"},
+		{"searchPerformers", "performer", "limit"},
+		{"searchScene", "scene", "limit"},
+		{"searchPerformer", "performer", "limit"},
+		{"searchTag", uuid.Nil.String(), "limit"},
+		{"searchStudio", uuid.Nil.String(), "limit"},
+	} {
+		t.Run(tc.field+"/"+tc.param, func(t *testing.T) {
+			query := `{ ` + tc.field + `(term: "` + tc.term + `", ` + tc.param + `: 101) { __typename } }`
+			var response map[string]any
+			err := s.client.Post(query, &response)
+			require.ErrorContains(t, err, tc.param+" must be at most 100")
+		})
+	}
+}
+
+func TestSearchURLPagination(t *testing.T) {
+	s := createSearchTestRunner(t)
+	site, err := s.createTestSite(&models.SiteCreateInput{
+		Name:       s.generateSiteName(),
+		ValidTypes: []models.ValidSiteTypeEnum{models.ValidSiteTypeEnumScene, models.ValidSiteTypeEnumPerformer},
+	})
+	require.NoError(t, err)
+	urls := []models.URL{{URL: "https://example.org/Shared", SiteID: site.ID}}
+	var scenes, performers []string
+	for range 3 {
+		scene, err := s.createTestScene(&models.SceneCreateInput{
+			Title: new(s.generateSceneName()), Date: "2026-01-02", Urls: urls,
+		})
+		require.NoError(t, err)
+		scenes = append(scenes, scene.ID)
+		performer, err := s.createTestPerformer(&models.PerformerCreateInput{
+			Name: s.generatePerformerName(), Urls: urls,
+		})
+		require.NoError(t, err)
+		performers = append(performers, performer.ID)
+	}
+	slices.Sort(scenes)
+	slices.Sort(performers)
+
+	const query = `query SearchByURL($page: Int!) {
+		searchScenes(term: "https://example.org/shared", page: $page, per_page: 2) {
+			count
+			items: scenes { id }
+		}
+		searchPerformers(term: "https://example.org/shared", page: $page, per_page: 2) {
+			count
+			items: performers { id }
+		}
+	}`
+	type result struct {
+		Count int
+		Items []struct{ ID string }
+	}
+	for page := 1; page <= 3; page++ {
+		var response struct{ SearchScenes, SearchPerformers result }
+		require.NoError(t, s.client.Post(query, &response, client.Var("page", page)))
+		check := func(got result, ids []string) {
+			t.Helper()
+			require.Equal(t, len(ids), got.Count)
+			want := ids[min((page-1)*2, len(ids)):min(page*2, len(ids))]
+			require.Len(t, got.Items, len(want))
+			for i, id := range want {
+				require.Equal(t, id, got.Items[i].ID)
+			}
+		}
+		check(response.SearchScenes, scenes)
+		check(response.SearchPerformers, performers)
+	}
+}
+
+func TestSearchScenesMaxPageSize(t *testing.T) {
+	s := createSearchTestRunner(t)
+	term := "paginationprobe"
+	for range 101 {
+		_, err := s.createTestScene(&models.SceneCreateInput{Title: &term, Date: "2026-01-02"})
+		require.NoError(t, err)
+	}
+
+	first, err := s.resolver.Query().SearchScenes(s.ctx, term, nil, nil, new(100))
+	require.NoError(t, err)
+	require.Len(t, first.SearchResults.Scenes, 100)
+	require.Equal(t, 101, first.SearchResults.Count)
+
+	second, err := s.resolver.Query().SearchScenes(s.ctx, term, nil, new(2), new(100))
+	require.NoError(t, err)
+	require.Len(t, second.SearchResults.Scenes, 1)
+	require.Equal(t, 101, second.SearchResults.Count)
+	for _, scene := range first.SearchResults.Scenes {
+		require.NotEqual(t, scene.ID, second.SearchResults.Scenes[0].ID)
+	}
+
+	legacy, err := s.resolver.Query().SearchScene(s.ctx, term, new(100))
+	require.NoError(t, err)
+	require.Len(t, legacy, 100)
 }
 
 func TestSearchSceneByID(t *testing.T) {

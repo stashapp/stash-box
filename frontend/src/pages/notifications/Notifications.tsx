@@ -17,19 +17,40 @@ import { Notification } from "./Notification";
 
 const PER_PAGE = 20;
 
+const getUnreadOnly = (key?: string) => {
+  try {
+    return !!key && localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+};
+
 const Notifications: FC = () => {
   const { user } = useCurrentUser();
+  const unreadKey = user && `stash-box.notifications.unreadOnly.${user.id}`;
   const { page, setPage } = usePagination();
   const [params, setParams] = useQueryParams({
     notification: { name: "notification", type: "string", default: "all" },
-    unread: { name: "unread", type: "string", default: "false" },
+    unread: {
+      name: "unread",
+      type: "boolean",
+      default: getUnreadOnly(unreadKey),
+    },
   });
   const notification = resolveEnum(
     NotificationEnum,
     params.notification,
     undefined,
   );
-  const unread = params.unread === "true";
+
+  const setUnreadOnly = (checked: boolean) => {
+    setParams("unread", checked);
+    try {
+      if (unreadKey) localStorage.setItem(unreadKey, String(checked));
+    } catch {
+      // The URL still tracks the filter when storage is unavailable.
+    }
+  };
 
   const { data: unreadNotificationsCount } = useUnreadNotificationsCount();
   const [markNotificationsRead, { loading: markingRead }] =
@@ -38,7 +59,7 @@ const Notifications: FC = () => {
     input: {
       page,
       per_page: PER_PAGE,
-      unread_only: unread,
+      unread_only: params.unread,
       type: notification,
     },
   });
@@ -110,10 +131,8 @@ const Notifications: FC = () => {
               <Form.Check
                 className="mt-2"
                 type="switch"
-                defaultChecked={unread}
-                onChange={(e) =>
-                  setParams("unread", e.currentTarget.checked.toString())
-                }
+                checked={params.unread}
+                onChange={(e) => setUnreadOnly(e.currentTarget.checked)}
               />
             </Form.Group>
           </>

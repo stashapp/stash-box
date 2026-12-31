@@ -28,8 +28,8 @@ func NewSite(queries *queries.Queries, withTxn queries.WithTxnFunc) *Site {
 }
 
 // WithTxn executes a function within a transaction
-func (s *Site) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Site) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 // Create creates a new site
@@ -43,7 +43,7 @@ func (s *Site) Create(ctx context.Context, input models.SiteCreateInput) (*model
 	newSite.ID = id
 
 	var site *models.Site
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbSite, err := tx.CreateSite(ctx, converter.SiteToCreateParams(newSite))
 		site = converter.SiteToModelPtr(dbSite)
 
@@ -63,7 +63,7 @@ func (s *Site) Create(ctx context.Context, input models.SiteCreateInput) (*model
 // Update updates an existing site
 func (s *Site) Update(ctx context.Context, input models.SiteUpdateInput) (*models.Site, error) {
 	var site *models.Site
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbSite, err := tx.GetSite(ctx, input.ID)
 		if err != nil {
 			return err
@@ -124,7 +124,7 @@ func (s *Site) CreateCategory(ctx context.Context, input models.SiteCategoryCrea
 	params := converter.SiteCategoryCreateInputToCreateParams(input)
 
 	var category queries.SiteCategory
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		var err error
 		category, err = tx.CreateSiteCategory(ctx, params)
 		return err
@@ -135,7 +135,7 @@ func (s *Site) CreateCategory(ctx context.Context, input models.SiteCategoryCrea
 
 func (s *Site) UpdateCategory(ctx context.Context, input models.SiteCategoryUpdateInput) (*models.SiteCategory, error) {
 	var category queries.SiteCategory
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingCategory, err := tx.FindSiteCategory(ctx, input.ID)
 		if err != nil {
 			return err
@@ -151,7 +151,7 @@ func (s *Site) UpdateCategory(ctx context.Context, input models.SiteCategoryUpda
 }
 
 func (s *Site) DeleteCategory(ctx context.Context, input models.SiteCategoryDestroyInput) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		return tx.DeleteSiteCategory(ctx, input.ID)
 	})
 }

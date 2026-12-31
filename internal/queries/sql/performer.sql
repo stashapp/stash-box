@@ -66,12 +66,15 @@ WHERE (
      ))
 );
 
--- name: FindPerformersByURL :many
-SELECT P.*
-FROM performers P
-JOIN performer_urls PU ON PU.performer_id = P.id
-WHERE LOWER(PU.url) = LOWER(sqlc.narg('url'))
-LIMIT sqlc.arg('limit');
+-- name: FindPerformersByURL :one
+WITH matches AS (
+    SELECT DISTINCT performer_id AS id
+    FROM performer_urls
+    WHERE LOWER(url) = LOWER(sqlc.arg('url')::text)
+)
+SELECT COUNT(*) AS total,
+       ARRAY(SELECT id FROM matches ORDER BY id LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset'))::uuid[] AS ids
+FROM matches;
 
 -- Performer aliases
 

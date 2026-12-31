@@ -27,6 +27,7 @@ type PostgresConfig struct {
 type OTelConfig struct {
 	Endpoint   string  `mapstructure:"endpoint"`
 	TraceRatio float64 `mapstructure:"trace_ratio"`
+	Logs       bool    `mapstructure:"logs"`
 }
 
 type ImageResizeConfig struct {

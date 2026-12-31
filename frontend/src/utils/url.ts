@@ -14,3 +14,18 @@ export const cleanURL = (
     return match.join("");
   }
 };
+
+export const getSafeRedirect = (redirect: string | null): string => {
+  if (!redirect) return "/";
+
+  try {
+    const { origin, protocol } = window.location;
+    const url = new URL(redirect, origin);
+    if (url.origin !== origin || url.protocol !== protocol) return "/";
+
+    // Keep the origin so a path beginning with // stays a path on navigation.
+    return url.href;
+  } catch {
+    return "/";
+  }
+};

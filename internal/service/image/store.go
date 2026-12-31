@@ -144,7 +144,7 @@ func (s *Image) storeFile(ctx context.Context, file []byte, p storeParams) (*mod
 	}
 
 	var result *models.Image
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		var insertErr error
 		result, insertErr = p.insert(ctx, tx, output, original)
 		if insertErr != nil {
@@ -212,7 +212,7 @@ func (p storeParams) insert(ctx context.Context, tx *queries.Queries, output, or
 func (s *Image) checkCommit(ctx context.Context, id uuid.UUID, pending map[uuid.UUID]*models.Image) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		if err := tx.LockImageWrite(ctx, id); err != nil {
 			return err
 		}
