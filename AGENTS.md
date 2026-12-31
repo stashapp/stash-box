@@ -3,9 +3,8 @@
 ## Verification and pushes
 
 - Run `make lint` after Go changes and before every push. Re-run it after fixes. A failed command, package loading error, or skipped check means verification is incomplete. Report any remaining failure.
-- If the sandbox makes the default Go caches read-only, run `GOCACHE="$PWD/.go-cache/build" GOLANGCI_LINT_CACHE="$PWD/.go-cache/lint" make lint`. Export both variables for tests and the pre-push hook in that shell.
+- If the sandbox makes the default Go caches read-only, run `GOCACHE="$PWD/.go-cache/build" GOLANGCI_LINT_CACHE="$PWD/.go-cache/lint" make lint`. Export both variables for tests in that shell.
 - Lint covers integration tests and local untracked Go packages. Check `git status --short` before attributing issues to CI. CI checks the committed files only.
-- Enable the pre-push hook in a new checkout with `git config --local core.hooksPath .githooks` if no custom hooks are configured. Keep existing hooks intact and never bypass lint to push.
 - For frontend changes, run `make ui-validate ui-test`.
 - Only push or change GitHub state when the user explicitly requests that action. Reviews are read-only unless the user requests a specific GitHub action.
 

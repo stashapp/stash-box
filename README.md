@@ -191,7 +191,7 @@ otel:
 * [golangci-lint](https://golangci-lint.run/) - Linter aggregator
     * Install the version pinned in [`.golangci-lint-version`](.golangci-lint-version). Follow the [installation instructions](https://golangci-lint.run/usage/install/) for your platform.
     * For a project-local installation, place the release binary at `.go-cache/golangci-lint-<version>` using the same version. The Makefile prefers this binary over the one on your PATH.
-    * Run `make lint` before pushing. To enable the pre-push hook in this clone, run `git config --local core.hooksPath .githooks`. If you already use custom hooks, add `make lint` to your existing pre-push hook instead.
+    * Run `make lint` before pushing.
 * [PNPM](https://pnpm.io/installation) - PNPM package manager
 
 ## Commands

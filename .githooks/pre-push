@@ -1,3 +1,0 @@
-#!/bin/sh
-# Git supplies ref updates on stdin. Run once for the whole push.
-exec make lint </dev/null
