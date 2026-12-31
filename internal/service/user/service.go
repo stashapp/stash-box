@@ -335,11 +335,12 @@ func (s *User) Delete(ctx context.Context, input models.UserDestroyInput) error 
 			return err
 		}
 
-		if err := tx.DeleteUser(ctx, input.ID); err != nil {
+		// Deleting the user clears edits.user_id via ON DELETE SET NULL.
+		if err := tx.CancelUserEdits(ctx, uuid.NullUUID{UUID: input.ID, Valid: true}); err != nil {
 			return err
 		}
 
-		return tx.CancelUserEdits(ctx, uuid.NullUUID{UUID: input.ID, Valid: true})
+		return tx.DeleteUser(ctx, input.ID)
 	})
 
 	if err == nil {
