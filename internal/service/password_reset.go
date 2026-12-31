@@ -33,7 +33,7 @@ func (f *Factory) RequestPasswordReset(ctx context.Context, input models.ResetPa
 	}()
 }
 
-// WaitForPasswordResets drains outstanding deliveries before shutdown.
+// WaitForPasswordResets lets integration tests wait for background deliveries.
 func (f *Factory) WaitForPasswordResets() {
 	if err := f.resets.Acquire(context.Background(), maxConcurrentResets); err == nil {
 		f.resets.Release(maxConcurrentResets)

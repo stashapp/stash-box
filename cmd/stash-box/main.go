@@ -62,7 +62,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	<-ctx.Done()
-	fac.WaitForPasswordResets()
 }
 
 // bootstrapAdminFromEnv creates an ADMIN user from STASH_BOX_BOOTSTRAP_ADMIN_*
