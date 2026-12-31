@@ -2,10 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gofrs/uuid"
 
+	"github.com/stashapp/stash-box/internal/email"
 	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/pkg/logger"
 )
 
 func (r *mutationResolver) UserCreate(ctx context.Context, input models.UserCreateInput) (*models.User, error) {
@@ -26,8 +29,13 @@ func (r *mutationResolver) RegenerateAPIKey(ctx context.Context, userID *uuid.UU
 }
 
 func (r *mutationResolver) ResetPassword(ctx context.Context, input models.ResetPasswordInput) (bool, error) {
-	err := r.services.User().ResetPassword(ctx, input)
-	return err == nil, err
+	// Delivery failures and cooldowns must not reveal whether an account exists.
+	if err := r.services.User().ResetPassword(ctx, input); err != nil {
+		if _, cooldown := errors.AsType[*email.CooldownError](err); !cooldown {
+			logger.Error("Password reset request failed")
+		}
+	}
+	return true, nil
 }
 
 func (r *mutationResolver) ChangePassword(ctx context.Context, input models.UserChangePasswordInput) (bool, error) {

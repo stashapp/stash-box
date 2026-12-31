@@ -766,20 +766,31 @@ func TestEmailCooldown(t *testing.T) {
 	u, err := asAdmin(t).createTestUser(nil, roles)
 	require.NoError(t, err)
 	s := createTestRunner(t, u, roles)
-	const cooldownError = "an email was recently sent to this address, please wait a few minutes before trying again"
-
-	resetPassword := func() error {
+	resetPassword := func(address string) {
+		t.Helper()
 		var resp struct{ ResetPassword bool }
-		return s.client.Post(`mutation($input: ResetPasswordInput!) { resetPassword(input: $input) }`, &resp,
-			client.Var("input", map[string]string{"email": u.Email}))
+		err := s.client.Post(`mutation($input: ResetPasswordInput!) { resetPassword(input: $input) }`, &resp,
+			client.Var("input", map[string]string{"email": address}))
+		require.NoError(t, err)
+		require.True(t, resp.ResetPassword)
 	}
-	require.NoError(t, resetPassword())
-	assert.ErrorContains(t, resetPassword(), cooldownError)
 
-	// the cooldown is shared by every email sent to the address
+	// Delivery errors must give the same response and leave the next send eligible.
+	from := config.C.EmailFrom
+	config.C.EmailFrom = "invalid sender"
+	resetPassword(u.Email)
+	config.C.EmailFrom = from
+
+	for range 2 {
+		resetPassword(u.Email)
+		resetPassword("unknown-" + u.Email)
+	}
+
+	// Only the signed-in owner sees the remaining wait for their current address.
 	var resp struct{ RequestChangeEmail string }
 	err = s.client.Post(`mutation { requestChangeEmail }`, &resp)
-	assert.ErrorContains(t, err, cooldownError)
+	require.Error(t, err)
+	assert.Regexp(t, `Please wait [0-9m]+s before trying again`, err.Error())
 }
 
 func TestDestroyUserCancelsOnlyPendingEdits(t *testing.T) {

@@ -10,6 +10,15 @@ import (
 	"github.com/stashapp/stash-box/internal/config"
 )
 
+// CooldownError keeps timing details private unless the caller owns the address.
+type CooldownError struct {
+	Wait time.Duration
+}
+
+func (e *CooldownError) Error() string {
+	return "an email was recently sent to this address. Please wait before trying again"
+}
+
 type Manager struct {
 	lastEmailed map[string]time.Time
 }
@@ -20,30 +29,24 @@ func NewManager() *Manager {
 	}
 }
 
-func (m *Manager) validateEmailCooldown(email string) error {
-	m.clearExpired()
-
-	if _, found := m.lastEmailed[email]; found {
-		return errors.New("an email was recently sent to this address, please wait a few minutes before trying again")
+func (m *Manager) validateEmailCooldown(email string, now time.Time) error {
+	cutoff := now.Add(-config.GetEmailCooldown())
+	for address, sent := range m.lastEmailed {
+		if !sent.After(cutoff) {
+			delete(m.lastEmailed, address)
+		}
 	}
 
+	if sent, found := m.lastEmailed[email]; found {
+		remaining := sent.Sub(cutoff)
+		wait := (remaining + time.Second - 1).Truncate(time.Second)
+		return &CooldownError{Wait: wait}
+	}
 	return nil
 }
 
-func (m *Manager) clearExpired() {
-	cd := config.GetEmailCooldown()
-	expireTime := time.Now()
-	expireTime = expireTime.Add(-cd)
-
-	for e, t := range m.lastEmailed {
-		if t.Before(expireTime) {
-			delete(m.lastEmailed, e)
-		}
-	}
-}
-
 func (m *Manager) Send(email, subject, text, html string) error {
-	err := m.validateEmailCooldown(email)
+	err := m.validateEmailCooldown(email, time.Now())
 	if err != nil {
 		return err
 	}
