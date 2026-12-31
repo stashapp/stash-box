@@ -13,6 +13,8 @@ func (r *queryResolver) QueryAPIUsage(ctx context.Context, input models.APIUsage
 		Page: input.Page, PerPage: input.PerPage,
 	}
 	switch input.Group {
+	case models.APIUsageGroupUserAndUserAgent:
+		query.Group = usage.GroupUserAndUserAgent
 	case models.APIUsageGroupUser:
 		query.Group = usage.GroupUser
 	case models.APIUsageGroupUserAgent:
