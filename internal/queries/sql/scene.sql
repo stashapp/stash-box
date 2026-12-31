@@ -48,13 +48,17 @@ SELECT * FROM scenes WHERE (
 )
 AND deleted = FALSE;
 
--- name: FindSceneByURL :many
-SELECT S.*
-FROM scenes S
-JOIN scene_urls SU ON SU.scene_id = S.id
-WHERE LOWER(SU.url) = LOWER(sqlc.narg('url'))
-AND S.deleted = FALSE
-LIMIT sqlc.arg('limit');
+-- name: FindScenesByURL :one
+WITH matches AS (
+    SELECT DISTINCT S.id
+    FROM scenes S
+    JOIN scene_urls SU ON SU.scene_id = S.id
+    WHERE LOWER(SU.url) = LOWER(sqlc.arg('url')::text)
+      AND S.deleted = FALSE
+)
+SELECT COUNT(*) AS total,
+       ARRAY(SELECT id FROM matches ORDER BY id LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset'))::uuid[] AS ids
+FROM matches;
 
 -- name: CountScenesByPerformer :one
 SELECT COUNT(*) FROM scene_performers WHERE performer_id = $1;

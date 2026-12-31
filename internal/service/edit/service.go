@@ -121,7 +121,7 @@ func (s *Edit) DeleteWithAudit(ctx context.Context, input models.DeleteEditInput
 		return fmt.Errorf("no authenticated user found")
 	}
 
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		// Fetch the edit to verify it exists and is closed
 		dbEdit, err := tx.FindEdit(ctx, input.ID)
 		if err != nil {
@@ -203,7 +203,7 @@ func (s *Edit) AmendEdit(ctx context.Context, input models.AmendEditInput) (*mod
 	}
 
 	var updatedEdit *models.Edit
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEdit(ctx, input.ID)
 		if err != nil {
 			return fmt.Errorf("failed to find edit: %w", err)
@@ -314,7 +314,7 @@ func (s *Edit) UpdateComment(ctx context.Context, input models.UpdateEditComment
 	}
 
 	var updated *models.EditComment
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		comment, err := tx.FindEditComment(ctx, input.ID)
 		if err != nil {
 			return fmt.Errorf("failed to find comment: %w", err)
@@ -359,7 +359,7 @@ func (s *Edit) HideComment(ctx context.Context, input models.HideEditCommentInpu
 	}
 
 	var updated *models.EditComment
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		comment, err := tx.FindEditComment(ctx, input.ID)
 		if err != nil {
 			return fmt.Errorf("failed to find comment: %w", err)
@@ -719,7 +719,7 @@ func (s *Edit) CreateSceneEdit(ctx context.Context, input models.SceneEditInput)
 		}
 	}
 
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		p := Scene(ctx, tx, newEdit)
 		inputArgs := utils.Arguments(ctx).Field("input")
 		if err := p.Edit(input, inputArgs, false); err != nil {
@@ -751,7 +751,7 @@ func (s *Edit) UpdateSceneEdit(ctx context.Context, id uuid.UUID, input models.S
 	currentUser := auth.GetCurrentUser(ctx)
 
 	var edit *models.Edit
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
@@ -793,7 +793,7 @@ func (s *Edit) CreateStudioEdit(ctx context.Context, input models.StudioEditInpu
 
 	newEdit := models.NewEdit(UUID, currentUser.ID, models.TargetTypeEnumStudio, input.Edit)
 
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		p := Studio(ctx, tx, newEdit)
 		inputArgs := utils.Arguments(ctx).Field("input")
 		if err := p.Edit(input, inputArgs); err != nil {
@@ -819,7 +819,7 @@ func (s *Edit) UpdateStudioEdit(ctx context.Context, id uuid.UUID, input models.
 	currentUser := auth.GetCurrentUser(ctx)
 
 	var edit *models.Edit
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
@@ -867,7 +867,7 @@ func (s *Edit) CreateTagEdit(ctx context.Context, input models.TagEditInput) (*m
 
 	newEdit := models.NewEdit(UUID, currentUser.ID, models.TargetTypeEnumTag, input.Edit)
 
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		p := Tag(ctx, tx, newEdit)
 		inputArgs := utils.Arguments(ctx).Field("input")
 		if err := p.Edit(input, inputArgs); err != nil {
@@ -893,7 +893,7 @@ func (s *Edit) UpdateTagEdit(ctx context.Context, id uuid.UUID, input models.Tag
 	currentUser := auth.GetCurrentUser(ctx)
 
 	var edit *models.Edit
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
@@ -935,7 +935,7 @@ func (s *Edit) CreatePerformerEdit(ctx context.Context, input models.PerformerEd
 
 	newEdit := models.NewEdit(UUID, currentUser.ID, models.TargetTypeEnumPerformer, input.Edit)
 
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		p := Performer(ctx, tx, newEdit)
 		inputArgs := utils.Arguments(ctx).Field("input")
 		if err := p.Edit(input, inputArgs, false); err != nil {
@@ -967,7 +967,7 @@ func (s *Edit) UpdatePerformerEdit(ctx context.Context, id uuid.UUID, input mode
 	currentUser := auth.GetCurrentUser(ctx)
 
 	var edit *models.Edit
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err
@@ -1002,7 +1002,7 @@ func (s *Edit) CreateComment(ctx context.Context, input models.EditCommentInput)
 	}
 
 	var comment *models.EditComment
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		currentUser := auth.GetCurrentUser(ctx)
 		text, err := linkCommentEntities(ctx, tx, input.Comment)
 		if err != nil {

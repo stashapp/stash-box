@@ -18,6 +18,7 @@ import (
 	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
+	queryhelper "github.com/stashapp/stash-box/internal/service/query"
 )
 
 // Scene handles scene-related operations
@@ -39,8 +40,8 @@ func NewScene(queries *queries.Queries, withTxn queries.WithTxnFunc, index *sear
 }
 
 // WithTxn executes a function within a transaction
-func (s *Scene) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Scene) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 func (s *Scene) RefreshPopularityAllTime(ctx context.Context) error {
@@ -67,12 +68,14 @@ func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUI
 	return s.queries.SceneChangelog(ctx, since, afterID, limit)
 }
 
-func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {
-	scenes, err := s.queries.FindSceneByURL(ctx, queries.FindSceneByURLParams{
-		Url:   &url,
-		Limit: int32(limit),
+func (s *Scene) FindByURL(ctx context.Context, url string, p queryhelper.PageParams) (*models.SceneQuery, error) {
+	result, err := s.queries.FindScenesByURL(ctx, queries.FindScenesByURLParams{
+		Url: url, Limit: p.Limit, Offset: p.Offset,
 	})
-	return converter.ScenesToModels(scenes), err
+	if err != nil {
+		return nil, err
+	}
+	return s.searchPage(ctx, result.Ids, int(result.Total))
 }
 
 func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerprints [][]models.FingerprintQueryInput) ([][]*models.Scene, error) {
@@ -147,7 +150,10 @@ func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit in
 	if err != nil {
 		return nil, err
 	}
-	ids := result.IDs
+	return s.searchPage(ctx, result.IDs, result.Count)
+}
+
+func (s *Scene) searchPage(ctx context.Context, ids []uuid.UUID, count int) (*models.SceneQuery, error) {
 	scenePtrs, errs := s.LoadIds(ctx, ids)
 	for _, err := range errs {
 		if err != nil {
@@ -164,7 +170,7 @@ func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit in
 	return &models.SceneQuery{
 		SearchResults: &models.SceneSearchResults{
 			Scenes: scenes,
-			Count:  result.Count,
+			Count:  count,
 		},
 	}, nil
 }
@@ -325,7 +331,7 @@ func (s *Scene) Create(ctx context.Context, input models.SceneCreateInput) (*mod
 	newScene.ID = id
 
 	var scene models.Scene
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbScene, err := tx.CreateScene(ctx, converter.SceneToCreateParams(newScene))
 		if err != nil {
 			return err
@@ -370,7 +376,7 @@ func (s *Scene) Update(ctx context.Context, input models.SceneUpdateInput) (*mod
 	// Populate scene from the input
 	converter.UpdateSceneFromUpdateInput(&updatedScene, input)
 
-	if err := s.withTxn(func(tx *queries.Queries) error {
+	if err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		scene, err := tx.UpdateScene(ctx, converter.SceneToUpdateParams(updatedScene))
 		if err != nil {
 			return err
@@ -508,7 +514,7 @@ func (s *Scene) SubmitFingerprints(ctx context.Context, inputs []models.Fingerpr
 	currentUserID := auth.GetCurrentUser(ctx).ID
 
 	// Wrap all database operations in a transaction
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		// Batch fetch scenes
 		scenes, err := tx.GetScenes(ctx, sceneIDs)
 		if err != nil {
@@ -610,7 +616,7 @@ func (s *Scene) SubmitFingerprints(ctx context.Context, inputs []models.Fingerpr
 // MoveFingerprintSubmissions returns the users whose submissions were moved, keyed by fingerprint hash.
 func (s *Scene) MoveFingerprintSubmissions(ctx context.Context, input models.MoveFingerprintSubmissionsInput) (map[models.FingerprintHash][]uuid.UUID, error) {
 	movedUsers := make(map[models.FingerprintHash][]uuid.UUID)
-	err := s.withTxn(func(txnQueries *queries.Queries) error {
+	err := s.withTxn(ctx, func(txnQueries *queries.Queries) error {
 		// Validate source scene exists and is not deleted
 		sourceScene, err := txnQueries.FindScene(ctx, input.SourceSceneID)
 		if err != nil {
@@ -675,7 +681,7 @@ func (s *Scene) MoveFingerprintSubmissions(ctx context.Context, input models.Mov
 }
 
 func (s *Scene) DeleteFingerprintSubmissions(ctx context.Context, input models.DeleteFingerprintSubmissionsInput) error {
-	return s.withTxn(func(txnQueries *queries.Queries) error {
+	return s.withTxn(ctx, func(txnQueries *queries.Queries) error {
 		// Validate scene exists and is not deleted
 		scene, err := txnQueries.FindScene(ctx, input.SceneID)
 		if err != nil {

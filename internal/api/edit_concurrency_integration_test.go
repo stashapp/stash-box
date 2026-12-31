@@ -47,8 +47,8 @@ func TestConcurrentVotesApplyDraftSceneOnce(t *testing.T) {
 	// Both voters enter their transactions before either reads the pending edit.
 	var ready sync.WaitGroup
 	ready.Add(2)
-	racing := edit.NewEdit(queries.New(dbtest.Pool()), func(fn func(*queries.Queries) error) error {
-		return pgx.BeginFunc(t.Context(), dbtest.Pool(), func(tx pgx.Tx) error {
+	racing := edit.NewEdit(queries.New(dbtest.Pool()), func(ctx context.Context, fn func(*queries.Queries) error) error {
+		return pgx.BeginFunc(ctx, dbtest.Pool(), func(tx pgx.Tx) error {
 			ready.Done()
 			ready.Wait()
 			return fn(queries.New(tx))
@@ -124,14 +124,14 @@ func TestCronSkipsEditClosedByVote(t *testing.T) {
 	// Cast the deciding vote between the sweep's candidate query and its lock.
 	voter := asAdmin(t)
 	voted := false
-	sweep := edit.NewEdit(queries.New(pool), func(fn func(*queries.Queries) error) error {
+	sweep := edit.NewEdit(queries.New(pool), func(ctx context.Context, fn func(*queries.Queries) error) error {
 		if !voted {
 			voted = true
 			result, err := dbtest.Factory().Edit().CreateVote(voter.ctx, models.EditVoteInput{ID: id, Vote: models.VoteTypeEnumAccept})
 			require.NoError(t, err)
 			require.True(t, result.Applied)
 		}
-		return pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error { return fn(queries.New(tx)) })
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(queries.New(tx)) })
 	})
 	closed, err := sweep.CloseCompleted(t.Context())
 	require.NoError(t, err)
@@ -146,8 +146,8 @@ func TestApprovalRollsBackWithTransaction(t *testing.T) {
 	admin := asAdmin(t)
 	q := queries.New(dbtest.Pool())
 	abort := errors.New("abort before commit")
-	svc := edit.NewEdit(q, func(fn func(*queries.Queries) error) error {
-		return pgx.BeginFunc(t.Context(), dbtest.Pool(), func(tx pgx.Tx) error {
+	svc := edit.NewEdit(q, func(ctx context.Context, fn func(*queries.Queries) error) error {
+		return pgx.BeginFunc(ctx, dbtest.Pool(), func(tx pgx.Tx) error {
 			inside := queries.New(tx)
 			if err := fn(inside); err != nil {
 				return err

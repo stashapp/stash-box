@@ -85,7 +85,7 @@ type editDecision func(*queries.Queries, *models.Edit) (models.VoteStatusEnum, e
 // lock until both the target changes and the final status have committed.
 func (s *Edit) processEdit(ctx context.Context, id uuid.UUID, decide editDecision) (*models.Edit, error) {
 	var result *models.Edit
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		row, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
 			return err

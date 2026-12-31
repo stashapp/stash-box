@@ -33,7 +33,7 @@ func (s *Image) CleanExpiredImages(ctx context.Context) error {
 
 	for {
 		var ids []uuid.UUID
-		err := s.withTxn(func(tx *queries.Queries) error {
+		err := s.withTxn(ctx, func(tx *queries.Queries) error {
 			var err error
 			ids, err = tx.LockExpiredImages(ctx, opts)
 			if err != nil || len(ids) == 0 {

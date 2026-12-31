@@ -296,53 +296,6 @@ func (q *Queries) FindSceneAppearancesByIds(ctx context.Context, sceneIds []uuid
 	return items, nil
 }
 
-const findSceneByURL = `-- name: FindSceneByURL :many
-SELECT s.id, s.title, s.details, s.studio_id, s.created_at, s.updated_at, s.duration, s.director, s.deleted, s.code, s.date, s.production_date
-FROM scenes S
-JOIN scene_urls SU ON SU.scene_id = S.id
-WHERE LOWER(SU.url) = LOWER($1)
-AND S.deleted = FALSE
-LIMIT $2
-`
-
-type FindSceneByURLParams struct {
-	Url   *string `db:"url" json:"url"`
-	Limit int32   `db:"limit" json:"limit"`
-}
-
-func (q *Queries) FindSceneByURL(ctx context.Context, arg FindSceneByURLParams) ([]Scene, error) {
-	rows, err := q.db.Query(ctx, findSceneByURL, arg.Url, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Scene{}
-	for rows.Next() {
-		var i Scene
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Details,
-			&i.StudioID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Duration,
-			&i.Director,
-			&i.Deleted,
-			&i.Code,
-			&i.Date,
-			&i.ProductionDate,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const findSceneUrlsByIds = `-- name: FindSceneUrlsByIds :many
 SELECT scene_id, url, site_id FROM scene_urls WHERE scene_id = ANY($1::UUID[])
 `
@@ -488,6 +441,37 @@ func (q *Queries) FindScenesByFullFingerprintsWithHash(ctx context.Context, arg 
 		return nil, err
 	}
 	return items, nil
+}
+
+const findScenesByURL = `-- name: FindScenesByURL :one
+WITH matches AS (
+    SELECT DISTINCT S.id
+    FROM scenes S
+    JOIN scene_urls SU ON SU.scene_id = S.id
+    WHERE LOWER(SU.url) = LOWER($3::text)
+      AND S.deleted = FALSE
+)
+SELECT COUNT(*) AS total,
+       ARRAY(SELECT id FROM matches ORDER BY id LIMIT $2 OFFSET $1)::uuid[] AS ids
+FROM matches
+`
+
+type FindScenesByURLParams struct {
+	Offset int32  `db:"offset" json:"offset"`
+	Limit  int32  `db:"limit" json:"limit"`
+	Url    string `db:"url" json:"url"`
+}
+
+type FindScenesByURLRow struct {
+	Total int64       `db:"total" json:"total"`
+	Ids   []uuid.UUID `db:"ids" json:"ids"`
+}
+
+func (q *Queries) FindScenesByURL(ctx context.Context, arg FindScenesByURLParams) (FindScenesByURLRow, error) {
+	row := q.db.QueryRow(ctx, findScenesByURL, arg.Offset, arg.Limit, arg.Url)
+	var i FindScenesByURLRow
+	err := row.Scan(&i.Total, &i.Ids)
+	return i, err
 }
 
 const getScenePerformers = `-- name: GetScenePerformers :many
