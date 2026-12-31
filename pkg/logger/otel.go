@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -20,7 +21,21 @@ import (
 )
 
 // InitTelemetry configures tracing and optional application log export.
-func InitTelemetry() func(context.Context) error {
+// Defer the returned function for normal shutdown. Logrus Fatal skips defers.
+func InitTelemetry() func() {
+	shutdown := initTelemetry()
+	stop := sync.OnceFunc(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdown(ctx); err != nil {
+			log.Printf("Failed to shut down telemetry: %v", err)
+		}
+	})
+	logrus.RegisterExitHandler(stop)
+	return stop
+}
+
+func initTelemetry() func(context.Context) error {
 	otelConfig := config.GetOTelConfig()
 	if otelConfig == nil {
 		return func(context.Context) error { return nil }

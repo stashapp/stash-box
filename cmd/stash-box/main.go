@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"log"
 	"net"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/spf13/pflag"
 	"github.com/stashapp/stash-box/frontend"
@@ -36,13 +34,7 @@ func main() {
 	logger.Init(config.GetLogFile(), config.GetUserLogFile(), config.GetLogOut(), config.GetLogLevel())
 
 	shutdown := logger.InitTelemetry()
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := shutdown(ctx); err != nil {
-			log.Printf("Failed to shut down telemetry: %v", err)
-		}
-	}()
+	defer shutdown()
 
 	api.InitializeSession()
 
