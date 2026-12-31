@@ -1,13 +1,13 @@
 #import "../fragments/ImageFragment.gql"
 #import "../fragments/SearchPerformerFragment.gql"
 query SearchAll($term: String!, $limit: Int = 5) {
-  searchPerformers(term: $term, limit: $limit) {
+  searchPerformers(term: $term, per_page: $limit) {
     count
     performers {
       ...SearchPerformerFragment
     }
   }
-  searchScenes(term: $term, limit: $limit) {
+  searchScenes(term: $term, per_page: $limit) {
     count
     scenes {
       id

@@ -18,6 +18,7 @@ import (
 	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
+	queryhelper "github.com/stashapp/stash-box/internal/service/query"
 )
 
 // Scene handles scene-related operations
@@ -67,12 +68,14 @@ func (s *Scene) Changelog(ctx context.Context, since time.Time, afterID uuid.UUI
 	return s.queries.SceneChangelog(ctx, since, afterID, limit)
 }
 
-func (s *Scene) FindByURL(ctx context.Context, url string, limit int) ([]models.Scene, error) {
-	scenes, err := s.queries.FindSceneByURL(ctx, queries.FindSceneByURLParams{
-		Url:   &url,
-		Limit: int32(limit),
+func (s *Scene) FindByURL(ctx context.Context, url string, p queryhelper.PageParams) (*models.SceneQuery, error) {
+	result, err := s.queries.FindScenesByURL(ctx, queries.FindScenesByURLParams{
+		Url: url, Limit: p.Limit, Offset: p.Offset,
 	})
-	return converter.ScenesToModels(scenes), err
+	if err != nil {
+		return nil, err
+	}
+	return s.searchPage(ctx, result.Ids, int(result.Total))
 }
 
 func (s *Scene) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerprints [][]models.FingerprintQueryInput) ([][]*models.Scene, error) {
@@ -147,7 +150,10 @@ func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit in
 	if err != nil {
 		return nil, err
 	}
-	ids := result.IDs
+	return s.searchPage(ctx, result.IDs, result.Count)
+}
+
+func (s *Scene) searchPage(ctx context.Context, ids []uuid.UUID, count int) (*models.SceneQuery, error) {
 	scenePtrs, errs := s.LoadIds(ctx, ids)
 	for _, err := range errs {
 		if err != nil {
@@ -164,7 +170,7 @@ func (s *Scene) SearchScenesWithCount(ctx context.Context, term string, limit in
 	return &models.SceneQuery{
 		SearchResults: &models.SceneSearchResults{
 			Scenes: scenes,
-			Count:  result.Count,
+			Count:  count,
 		},
 	}, nil
 }

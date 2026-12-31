@@ -16,6 +16,7 @@ import (
 	"github.com/stashapp/stash-box/internal/search"
 	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/internal/service/loadutil"
+	queryhelper "github.com/stashapp/stash-box/internal/service/query"
 )
 
 // Performer handles performer-related operations
@@ -379,6 +380,11 @@ func (s *Performer) FindExistingPerformers(ctx context.Context, input models.Que
 }
 
 func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int, page *int, perPage *int, filter *models.PerformerSearchFilter) (*models.PerformerQuery, error) {
+	p, err := queryhelper.SearchPagination(limit, page, perPage)
+	if err != nil {
+		return nil, err
+	}
+
 	trimmedQuery := strings.TrimSpace(term)
 	performerID, err := uuid.FromString(trimmedQuery)
 	if err == nil {
@@ -395,31 +401,19 @@ func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int
 		}, errutil.IgnoreNotFound(err)
 	}
 
-	searchLimit := 10
-	searchOffset := 0
-
-	if perPage != nil && *perPage > 0 {
-		searchLimit = *perPage
-	} else if limit != nil && *limit > 0 {
-		searchLimit = *limit
-	}
-
-	if page != nil && *page > 1 {
-		searchOffset = (*page - 1) * searchLimit
-	}
-
 	if url := strings.ToLower(trimmedQuery); strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-		rows, err := s.queries.FindPerformersByURL(ctx, queries.FindPerformersByURLParams{
-			Url:   &url,
-			Limit: int32(searchLimit),
+		result, err := s.queries.FindPerformersByURL(ctx, queries.FindPerformersByURLParams{
+			Url: url, Limit: p.Limit, Offset: p.Offset,
 		})
-		performers := converter.PerformersToModels(rows)
+		if err != nil {
+			return nil, err
+		}
 		return &models.PerformerQuery{
 			SearchResults: &models.PerformerSearchResults{
-				Performers: performers,
-				Count:      len(performers),
+				IDs:   result.Ids,
+				Count: int(result.Total),
 			},
-		}, err
+		}, nil
 	}
 
 	var filterGender *string
@@ -430,7 +424,7 @@ func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int
 		}
 	}
 
-	r, err := s.index.Search(ctx, search.Performer, trimmedQuery, searchLimit, searchOffset, filterGender)
+	r, err := s.index.Search(ctx, search.Performer, trimmedQuery, int(p.Limit), int(p.Offset), filterGender)
 	if err != nil {
 		return nil, err
 	}
