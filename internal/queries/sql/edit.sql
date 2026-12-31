@@ -22,7 +22,8 @@ DELETE FROM edits WHERE id = $1;
 SELECT * FROM edits WHERE id = $1;
 
 -- name: CancelUserEdits :exec
-UPDATE edits SET status = 'CANCELED', updated_at = NOW() WHERE user_id = $1;
+UPDATE edits SET status = 'CANCELED', closed_at = NOW(), updated_at = NOW()
+WHERE user_id = $1 AND status = 'PENDING';
 
 -- name: FindPendingPerformerCreation :many
 SELECT * FROM edits

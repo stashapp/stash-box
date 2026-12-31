@@ -13,7 +13,8 @@ import (
 )
 
 const cancelUserEdits = `-- name: CancelUserEdits :exec
-UPDATE edits SET status = 'CANCELED', updated_at = NOW() WHERE user_id = $1
+UPDATE edits SET status = 'CANCELED', closed_at = NOW(), updated_at = NOW()
+WHERE user_id = $1 AND status = 'PENDING'
 `
 
 func (q *Queries) CancelUserEdits(ctx context.Context, userID uuid.NullUUID) error {

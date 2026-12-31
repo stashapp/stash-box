@@ -714,3 +714,34 @@ func TestNewUser(t *testing.T) {
 	pt := createUserTestRunner(t)
 	pt.testNewUser()
 }
+
+func TestDestroyUserCancelsOnlyPendingEdits(t *testing.T) {
+	admin := asAdmin(t)
+	roles := []models.RoleEnum{models.RoleEnumEdit}
+	u, err := admin.createTestUser(nil, roles)
+	require.NoError(t, err)
+	owner := createTestRunner(t, u, roles)
+	pending, err := owner.createTestSceneEdit(models.OperationEnumCreate, nil, nil)
+	require.NoError(t, err)
+	other, err := owner.createTestSceneEdit(models.OperationEnumCreate, nil, nil)
+	require.NoError(t, err)
+	accepted, err := admin.resolver.Mutation().ApproveEdit(admin.ctx, models.ApproveEditInput{ID: other.ID})
+	require.NoError(t, err)
+	require.True(t, accepted.Applied)
+
+	_, err = admin.resolver.Mutation().UserDestroy(admin.ctx, models.UserDestroyInput{ID: u.ID})
+	require.NoError(t, err)
+
+	canceled, err := admin.resolver.Query().FindEdit(admin.ctx, pending.ID)
+	require.NoError(t, err)
+	require.False(t, canceled.UserID.Valid)
+	require.Equal(t, models.VoteStatusEnumCanceled.String(), canceled.Status)
+	require.NotNil(t, canceled.ClosedAt)
+	require.False(t, canceled.Applied)
+
+	closed, err := admin.resolver.Query().FindEdit(admin.ctx, accepted.ID)
+	require.NoError(t, err)
+	require.Equal(t, accepted.Status, closed.Status)
+	require.Equal(t, accepted.ClosedAt, closed.ClosedAt)
+	require.True(t, closed.Applied)
+}
