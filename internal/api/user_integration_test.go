@@ -760,27 +760,26 @@ func startMailServer(t *testing.T) {
 	}()
 }
 
-func (s *userTestRunner) testEmailCooldown() {
-	startMailServer(s.t)
+func TestEmailCooldown(t *testing.T) {
+	startMailServer(t)
+	roles := []models.RoleEnum{models.RoleEnumRead}
+	u, err := asAdmin(t).createTestUser(nil, roles)
+	require.NoError(t, err)
+	s := createTestRunner(t, u, roles)
 	const cooldownError = "an email was recently sent to this address, please wait a few minutes before trying again"
 
 	resetPassword := func() error {
 		var resp struct{ ResetPassword bool }
 		return s.client.Post(`mutation($input: ResetPasswordInput!) { resetPassword(input: $input) }`, &resp,
-			client.Var("input", map[string]string{"email": userDB.read.Email}))
+			client.Var("input", map[string]string{"email": u.Email}))
 	}
-	require.NoError(s.t, resetPassword())
-	assert.ErrorContains(s.t, resetPassword(), cooldownError)
+	require.NoError(t, resetPassword())
+	assert.ErrorContains(t, resetPassword(), cooldownError)
 
 	// the cooldown is shared by every email sent to the address
 	var resp struct{ RequestChangeEmail string }
-	err := s.client.Post(`mutation { requestChangeEmail }`, &resp)
-	assert.ErrorContains(s.t, err, cooldownError)
-}
-
-func TestEmailCooldown(t *testing.T) {
-	pt := &userTestRunner{testRunner: *asRead(t)}
-	pt.testEmailCooldown()
+	err = s.client.Post(`mutation { requestChangeEmail }`, &resp)
+	assert.ErrorContains(t, err, cooldownError)
 }
 
 func TestDestroyUserCancelsOnlyPendingEdits(t *testing.T) {
