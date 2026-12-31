@@ -380,6 +380,11 @@ func (s *Performer) FindExistingPerformers(ctx context.Context, input models.Que
 }
 
 func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int, page *int, perPage *int, filter *models.PerformerSearchFilter) (*models.PerformerQuery, error) {
+	p, err := queryhelper.SearchPagination(limit, page, perPage)
+	if err != nil {
+		return nil, err
+	}
+
 	trimmedQuery := strings.TrimSpace(term)
 	performerID, err := uuid.FromString(trimmedQuery)
 	if err == nil {
@@ -396,20 +401,19 @@ func (s *Performer) SearchPerformer(ctx context.Context, term string, limit *int
 		}, errutil.IgnoreNotFound(err)
 	}
 
-	p := queryhelper.SearchPagination(limit, page, perPage)
-
 	if url := strings.ToLower(trimmedQuery); strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-		rows, err := s.queries.FindPerformersByURL(ctx, queries.FindPerformersByURLParams{
-			Url:   &url,
-			Limit: p.Limit,
+		result, err := s.queries.FindPerformersByURL(ctx, queries.FindPerformersByURLParams{
+			Url: url, Limit: p.Limit, Offset: p.Offset,
 		})
-		performers := converter.PerformersToModels(rows)
+		if err != nil {
+			return nil, err
+		}
 		return &models.PerformerQuery{
 			SearchResults: &models.PerformerSearchResults{
-				Performers: performers,
-				Count:      len(performers),
+				IDs:   result.Ids,
+				Count: int(result.Total),
 			},
-		}, err
+		}, nil
 	}
 
 	var filterGender *string

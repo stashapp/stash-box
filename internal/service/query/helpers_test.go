@@ -47,21 +47,33 @@ func TestSearchPagination(t *testing.T) {
 		{"legacy limit", new(15), new(2), nil, PageParams{Limit: 15, Offset: 15}},
 		{"nonpositive per_page falls back to limit", new(20), nil, new(-1), PageParams{Limit: 20}},
 		{"per_page takes precedence", new(500), new(3), new(12), PageParams{Limit: 12, Offset: 24}},
-		{"cap per_page before offset", new(5), new(3), new(75000), PageParams{Limit: 100, Offset: 200}},
-		{"cap legacy limit before offset", new(75000), new(2), nil, PageParams{Limit: 100, Offset: 100}},
+		{"maximum page size", nil, new(3), new(100), PageParams{Limit: 100, Offset: 200}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, SearchPagination(tt.limit, tt.page, tt.perPage))
+			got, err := SearchPagination(tt.limit, tt.page, tt.perPage)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
+
+	_, err := SearchPagination(new(5), nil, new(101))
+	assert.EqualError(t, err, "per_page must be at most 100")
+	_, err = SearchPagination(new(101), nil, new(0))
+	assert.EqualError(t, err, "limit must be at most 100")
 }
 
 func TestSearchLimit(t *testing.T) {
-	assert.Equal(t, 10, SearchLimit(nil))
-	assert.Equal(t, 0, SearchLimit(new(0)))
-	assert.Equal(t, 42, SearchLimit(new(42)))
-	assert.Equal(t, 100, SearchLimit(new(75000)))
+	for _, tt := range []struct {
+		limit *int
+		want  int
+	}{{nil, 10}, {new(0), 0}, {new(42), 42}, {new(100), 100}} {
+		got, err := SearchLimit(tt.limit)
+		assert.NoError(t, err)
+		assert.Equal(t, tt.want, got)
+	}
+	_, err := SearchLimit(new(101))
+	assert.EqualError(t, err, "limit must be at most 100")
 }
 
 func TestApplyPaginationNormalizes(t *testing.T) {

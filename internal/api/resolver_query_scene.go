@@ -85,6 +85,11 @@ func (r *queryResolver) SearchScenes(ctx context.Context, term string, limit *in
 }
 
 func (r *queryResolver) searchScenes(ctx context.Context, term string, limit *int, page *int, perPage *int) (*models.SceneQuery, error) {
+	p, err := queryhelper.SearchPagination(limit, page, perPage)
+	if err != nil {
+		return nil, err
+	}
+
 	trimmedQuery := strings.TrimSpace(term)
 	sceneID, err := uuid.FromString(trimmedQuery)
 	if err == nil {
@@ -101,16 +106,8 @@ func (r *queryResolver) searchScenes(ctx context.Context, term string, limit *in
 		}, err
 	}
 
-	p := queryhelper.SearchPagination(limit, page, perPage)
-
 	if strings.HasPrefix(trimmedQuery, "https://") || strings.HasPrefix(trimmedQuery, "http://") {
-		scenes, err := r.services.Scene().FindByURL(ctx, trimmedQuery, int(p.Limit))
-		return &models.SceneQuery{
-			SearchResults: &models.SceneSearchResults{
-				Scenes: scenes,
-				Count:  len(scenes),
-			},
-		}, err
+		return r.services.Scene().FindByURL(ctx, trimmedQuery, p)
 	}
 
 	return r.services.Scene().SearchScenesWithCount(ctx, trimmedQuery, int(p.Limit), int(p.Offset))

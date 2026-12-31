@@ -50,6 +50,11 @@ func (r *queryResolver) QueryTags(ctx context.Context, input models.TagQueryInpu
 }
 
 func (r *queryResolver) SearchTag(ctx context.Context, term string, limit *int) ([]models.Tag, error) {
+	searchLimit, err := queryhelper.SearchLimit(limit)
+	if err != nil {
+		return nil, err
+	}
+
 	trimmedQuery := strings.TrimSpace(term)
 	tagID, err := uuid.FromString(trimmedQuery)
 	if err == nil {
@@ -61,5 +66,5 @@ func (r *queryResolver) SearchTag(ctx context.Context, term string, limit *int) 
 		return tags, err
 	}
 
-	return r.services.Tag().SearchTags(ctx, trimmedQuery, queryhelper.SearchLimit(limit))
+	return r.services.Tag().SearchTags(ctx, trimmedQuery, searchLimit)
 }

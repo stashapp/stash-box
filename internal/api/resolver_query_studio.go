@@ -29,6 +29,11 @@ func (r *queryResolver) QueryStudios(ctx context.Context, input models.StudioQue
 }
 
 func (r *queryResolver) SearchStudio(ctx context.Context, term string, limit *int) ([]models.Studio, error) {
+	searchLimit, err := queryhelper.SearchLimit(limit)
+	if err != nil {
+		return nil, err
+	}
+
 	s := r.services.Studio()
 
 	id := parseUUID(term)
@@ -41,5 +46,5 @@ func (r *queryResolver) SearchStudio(ctx context.Context, term string, limit *in
 		return studios, err
 	}
 
-	return s.Search(ctx, term, queryhelper.SearchLimit(limit))
+	return s.Search(ctx, term, searchLimit)
 }

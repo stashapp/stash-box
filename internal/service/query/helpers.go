@@ -51,27 +51,37 @@ func Pagination(page, perPage int) PageParams {
 }
 
 // SearchPagination prefers a positive per_page over the legacy limit argument.
-func SearchPagination(limit, page, perPage *int) PageParams {
+func SearchPagination(limit, page, perPage *int) (PageParams, error) {
 	size := defaultSearchLimit
 	if perPage != nil && *perPage > 0 {
+		if *perPage > MaxPerPage {
+			return PageParams{}, fmt.Errorf("per_page must be at most %d", MaxPerPage)
+		}
 		size = *perPage
 	} else if limit != nil && *limit > 0 {
-		size = *limit
+		var err error
+		size, err = SearchLimit(limit)
+		if err != nil {
+			return PageParams{}, err
+		}
 	}
 
 	number := 1
 	if page != nil {
 		number = *page
 	}
-	return Pagination(number, size)
+	return Pagination(number, size), nil
 }
 
-// SearchLimit caps limit-only searches while preserving explicit zero limits.
-func SearchLimit(limit *int) int {
+// SearchLimit validates limit-only searches while preserving explicit zero limits.
+func SearchLimit(limit *int) (int, error) {
 	if limit == nil {
-		return defaultSearchLimit
+		return defaultSearchLimit, nil
 	}
-	return min(*limit, MaxPerPage)
+	if *limit > MaxPerPage {
+		return 0, fmt.Errorf("limit must be at most %d", MaxPerPage)
+	}
+	return *limit, nil
 }
 
 // ApplyPagination applies normalized pagination to a query with default values
