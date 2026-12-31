@@ -6893,7 +6893,7 @@ type Scene {
   tags: [Tag!]!
   images: [Image!]!
   performers: [PerformerAppearance!]!
-  fingerprints(is_submitted: Boolean = False): [Fingerprint!]!
+  fingerprints(is_submitted: Boolean = false): [Fingerprint!]!
   duration: Int
   director: String
   code: String
@@ -7034,7 +7034,7 @@ input SceneQueryInput {
   """Filter by favorited entity"""
   favorites: FavoriteFilter
   """Filter to scenes with fingerprints submitted by the user"""
-  has_fingerprint_submissions: Boolean = False
+  has_fingerprint_submissions: Boolean = false
 
   page: Int! = 1
   per_page: Int! = 25
@@ -35693,7 +35693,7 @@ func (ec *executionContext) unmarshalInputSceneQueryInput(ctx context.Context, o
 	}
 
 	if _, present := asMap["has_fingerprint_submissions"]; !present {
-		asMap["has_fingerprint_submissions"] = "False"
+		asMap["has_fingerprint_submissions"] = false
 	}
 	if _, present := asMap["page"]; !present {
 		asMap["page"] = 1

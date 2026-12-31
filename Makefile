@@ -64,7 +64,7 @@ generate-ui:
 	cd frontend && pnpm generate
 
 generate-sqlc:
-	sqlc generate
+	go tool sqlc generate
 
 generate-goverter:
 	go run github.com/jmattheis/goverter/cmd/goverter gen ./internal/converter/gen
