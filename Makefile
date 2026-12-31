@@ -112,12 +112,8 @@ fix:
 	go fix -tags=integration ./...
 
 # Shared by local lint and GitHub Actions.
-GOLANGCI_LINT_VERSION := 2.16.0
+GOLANGCI_LINT_VERSION := $(file <.golangci-lint-version)
 GOLANGCI_LINT := $(or $(wildcard .go-cache/golangci-lint-$(GOLANGCI_LINT_VERSION)),golangci-lint)
-
-.PHONY: lint-version
-lint-version:
-	@echo $(GOLANGCI_LINT_VERSION)
 
 # Runs golangci-lint and checks for Go modernizations without changing files.
 lint:
