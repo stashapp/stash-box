@@ -8,6 +8,7 @@ import {
 } from "src/graphql";
 import { createHref, isStudio, isStudioEdit } from "src/utils";
 import StudioForm from "./studioForm";
+import { mergeStudioEditAliases } from "./studioForm/aliases";
 
 type EditUpdate = NonNullable<EditUpdateQuery["findEdit"]>;
 
@@ -50,6 +51,10 @@ export const StudioEditUpdate: FC<{ edit: EditUpdate }> = ({ edit }) => {
   };
 
   const studioName = edit?.target?.name ?? edit.details?.name;
+  const initialAliases = mergeStudioEditAliases(
+    edit.target?.aliases,
+    edit.details,
+  );
 
   return (
     <div>
@@ -63,7 +68,7 @@ export const StudioEditUpdate: FC<{ edit: EditUpdate }> = ({ edit }) => {
       <hr />
       <StudioForm
         studio={edit.target}
-        initial={edit.details}
+        initial={{ ...edit.details, aliases: initialAliases }}
         callback={doUpdate}
         saving={saving}
       />
