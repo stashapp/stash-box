@@ -73,10 +73,6 @@ func (m *mutator) CreateComment(userID uuid.UUID, comment *string) error {
 	return nil
 }
 
-type editApplyer interface {
-	apply() error
-}
-
 func urlCompare(subject []models.URL, against []models.URL) (added []models.URL, missing []models.URL) {
 	for _, s := range subject {
 		newMod := true

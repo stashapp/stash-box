@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	CancelUserEdits(ctx context.Context, userID uuid.NullUUID) error
 	ClearScenePerformerAlias(ctx context.Context, arg ClearScenePerformerAliasParams) error
+	ClosePendingEdit(ctx context.Context, arg ClosePendingEditParams) (Edit, error)
 	CompleteImageFileDeletions(ctx context.Context, dollar_1 []uuid.UUID) error
 	CountNotificationsByUser(ctx context.Context, arg CountNotificationsByUserParams) (int64, error)
 	CountScenesByPerformer(ctx context.Context, performerID uuid.UUID) (int64, error)
@@ -169,6 +170,7 @@ type Querier interface {
 	FindDraftsByUser(ctx context.Context, userID uuid.UUID) ([]Draft, error)
 	FindEdit(ctx context.Context, id uuid.UUID) (Edit, error)
 	FindEditComment(ctx context.Context, id uuid.UUID) (EditComment, error)
+	FindEditForUpdate(ctx context.Context, id uuid.UUID) (Edit, error)
 	FindEditsByImageID(ctx context.Context, dollar_1 uuid.UUID) ([]Edit, error)
 	FindExistingPerformers(ctx context.Context, arg FindExistingPerformersParams) ([]Performer, error)
 	FindExistingScenes(ctx context.Context, arg FindExistingScenesParams) ([]Scene, error)
@@ -270,6 +272,8 @@ type Querier interface {
 	GetEditPerformerPiercings(ctx context.Context, id uuid.UUID) ([]GetEditPerformerPiercingsRow, error)
 	GetEditPerformerTattoos(ctx context.Context, id uuid.UUID) ([]GetEditPerformerTattoosRow, error)
 	GetEditTargetID(ctx context.Context, id uuid.UUID) (GetEditTargetIDRow, error)
+	// Run after locking the edit, so the snapshot includes votes committed while waiting.
+	GetEditVoteTally(ctx context.Context, editID uuid.UUID) (GetEditVoteTallyRow, error)
 	GetEditVotes(ctx context.Context, editID uuid.UUID) ([]EditVote, error)
 	GetEditVotesByEditIDs(ctx context.Context, editIds []uuid.UUID) ([]EditVote, error)
 	GetEditsByIds(ctx context.Context, dollar_1 []uuid.UUID) ([]Edit, error)
