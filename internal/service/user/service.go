@@ -5,9 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -392,11 +390,6 @@ func (s *User) RegenerateAPIKey(ctx context.Context, userID *uuid.UUID) (string,
 }
 
 func (s *User) ResetPassword(ctx context.Context, input models.ResetPasswordInput) error {
-	// Include database and SMTP work in the delay so normal delivery time
-	// doesn't add a visible delay only for registered addresses.
-	delay := time.After(time.Duration(500+rand.Intn(1000)) * time.Millisecond)
-	defer func() { <-delay }()
-
 	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		u, err := tx.FindUserByEmail(ctx, input.Email)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -660,7 +653,7 @@ func (s *User) RequestChangeEmail(ctx context.Context) (models.UserChangeEmailSt
 		return email.ConfirmOldEmail(ctx, tx, *fullUser, s.emailMgr)
 	})
 
-	if cooldown, ok := errors.AsType[*email.CooldownError](err); ok {
+	if cooldown, ok := errors.AsType[*email.CooldownError](err); ok && cooldown.Wait > 0 {
 		return models.UserChangeEmailStatusError, fmt.Errorf("an email was recently sent to this address. Please wait %s before trying again", cooldown.Wait)
 	}
 	if err != nil {

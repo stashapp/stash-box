@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
+	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service/user"
 	"github.com/stretchr/testify/assert"
@@ -721,7 +724,7 @@ func TestNewUser(t *testing.T) {
 }
 
 // startMailServer accepts and discards all mail, and configures it as the email host.
-func startMailServer(t *testing.T) {
+func startMailServer(t *testing.T, onMessage func()) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	original := config.C
@@ -744,7 +747,12 @@ func startMailServer(t *testing.T) {
 			inBody := false
 			for lines := bufio.NewScanner(conn); lines.Scan(); {
 				switch line := lines.Text(); {
-				case inBody && line != ".":
+				case inBody:
+					if line == "." {
+						onMessage()
+						inBody = false
+						fmt.Fprint(conn, "250 ok\r\n")
+					}
 				case line == "DATA":
 					inBody = true
 					fmt.Fprint(conn, "354 send body\r\n")
@@ -761,7 +769,20 @@ func startMailServer(t *testing.T) {
 }
 
 func TestEmailCooldown(t *testing.T) {
-	startMailServer(t)
+	var delivered atomic.Int32
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	startMailServer(t, func() {
+		select {
+		case <-release:
+		case <-time.After(5 * time.Second):
+			t.Error("reset response blocked on SMTP delivery")
+		}
+		delivered.Add(1)
+	})
+	wait := dbtest.Factory().WaitForPasswordResets
+	t.Cleanup(wait)
+	t.Cleanup(unblock)
 	roles := []models.RoleEnum{models.RoleEnumRead}
 	u, err := asAdmin(t).createTestUser(nil, roles)
 	require.NoError(t, err)
@@ -779,12 +800,23 @@ func TestEmailCooldown(t *testing.T) {
 	from := config.C.EmailFrom
 	config.C.EmailFrom = "invalid sender"
 	resetPassword(u.Email)
+	wait()
+	require.Zero(t, delivered.Load())
 	config.C.EmailFrom = from
+
+	// The mutation must return even while the server withholds its SMTP acknowledgement.
+	resetPassword(u.Email)
+	unblock()
+	wait()
+	require.EqualValues(t, 1, delivered.Load())
 
 	for range 2 {
 		resetPassword(u.Email)
 		resetPassword("unknown-" + u.Email)
 	}
+
+	wait()
+	require.EqualValues(t, 1, delivered.Load())
 
 	// Only the signed-in owner sees the remaining wait for their current address.
 	var resp struct{ RequestChangeEmail string }

@@ -3,6 +3,7 @@ package email
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/wneessen/go-mail"
@@ -12,24 +13,36 @@ import (
 
 // CooldownError keeps timing details private unless the caller owns the address.
 type CooldownError struct {
-	Wait time.Duration
+	Wait time.Duration // Zero while the first delivery is still in progress.
 }
 
 func (e *CooldownError) Error() string {
+	if e.Wait == 0 {
+		return "an email is already being sent to this address. Please wait before trying again"
+	}
 	return "an email was recently sent to this address. Please wait before trying again"
 }
 
 type Manager struct {
+	mu          sync.Mutex
+	sending     map[string]bool
 	lastEmailed map[string]time.Time
 }
 
 func NewManager() *Manager {
 	return &Manager{
+		sending:     make(map[string]bool),
 		lastEmailed: make(map[string]time.Time),
 	}
 }
 
-func (m *Manager) validateEmailCooldown(email string, now time.Time) error {
+// reserve checks the cooldown and claims the address until delivery finishes.
+func (m *Manager) reserve(email string, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sending[email] {
+		return &CooldownError{}
+	}
 	cutoff := now.Add(-config.GetEmailCooldown())
 	for address, sent := range m.lastEmailed {
 		if !sent.After(cutoff) {
@@ -42,14 +55,23 @@ func (m *Manager) validateEmailCooldown(email string, now time.Time) error {
 		wait := (remaining + time.Second - 1).Truncate(time.Second)
 		return &CooldownError{Wait: wait}
 	}
+	m.sending[email] = true
 	return nil
 }
 
 func (m *Manager) Send(email, subject, text, html string) error {
-	err := m.validateEmailCooldown(email, time.Now())
-	if err != nil {
+	if err := m.reserve(email, time.Now()); err != nil {
 		return err
 	}
+	sent := false
+	defer func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		delete(m.sending, email)
+		if sent {
+			m.lastEmailed[email] = time.Now()
+		}
+	}()
 
 	if len(config.GetMissingEmailSettings()) > 0 {
 		return errors.New("email settings not configured")
@@ -96,8 +118,7 @@ func (m *Manager) Send(email, subject, text, html string) error {
 		return fmt.Errorf("failed to send mail: %w", err)
 	}
 
-	// add to email map
-	m.lastEmailed[email] = time.Now()
+	sent = true
 
 	return nil
 }
