@@ -42,10 +42,6 @@ jobs:
             frontend/pnpm-lock.yaml
             e2e/pnpm-lock.yaml
 
-      - uses: sqlc-dev/setup-sqlc@v5
-        with:
-          sqlc-version: '1.29.0'
-
       - name: Cache go build
         uses: actions/cache@v6
         with:
