@@ -49,7 +49,8 @@ func (s *tagCategoryTestRunner) verifyCreatedTagCategory(input models.TagCategor
 	assert.Equal(s.t, group, models.TagGroupEnumPeople)
 }
 
-func (s *tagCategoryTestRunner) testFindTagCategoryById() {
+func TestFindTagCategoryByID(t *testing.T) {
+	s := createTagCategoryTestRunner(t)
 	createdCategory, err := s.createTestTagCategory(nil)
 	assert.NoError(s.t, err)
 

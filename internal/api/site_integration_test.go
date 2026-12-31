@@ -67,7 +67,7 @@ func (s *siteTestRunner) verifyCreatedSite(input models.SiteCreateInput, site *m
 	assert.Equal(s.t, len(input.ValidTypes), len(site.ValidTypes))
 }
 
-func (s *siteTestRunner) testFindSiteById() {
+func (s *siteTestRunner) testFindSiteByID() {
 	createdSite, err := s.createTestSite(nil)
 	assert.NoError(s.t, err)
 
@@ -313,7 +313,7 @@ func TestCreateSite(t *testing.T) {
 
 func TestFindSiteById(t *testing.T) {
 	st := createSiteTestRunner(t)
-	st.testFindSiteById()
+	st.testFindSiteByID()
 }
 
 func TestQuerySites(t *testing.T) {

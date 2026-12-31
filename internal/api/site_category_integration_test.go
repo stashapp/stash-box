@@ -38,7 +38,7 @@ func (s *siteCategoryTestRunner) testCreateSiteCategory() {
 	assert.Equal(s.t, sortOrder, category.SortOrder)
 }
 
-func (s *siteCategoryTestRunner) testFindSiteCategoryById() {
+func (s *siteCategoryTestRunner) testFindSiteCategoryByID() {
 	createdCategory, err := s.createTestSiteCategory(nil)
 	assert.NoError(s.t, err)
 
@@ -125,7 +125,7 @@ func TestCreateSiteCategory(t *testing.T) {
 
 func TestFindSiteCategoryById(t *testing.T) {
 	pt := createSiteCategoryTestRunner(t)
-	pt.testFindSiteCategoryById()
+	pt.testFindSiteCategoryByID()
 }
 
 func TestUpdateSiteCategory(t *testing.T) {

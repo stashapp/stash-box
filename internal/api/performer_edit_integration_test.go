@@ -56,13 +56,14 @@ func (s *performerEditTestRunner) verifyCreatedPerformerEdit(input models.Perfor
 	s.verifyPerformerEditDetails(input, edit)
 }
 
-func (s *performerEditTestRunner) testFindEditById() {
+func TestFindPerformerEditByID(t *testing.T) {
+	s := createPerformerEditTestRunner(t)
 	createdEdit, err := s.createTestPerformerEdit(models.OperationEnumCreate, nil, nil, nil)
 	assert.NoError(s.t, err)
 
 	editID := createdEdit.ID
 	edit, err := s.resolver.Query().FindEdit(s.ctx, editID)
-	assert.NoError(s.t, err, "Error finding edit: %s")
+	assert.NoError(s.t, err, "Error finding edit")
 	assert.NotNil(s.t, edit, "Did not find edit by id")
 }
 
@@ -879,6 +880,7 @@ func (s *performerTestRunner) testChangeURLSite() {
 	}
 
 	createdPerformer, err := s.createTestPerformer(input)
+	assert.NoError(s.t, err)
 
 	siteTwo, err := s.createTestSite(nil)
 	assert.NoError(s.t, err)

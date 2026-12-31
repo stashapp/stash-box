@@ -3,8 +3,6 @@
 package api_test
 
 import (
-	"database/sql"
-
 	"github.com/gofrs/uuid"
 )
 
@@ -18,51 +16,8 @@ func (c *fieldComparator) strPtrStrPtr(expected *string, actual *string, field s
 		return
 	}
 
-	matched := true
-	if expected == nil || actual == nil {
-		matched = false
-	} else {
-		matched = *expected == *actual
-	}
-
-	if !matched {
+	if expected == nil || actual == nil || *expected != *actual {
 		c.r.fieldMismatch(expected, actual, field)
-	}
-}
-
-func (c *fieldComparator) strPtrNullStr(expected *string, actual sql.NullString, field string) {
-	c.r.t.Helper()
-	if expected == nil && !actual.Valid {
-		return
-	}
-
-	matched := true
-	if expected == nil || !actual.Valid {
-		matched = false
-	} else {
-		matched = *expected == actual.String
-	}
-
-	if !matched {
-		c.r.fieldMismatch(expected, actual.String, field)
-	}
-}
-
-func (c *fieldComparator) strPtrNullUUID(expected *string, actual uuid.NullUUID, field string) {
-	c.r.t.Helper()
-	if expected == nil && !actual.Valid {
-		return
-	}
-
-	matched := true
-	if expected == nil || !actual.Valid {
-		matched = false
-	} else {
-		matched = *expected == actual.UUID.String()
-	}
-
-	if !matched {
-		c.r.fieldMismatch(expected, actual.UUID.String(), field)
 	}
 }
 
@@ -72,14 +27,7 @@ func (c *fieldComparator) intPtrIntPtr(expected *int, actual *int, field string)
 		return
 	}
 
-	matched := true
-	if expected == nil || actual == nil {
-		matched = false
-	} else {
-		matched = *expected == *actual
-	}
-
-	if !matched {
+	if expected == nil || actual == nil || *expected != *actual {
 		c.r.fieldMismatch(expected, actual, field)
 	}
 }
@@ -90,14 +38,7 @@ func (c *fieldComparator) uuidPtrUUIDPtr(expected *uuid.UUID, actual *uuid.UUID,
 		return
 	}
 
-	matched := true
-	if expected == nil || actual == nil {
-		matched = false
-	} else {
-		matched = *expected == *actual
-	}
-
-	if !matched {
+	if expected == nil || actual == nil || *expected != *actual {
 		c.r.fieldMismatch(expected, actual, field)
 	}
 }
@@ -108,14 +49,7 @@ func (c *fieldComparator) uuidPtrNullUUID(expected *uuid.UUID, actual uuid.NullU
 		return
 	}
 
-	matched := true
-	if expected == nil || !actual.Valid {
-		matched = false
-	} else {
-		matched = *expected == actual.UUID
-	}
-
-	if !matched {
+	if expected == nil || !actual.Valid || *expected != actual.UUID {
 		c.r.fieldMismatch(expected, actual.UUID, field)
 	}
 }

@@ -111,9 +111,16 @@ fmt:
 fix:
 	go fix -tags=integration ./...
 
+# Keep this version in sync with .github/workflows/golangci-lint.yml.
+GOLANGCI_LINT_VERSION := 2.16.0
+GOLANGCI_LINT := $(or $(wildcard .go-cache/golangci-lint-$(GOLANGCI_LINT_VERSION)),golangci-lint)
+
 # Runs golangci-lint and checks for Go modernizations without changing files.
 lint:
-	golangci-lint run
+	@$(GOLANGCI_LINT) version --short | grep -Fxq '$(GOLANGCI_LINT_VERSION)' || { \
+		echo "Install golangci-lint v$(GOLANGCI_LINT_VERSION) to match CI." >&2; exit 1; \
+	}
+	$(GOLANGCI_LINT) run
 	go fix -diff -tags=integration ./...
 
 pre-ui:

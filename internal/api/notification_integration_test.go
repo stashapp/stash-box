@@ -328,13 +328,6 @@ func (s *notificationTestRunner) testMarkAllNotificationsRead() {
 	assert.Equal(s.t, len(result.Notifications), 0, "Should have no unread notifications after marking all as read")
 }
 
-// Helper function to create a pointer to a boolean
-//
-//go:fix inline
-func pointerTo[T any](v T) *T {
-	return new(v)
-}
-
 func TestNotificationOnCommentOwnEdit(t *testing.T) {
 	pt := createNotificationTestRunner(t)
 	pt.testNotificationOnCommentOwnEdit()

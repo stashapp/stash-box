@@ -300,7 +300,7 @@ func concurrentCrops(t *testing.T, a, b *models.ImageCropInput) (*models.Image, 
 	before := imageStoreFiles(t)
 	tx, err := pool.Begin(s.ctx)
 	require.NoError(t, err)
-	defer tx.Rollback(s.ctx)
+	defer func() { _ = tx.Rollback(s.ctx) }()
 
 	// Let both uploads reach their first INSERT before either can commit.
 	_, err = tx.Exec(s.ctx, "LOCK TABLE images IN SHARE MODE")

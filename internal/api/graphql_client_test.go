@@ -219,53 +219,6 @@ func (d draftSubmissionStatusOutput) UUID() *uuid.UUID {
 	return &id
 }
 
-type draftEntityOutput struct {
-	Name string  `json:"name"`
-	ID   *string `json:"id"`
-}
-
-type draftFingerprintOutput struct {
-	Hash      string `json:"hash"`
-	Algorithm string `json:"algorithm"`
-	Duration  int    `json:"duration"`
-}
-
-type sceneDraftOutput struct {
-	ID           *string                  `json:"id"`
-	Title        *string                  `json:"title"`
-	Code         *string                  `json:"code"`
-	Details      *string                  `json:"details"`
-	Director     *string                  `json:"director"`
-	URLs         []string                 `json:"urls"`
-	Date         *string                  `json:"date"`
-	Studio       *draftEntityOutput       `json:"studio"`
-	Performers   []draftEntityOutput      `json:"performers"`
-	Tags         []draftEntityOutput      `json:"tags"`
-	Fingerprints []draftFingerprintOutput `json:"fingerprints"`
-}
-
-type performerDraftOutput struct {
-	ID              *string  `json:"id"`
-	Name            string   `json:"name"`
-	Disambiguation  *string  `json:"disambiguation"`
-	Aliases         *string  `json:"aliases"`
-	Gender          *string  `json:"gender"`
-	Birthdate       *string  `json:"birthdate"`
-	Deathdate       *string  `json:"deathdate"`
-	Urls            []string `json:"urls"`
-	Ethnicity       *string  `json:"ethnicity"`
-	Country         *string  `json:"country"`
-	EyeColor        *string  `json:"eye_color"`
-	HairColor       *string  `json:"hair_color"`
-	Height          *string  `json:"height"`
-	Measurements    *string  `json:"measurements"`
-	BreastType      *string  `json:"breast_type"`
-	Tattoos         *string  `json:"tattoos"`
-	Piercings       *string  `json:"piercings"`
-	CareerStartYear *int     `json:"career_start_year"`
-	CareerEndYear   *int     `json:"career_end_year"`
-}
-
 type draftOutput struct {
 	ID      string `json:"id"`
 	Created string `json:"created"`

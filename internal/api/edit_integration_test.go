@@ -231,10 +231,11 @@ func (s *editTestRunner) testDestructiveEditsNotAutoApplied() {
 		createdUser, err := s.createTestUser(nil, []models.RoleEnum{models.RoleEnumVote})
 		assert.NoError(s.t, err)
 		s.ctx = context.WithValue(s.ctx, auth.ContextUser, auth.FromUser(createdUser))
-		s.resolver.Mutation().EditVote(s.ctx, models.EditVoteInput{
+		_, err = s.resolver.Mutation().EditVote(s.ctx, models.EditVoteInput{
 			ID:   createdEdit.ID,
 			Vote: models.VoteTypeEnumAccept,
 		})
+		assert.NoError(s.t, err)
 	}
 
 	updatedEdit, err := s.resolver.Query().FindEdit(s.ctx, createdEdit.ID)

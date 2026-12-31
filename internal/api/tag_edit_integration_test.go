@@ -59,7 +59,8 @@ func (s *tagEditTestRunner) verifyCreatedTagEdit(input models.TagEditDetailsInpu
 	assert.Equal(s.t, *input.CategoryID, *tagDetails.CategoryID)
 }
 
-func (s *tagEditTestRunner) testFindEditById() {
+func TestFindTagEditByID(t *testing.T) {
+	s := createTagEditTestRunner(t)
 	createdEdit, err := s.createTestTagEdit(models.OperationEnumCreate, nil, nil)
 	assert.NoError(s.t, err)
 
