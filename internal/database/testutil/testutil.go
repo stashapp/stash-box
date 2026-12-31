@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/stashapp/stash-box/internal/database"
+	"github.com/stashapp/stash-box/internal/email"
 	"github.com/stashapp/stash-box/internal/service"
 )
 
@@ -61,7 +62,7 @@ func initPostgres(connString string) func() {
 	conn.Close()
 
 	db = database.Initialize(connString)
-	factory = service.NewFactory(db, nil) // nil EmailManager is fine for tests
+	factory = service.NewFactory(db, email.NewManager())
 
 	if err := factory.InitializeSearch(context.Background()); err != nil {
 		panic(err)

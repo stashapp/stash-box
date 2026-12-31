@@ -5,6 +5,7 @@ package api_test
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type sceneTestRunner struct {
@@ -1304,6 +1306,58 @@ func (s *sceneTestRunner) testFindScenesBySceneFingerprintsPhashFuzzy() {
 func TestFindScenesBySceneFingerprintsPhashFuzzy(t *testing.T) {
 	pt := createSceneTestRunner(t)
 	pt.testFindScenesBySceneFingerprintsPhashFuzzy()
+}
+
+func TestFindScenesBySceneFingerprintsAlgorithmIsolation(t *testing.T) {
+	s := createSceneTestRunner(t)
+	original := config.GetPHashDistance()
+	t.Cleanup(func() { config.C.PHashDistance = original })
+
+	hash := models.FingerprintHash(rand.Int64())
+	oshash := models.FingerprintQueryInput{Algorithm: models.FingerprintAlgorithmOshash, Hash: hash}
+	phash := models.FingerprintQueryInput{Algorithm: models.FingerprintAlgorithmPhash, Hash: hash}
+	near := models.FingerprintQueryInput{Algorithm: models.FingerprintAlgorithmPhash, Hash: hash ^ 1}
+	create := func(fp models.FingerprintQueryInput) string {
+		t.Helper()
+		scene, err := s.createTestScene(&models.SceneCreateInput{
+			Date:         "2026-01-02",
+			Fingerprints: []models.FingerprintEditInput{{Algorithm: fp.Algorithm, Hash: fp.Hash, Duration: 1200}},
+		})
+		require.NoError(t, err)
+		return scene.ID
+	}
+	osID, phID := create(oshash), create(near)
+	groups := [][]models.FingerprintQueryInput{{oshash}, {phash}, {oshash, phash, oshash}, {near}}
+	lookup := s.client.findScenesBySceneFingerprints
+
+	config.C.PHashDistance = 0
+	exact, err := lookup(groups)
+	require.NoError(t, err)
+	require.Len(t, exact, len(groups))
+	require.Len(t, exact[0], 1)
+	require.Equal(t, osID, exact[0][0].ID)
+	assert.Empty(t, exact[1], "an exact PHASH lookup must not return an OSHASH match")
+	require.Len(t, exact[2], 1)
+	require.Equal(t, osID, exact[2][0].ID)
+	require.Len(t, exact[3], 1)
+	require.Equal(t, phID, exact[3][0].ID)
+
+	config.C.PHashDistance = 2
+	// Wait for the new PHASH to reach the in-memory index.
+	require.Eventually(t, func() bool {
+		results, err := lookup([][]models.FingerprintQueryInput{{phash}})
+		return err == nil && len(results) == 1 && len(results[0]) == 1 && results[0][0].ID == phID
+	}, time.Second, 5*time.Millisecond)
+
+	batch, err := lookup(groups)
+	require.NoError(t, err)
+	require.Len(t, batch, len(groups))
+	require.Len(t, batch[0], 1)
+	require.Equal(t, osID, batch[0][0].ID)
+	require.Len(t, batch[1], 1)
+	require.Equal(t, phID, batch[1][0].ID)
+	require.Len(t, batch[2], 2)
+	assert.ElementsMatch(t, []string{osID, phID}, []string{batch[2][0].ID, batch[2][1].ID})
 }
 
 func (s *sceneTestRunner) testMoveFingerprintSubmissions() {

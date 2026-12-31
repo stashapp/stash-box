@@ -3,13 +3,21 @@
 package api_test
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"net"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/99designs/gqlgen/client"
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/auth"
+	"github.com/stashapp/stash-box/internal/config"
+	dbtest "github.com/stashapp/stash-box/internal/database/testutil"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service/user"
 	"github.com/stretchr/testify/assert"
@@ -713,4 +721,137 @@ func (s *userTestRunner) testNewUser() {
 func TestNewUser(t *testing.T) {
 	pt := createUserTestRunner(t)
 	pt.testNewUser()
+}
+
+// startMailServer accepts and discards all mail, and configures it as the email host.
+func startMailServer(t *testing.T, onMessage func()) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	original := config.C
+	t.Cleanup(func() {
+		config.C = original
+		listener.Close()
+	})
+	config.C.EmailHost = "127.0.0.1"
+	config.C.EmailPort = listener.Addr().(*net.TCPAddr).Port
+	config.C.EmailFrom = "stash-box@example.com"
+	config.C.EmailTLSMode = "none"
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprint(conn, "220 ready\r\n")
+			inBody := false
+			for lines := bufio.NewScanner(conn); lines.Scan(); {
+				switch line := lines.Text(); {
+				case inBody:
+					if line == "." {
+						onMessage()
+						inBody = false
+						fmt.Fprint(conn, "250 ok\r\n")
+					}
+				case line == "DATA":
+					inBody = true
+					fmt.Fprint(conn, "354 send body\r\n")
+				case line == "QUIT":
+					fmt.Fprint(conn, "221 bye\r\n")
+				default:
+					inBody = false
+					fmt.Fprint(conn, "250 ok\r\n")
+				}
+			}
+			conn.Close()
+		}
+	}()
+}
+
+func TestEmailCooldown(t *testing.T) {
+	var delivered atomic.Int32
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	startMailServer(t, func() {
+		select {
+		case <-release:
+		case <-time.After(5 * time.Second):
+			t.Error("reset response blocked on SMTP delivery")
+		}
+		delivered.Add(1)
+	})
+	wait := dbtest.Factory().User().WaitForPasswordResets
+	t.Cleanup(wait)
+	t.Cleanup(unblock)
+	roles := []models.RoleEnum{models.RoleEnumRead}
+	u, err := asAdmin(t).createTestUser(nil, roles)
+	require.NoError(t, err)
+	s := createTestRunner(t, u, roles)
+	resetPassword := func(address string) {
+		t.Helper()
+		var resp struct{ ResetPassword bool }
+		err := s.client.Post(`mutation($input: ResetPasswordInput!) { resetPassword(input: $input) }`, &resp,
+			client.Var("input", map[string]string{"email": address}))
+		require.NoError(t, err)
+		require.True(t, resp.ResetPassword)
+	}
+
+	// Delivery errors must give the same response and leave the next send eligible.
+	from := config.C.EmailFrom
+	config.C.EmailFrom = "invalid sender"
+	resetPassword(u.Email)
+	wait()
+	require.Zero(t, delivered.Load())
+	config.C.EmailFrom = from
+
+	// The mutation must return even while the server withholds its SMTP acknowledgement.
+	resetPassword(u.Email)
+	unblock()
+	wait()
+	require.EqualValues(t, 1, delivered.Load())
+
+	for range 2 {
+		resetPassword(u.Email)
+		resetPassword("unknown-" + u.Email)
+	}
+
+	wait()
+	require.EqualValues(t, 1, delivered.Load())
+
+	// Only the signed-in owner sees the remaining wait for their current address.
+	var resp struct{ RequestChangeEmail string }
+	err = s.client.Post(`mutation { requestChangeEmail }`, &resp)
+	require.Error(t, err)
+	assert.Regexp(t, `Please wait [0-9m]+s before trying again`, err.Error())
+}
+
+func TestDestroyUserCancelsOnlyPendingEdits(t *testing.T) {
+	admin := asAdmin(t)
+	roles := []models.RoleEnum{models.RoleEnumEdit}
+	u, err := admin.createTestUser(nil, roles)
+	require.NoError(t, err)
+	owner := createTestRunner(t, u, roles)
+	pending, err := owner.createTestSceneEdit(models.OperationEnumCreate, nil, nil)
+	require.NoError(t, err)
+	other, err := owner.createTestSceneEdit(models.OperationEnumCreate, nil, nil)
+	require.NoError(t, err)
+	accepted, err := admin.resolver.Mutation().ApproveEdit(admin.ctx, models.ApproveEditInput{ID: other.ID})
+	require.NoError(t, err)
+	require.True(t, accepted.Applied)
+
+	_, err = admin.resolver.Mutation().UserDestroy(admin.ctx, models.UserDestroyInput{ID: u.ID})
+	require.NoError(t, err)
+
+	canceled, err := admin.resolver.Query().FindEdit(admin.ctx, pending.ID)
+	require.NoError(t, err)
+	require.False(t, canceled.UserID.Valid)
+	require.Equal(t, models.VoteStatusEnumCanceled.String(), canceled.Status)
+	require.NotNil(t, canceled.ClosedAt)
+	require.False(t, canceled.Applied)
+
+	closed, err := admin.resolver.Query().FindEdit(admin.ctx, accepted.ID)
+	require.NoError(t, err)
+	require.Equal(t, accepted.Status, closed.Status)
+	require.Equal(t, accepted.ClosedAt, closed.ClosedAt)
+	require.True(t, closed.Applied)
 }

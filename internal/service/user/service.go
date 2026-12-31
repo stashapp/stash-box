@@ -5,9 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,23 +23,25 @@ import (
 
 // User handles user-related operations
 type User struct {
-	queries  *queries.Queries
-	withTxn  queries.WithTxnFunc
-	emailMgr *email.Manager
+	queries      *queries.Queries
+	withTxn      queries.WithTxnFunc
+	emailMgr     *email.Manager
+	resetLimiter *PasswordResetLimiter
 }
 
 // NewUser creates a new user service
-func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager) *User {
+func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager, resetLimiter *PasswordResetLimiter) *User {
 	return &User{
-		queries:  queries,
-		withTxn:  withTxn,
-		emailMgr: emailMgr,
+		queries:      queries,
+		withTxn:      withTxn,
+		emailMgr:     emailMgr,
+		resetLimiter: resetLimiter,
 	}
 }
 
 // WithTxn executes a function within a transaction
-func (s *User) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *User) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 // Queries
@@ -217,7 +217,7 @@ func (s *User) NewUser(ctx context.Context, emailAddr string, inviteKey *uuid.UU
 
 	var err error
 	var activationKey *uuid.UUID
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		if err := validateExistingEmail(ctx, tx, emailAddr); err != nil {
 			return err
 		}
@@ -248,7 +248,7 @@ func (s *User) NewUser(ctx context.Context, emailAddr string, inviteKey *uuid.UU
 
 func (s *User) Create(ctx context.Context, input models.UserCreateInput) (*models.User, error) {
 	var user *models.User
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		createdUser, err := createUser(ctx, tx, input, true)
 		if createdUser != nil {
 			user = converter.UserToModelPtr(*createdUser)
@@ -261,7 +261,7 @@ func (s *User) Create(ctx context.Context, input models.UserCreateInput) (*model
 
 func (s *User) Update(ctx context.Context, input models.UserUpdateInput) (*models.User, error) {
 	var user queries.User
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingUser, err := tx.FindUser(ctx, input.ID)
 		if err != nil {
 			return err
@@ -313,7 +313,7 @@ func (s *User) Update(ctx context.Context, input models.UserUpdateInput) (*model
 }
 
 func (s *User) Delete(ctx context.Context, input models.UserDestroyInput) error {
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingUser, err := tx.FindUser(ctx, input.ID)
 		if err != nil {
 			return err
@@ -335,11 +335,12 @@ func (s *User) Delete(ctx context.Context, input models.UserDestroyInput) error 
 			return err
 		}
 
-		if err := tx.DeleteUser(ctx, input.ID); err != nil {
+		// Deleting the user clears edits.user_id via ON DELETE SET NULL.
+		if err := tx.CancelUserEdits(ctx, uuid.NullUUID{UUID: input.ID, Valid: true}); err != nil {
 			return err
 		}
 
-		return tx.CancelUserEdits(ctx, uuid.NullUUID{UUID: input.ID, Valid: true})
+		return tx.DeleteUser(ctx, input.ID)
 	})
 
 	if err == nil {
@@ -366,7 +367,7 @@ func (s *User) RegenerateAPIKey(ctx context.Context, userID *uuid.UUID) (string,
 	}
 
 	key := ""
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		user, err := tx.FindUser(ctx, *userID)
 		if err != nil {
 			return fmt.Errorf("error finding user: %w", err)
@@ -391,13 +392,8 @@ func (s *User) RegenerateAPIKey(ctx context.Context, userID *uuid.UUID) (string,
 }
 
 func (s *User) ResetPassword(ctx context.Context, input models.ResetPasswordInput) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		u, err := tx.FindUserByEmail(ctx, input.Email)
-
-		// Sleep between 500-1500ms to avoid leaking email presence
-		n := rand.Intn(1000)
-		time.Sleep(time.Duration(500+n) * time.Millisecond)
-
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		} else if err != nil {
@@ -418,7 +414,7 @@ func (s *User) ChangePassword(ctx context.Context, input models.UserChangePasswo
 	currentUser := auth.GetCurrentUser(ctx)
 
 	if input.ResetKey != nil {
-		return s.withTxn(func(tx *queries.Queries) error {
+		return s.withTxn(ctx, func(tx *queries.Queries) error {
 			return activateResetPassword(ctx, tx, *input.ResetKey, input.NewPassword)
 		})
 	}
@@ -432,14 +428,14 @@ func (s *User) ChangePassword(ctx context.Context, input models.UserChangePasswo
 		return ErrCurrentPasswordIncorrect
 	}
 
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		return changePassword(ctx, tx, currentUser.ID, *input.ExistingPassword, input.NewPassword)
 	})
 }
 
 func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUserInput) (*models.User, error) {
 	var user queries.User
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		token, err := tx.FindUserToken(ctx, input.ActivationKey)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -531,7 +527,7 @@ func (s *User) GenerateInviteCodes(ctx context.Context, input *models.GenerateIn
 
 	currentUser := auth.GetCurrentUser(ctx)
 	var ret []uuid.UUID
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		keys, err := generateInviteKeys(ctx, tx, currentUser.ID, input, requireToken)
 		if err != nil {
 			return err
@@ -555,7 +551,7 @@ func (s *User) GenerateInviteCode(ctx context.Context) (*uuid.UUID, error) {
 	currentUser := auth.GetCurrentUser(ctx)
 
 	var ret *uuid.UUID
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 
 		keys := 1
 		uses := 1
@@ -591,7 +587,7 @@ func (s *User) RescindInviteCode(ctx context.Context, inviteKeyID uuid.UUID) err
 	tokenManagerErr := auth.ValidateManageInvites(ctx)
 
 	currentUser := auth.GetCurrentUser(ctx)
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		userID := currentUser.ID
 
 		// Non-token managers may only rescind their own invite code
@@ -619,7 +615,7 @@ func (s *User) GrantInvite(ctx context.Context, input models.GrantInviteInput) (
 	}
 
 	var ret int
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		count, err := grantInviteTokens(ctx, tx, input.UserID, input.Amount)
 		ret = count
 
@@ -635,7 +631,7 @@ func (s *User) RevokeInvite(ctx context.Context, input models.RevokeInviteInput)
 	}
 
 	var ret int
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		count, err := repealInviteTokens(ctx, tx, input.UserID, input.Amount)
 		ret = count
 
@@ -655,10 +651,13 @@ func (s *User) RequestChangeEmail(ctx context.Context) (models.UserChangeEmailSt
 		return models.UserChangeEmailStatusError, err
 	}
 
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		return email.ConfirmOldEmail(ctx, tx, *fullUser, s.emailMgr)
 	})
 
+	if cooldown, ok := errors.AsType[*email.CooldownError](err); ok && cooldown.Wait > 0 {
+		return models.UserChangeEmailStatusError, fmt.Errorf("an email was recently sent to this address. Please wait %s before trying again", cooldown.Wait)
+	}
 	if err != nil {
 		return models.UserChangeEmailStatusError, err
 	}
@@ -666,7 +665,7 @@ func (s *User) RequestChangeEmail(ctx context.Context) (models.UserChangeEmailSt
 }
 
 func (s *User) ValidateChangeEmail(ctx context.Context, tokenID uuid.UUID, emailAddr string) (models.UserChangeEmailStatus, error) {
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 
 		token, err := tx.FindUserToken(ctx, tokenID)
 		if err != nil {
@@ -699,7 +698,7 @@ func (s *User) ValidateChangeEmail(ctx context.Context, tokenID uuid.UUID, email
 }
 
 func (s *User) ConfirmChangeEmail(ctx context.Context, tokenID uuid.UUID) (models.UserChangeEmailStatus, error) {
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		token, err := tx.FindUserToken(ctx, tokenID)
 		if err != nil {
 			return err
@@ -730,7 +729,7 @@ func (s *User) CreateSystemUsers(ctx context.Context) {
 	var rootPassword string
 	var createdUser *models.User
 
-	err := s.withTxn(func(tx *queries.Queries) error {
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		_, err := tx.FindUserByName(ctx, rootUserName)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			panic(fmt.Errorf("error getting root user: %w", err))

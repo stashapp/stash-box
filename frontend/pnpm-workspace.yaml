@@ -1,5 +1,12 @@
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - react-router@7.18.0 || 7.18.3
+  - minimatch@11.0.7 || 11.0.8
+  - ws@8.23.0
+  - semver@6.3.2 || 7.8.6
+  - vite@8.3.7
+  - parse5@8.1.1
 overrides:
   '@graphql-tools/utils@<12.0.2': ^12.0.2
   minimatch@<11.0.1: ^11.0.1

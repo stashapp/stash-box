@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"math/rand"
+	"time"
 
 	"github.com/gofrs/uuid"
 
@@ -26,8 +28,13 @@ func (r *mutationResolver) RegenerateAPIKey(ctx context.Context, userID *uuid.UU
 }
 
 func (r *mutationResolver) ResetPassword(ctx context.Context, input models.ResetPasswordInput) (bool, error) {
-	err := r.services.User().ResetPassword(ctx, input)
-	return err == nil, err
+	// Keep the response delay independent of account lookup and SMTP.
+	delay := time.Duration(500+rand.Intn(1000)) * time.Millisecond
+	ctx, cancel := context.WithTimeout(ctx, delay)
+	defer cancel()
+	r.services.User().RequestPasswordReset(ctx, input)
+	<-ctx.Done()
+	return true, nil
 }
 
 func (r *mutationResolver) ChangePassword(ctx context.Context, input models.UserChangePasswordInput) (bool, error) {

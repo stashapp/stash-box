@@ -48,13 +48,17 @@ SELECT * FROM scenes WHERE (
 )
 AND deleted = FALSE;
 
--- name: FindSceneByURL :many
-SELECT S.*
-FROM scenes S
-JOIN scene_urls SU ON SU.scene_id = S.id
-WHERE LOWER(SU.url) = LOWER(sqlc.narg('url'))
-AND S.deleted = FALSE
-LIMIT sqlc.arg('limit');
+-- name: FindScenesByURL :one
+WITH matches AS (
+    SELECT DISTINCT S.id
+    FROM scenes S
+    JOIN scene_urls SU ON SU.scene_id = S.id
+    WHERE LOWER(SU.url) = LOWER(sqlc.arg('url')::text)
+      AND S.deleted = FALSE
+)
+SELECT COUNT(*) AS total,
+       ARRAY(SELECT id FROM matches ORDER BY id LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset'))::uuid[] AS ids
+FROM matches;
 
 -- name: CountScenesByPerformer :one
 SELECT COUNT(*) FROM scene_performers WHERE performer_id = $1;
@@ -68,31 +72,32 @@ GROUP BY performer_id;
 -- Scene fingerprints (use fingerprint.sql for most fingerprint operations)
 
 -- name: FindScenesByFullFingerprintsWithHash :many
-SELECT sqlc.embed(scenes), matches.hash FROM (
-    SELECT SFP.scene_id AS id, phash_matches.hash::bigint AS hash
+SELECT sqlc.embed(scenes), matches.hash, matches.algorithm FROM (
+    SELECT SFP.scene_id AS id, phash_matches.hash::bigint AS hash, 'PHASH'::text AS algorithm
     FROM (SELECT unnest(sqlc.arg('fingerprint_ids')::int[]) AS id,
                  unnest(sqlc.arg('targets')::bigint[]) AS hash) phash_matches
     JOIN scene_fingerprints SFP ON SFP.fingerprint_id = phash_matches.id
 
     UNION
 
-    SELECT SFP.scene_id AS id, FP.hash
+    SELECT SFP.scene_id AS id, FP.hash, FP.algorithm
     FROM scene_fingerprints SFP
     JOIN fingerprints FP ON SFP.fingerprint_id = FP.id
     WHERE FP.hash = ANY(sqlc.narg('hashes')::BIGINT[])
+        AND FP.algorithm <> 'PHASH'
         AND sqlc.narg('hashes')::BIGINT[] IS NOT NULL AND array_length(sqlc.narg('hashes')::BIGINT[], 1) > 0
-    GROUP BY SFP.scene_id, FP.hash
+    GROUP BY SFP.scene_id, FP.hash, FP.algorithm
 ) matches
 JOIN scenes ON scenes.id = matches.id AND scenes.deleted = FALSE;
 
 -- name: FindScenesByFingerprintsExactWithHash :many
-SELECT sqlc.embed(scenes), matches.hash FROM (
-    SELECT SFP.scene_id AS id, FP.hash
+SELECT sqlc.embed(scenes), matches.hash, matches.algorithm FROM (
+    SELECT SFP.scene_id AS id, FP.hash, FP.algorithm
     FROM scene_fingerprints SFP
     JOIN fingerprints FP ON SFP.fingerprint_id = FP.id
     WHERE FP.hash = ANY(sqlc.narg('hashes')::BIGINT[])
         AND sqlc.narg('hashes')::BIGINT[] IS NOT NULL AND array_length(sqlc.narg('hashes')::BIGINT[], 1) > 0
-    GROUP BY SFP.scene_id, FP.hash
+    GROUP BY SFP.scene_id, FP.hash, FP.algorithm
 ) matches
 JOIN scenes ON scenes.id = matches.id AND scenes.deleted = FALSE;
 

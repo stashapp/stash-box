@@ -43,8 +43,8 @@ func NewImage(queries *queries.Queries, withTxn queries.WithTxnFunc) *Image {
 }
 
 // WithTxn executes a function within a transaction
-func (s *Image) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Image) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 func (s *Image) Create(ctx context.Context, input models.ImageCreateInput) (*models.Image, error) {
@@ -87,7 +87,7 @@ func (s *Image) Create(ctx context.Context, input models.ImageCreateInput) (*mod
 		return nil, err
 	}
 	var dbImage queries.Image
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		var err error
 		dbImage, err = tx.CreateImage(ctx, queries.CreateImageParams{
 			ID:            id,
@@ -191,7 +191,7 @@ func (s *Image) Update(ctx context.Context, input models.ImageUpdateInput) (*mod
 	previousTypes := typeSetSlice(assigned)
 
 	var dbImage queries.Image
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		var err error
 		dbImage, err = tx.UpdateImage(ctx, queries.UpdateImageParams{
 			ID:            input.ID,
@@ -245,7 +245,7 @@ func (s *Image) SetOrganized(ctx context.Context, input models.ImageSetOrganized
 	}
 
 	var dbImage queries.Image
-	err = s.withTxn(func(tx *queries.Queries) error {
+	err = s.withTxn(ctx, func(tx *queries.Queries) error {
 		var err error
 		dbImage, err = tx.SetImageOrganized(ctx, queries.SetImageOrganizedParams{
 			ID:        input.ID,

@@ -742,59 +742,33 @@ func (q *Queries) FindPerformersByIds(ctx context.Context, dollar_1 []uuid.UUID)
 	return items, nil
 }
 
-const findPerformersByURL = `-- name: FindPerformersByURL :many
-SELECT p.id, p.name, p.disambiguation, p.gender, p.ethnicity, p.country, p.eye_color, p.hair_color, p.height, p.cup_size, p.band_size, p.hip_size, p.waist_size, p.breast_type, p.career_start_year, p.career_end_year, p.created_at, p.updated_at, p.deleted, p.birthdate, p.deathdate
-FROM performers P
-JOIN performer_urls PU ON PU.performer_id = P.id
-WHERE LOWER(PU.url) = LOWER($1)
-LIMIT $2
+const findPerformersByURL = `-- name: FindPerformersByURL :one
+WITH matches AS (
+    SELECT DISTINCT performer_id AS id
+    FROM performer_urls
+    WHERE LOWER(url) = LOWER($1::text)
+)
+SELECT COUNT(*) AS total,
+       ARRAY(SELECT id FROM matches ORDER BY id LIMIT $2 OFFSET $3)::uuid[] AS ids
+FROM matches
 `
 
 type FindPerformersByURLParams struct {
-	Url   *string `db:"url" json:"url"`
-	Limit int32   `db:"limit" json:"limit"`
+	Url    string `db:"url" json:"url"`
+	Limit  int32  `db:"limit" json:"limit"`
+	Offset int32  `db:"offset" json:"offset"`
 }
 
-func (q *Queries) FindPerformersByURL(ctx context.Context, arg FindPerformersByURLParams) ([]Performer, error) {
-	rows, err := q.db.Query(ctx, findPerformersByURL, arg.Url, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Performer{}
-	for rows.Next() {
-		var i Performer
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Disambiguation,
-			&i.Gender,
-			&i.Ethnicity,
-			&i.Country,
-			&i.EyeColor,
-			&i.HairColor,
-			&i.Height,
-			&i.CupSize,
-			&i.BandSize,
-			&i.HipSize,
-			&i.WaistSize,
-			&i.BreastType,
-			&i.CareerStartYear,
-			&i.CareerEndYear,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Deleted,
-			&i.Birthdate,
-			&i.Deathdate,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+type FindPerformersByURLRow struct {
+	Total int64       `db:"total" json:"total"`
+	Ids   []uuid.UUID `db:"ids" json:"ids"`
+}
+
+func (q *Queries) FindPerformersByURL(ctx context.Context, arg FindPerformersByURLParams) (FindPerformersByURLRow, error) {
+	row := q.db.QueryRow(ctx, findPerformersByURL, arg.Url, arg.Limit, arg.Offset)
+	var i FindPerformersByURLRow
+	err := row.Scan(&i.Total, &i.Ids)
+	return i, err
 }
 
 const getPerformerAliases = `-- name: GetPerformerAliases :many

@@ -649,7 +649,7 @@ func (s *sceneEditTestRunner) testSceneEditDeletedImageReturnsNull() {
 	keptURL := "http://example.org/kept.jpg"
 	prunedURL := "http://example.org/pruned.jpg"
 	imgSvc := dbtest.Factory().Image()
-	err := imgSvc.WithTxn(func(q *queries.Queries) error {
+	err := imgSvc.WithTxn(s.ctx, func(q *queries.Queries) error {
 		_, err := q.CreateImage(s.ctx, queries.CreateImageParams{
 			ID: keptID, Url: &keptURL, Width: 100, Height: 100, Checksum: "kept-checksum",
 		})
@@ -672,7 +672,7 @@ func (s *sceneEditTestRunner) testSceneEditDeletedImageReturnsNull() {
 	assert.NoError(s.t, err)
 
 	// prune the image after the edit was created
-	err = imgSvc.WithTxn(func(q *queries.Queries) error {
+	err = imgSvc.WithTxn(s.ctx, func(q *queries.Queries) error {
 		return q.DeleteImage(s.ctx, prunedID)
 	})
 	assert.NoError(s.t, err)

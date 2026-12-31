@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { ROUTE_FORGOT_PASSWORD, ROUTE_REGISTER } from "src/constants/route";
 import { getCredentialsSetting, getPlatformURL } from "src/utils/createClient";
+import { getSafeRedirect } from "src/utils/url";
 import * as yup from "yup";
 
 import "./App.scss";
@@ -52,8 +53,7 @@ const Login: FC = () => {
       credentials: getCredentialsSetting(),
     }).finally(() => setLoading(false));
 
-    const returnURL = decodeURIComponent(redirect ?? "") || "/";
-    if (res.ok) window.location.replace(returnURL);
+    if (res.ok) window.location.replace(getSafeRedirect(redirect));
     else setLoginError("Access denied");
   };
 

@@ -107,12 +107,9 @@ test("invite code with uses=1 cannot be redeemed twice", async ({ browser }) => 
   await ctx.close();
 });
 
-test("email cooldown blocks a second reset-password request within the window", async ({
+test("password resets show the same guidance for repeated and unknown addresses", async ({
   browser,
 }) => {
-  // e2e config sets email_cooldown: 1 second. Fire two requests in rapid
-  // succession and assert the second triggers the cooldown rejection.
-  // (The first should send an email; the second should error out.)
   const username = uniq("cd").toLowerCase().replace(/-/g, "_");
   const email = uniqueEmail(username);
 
@@ -132,49 +129,22 @@ test("email cooldown blocks a second reset-password request within the window", 
   const page = await ctx.newPage();
   const startedAt = Date.now();
 
-  // Request 1 — succeeds.
-  await page.goto("/forgot-password");
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByRole("button", { name: /reset/i }).click();
-  await expect(page.getByText(/password reset|Pasword reset/i)).toBeVisible({
-    timeout: 10_000,
-  });
-  // Wait for the first email so we know the send actually went out (and
-  // primed the cooldown map).
+  async function requestReset(address: string) {
+    await page.goto("/forgot-password");
+    await page.getByPlaceholder("Email").fill(address);
+    await page.getByRole("button", { name: /reset/i }).click();
+    await expect(page.getByText(/please wait before trying again/i)).toBeVisible();
+  }
+
+  await requestReset(email);
   const firstMail = await waitForEmailTo(email, { minReceivedAt: startedAt });
   expect(
     extractLink(firstMail, /https?:\/\/[^\s"<]*\/reset-password[^\s"<]*/i),
   ).toBeTruthy();
 
-  // Request 2 — same email, immediately. Drive via GraphQL to assert the
-  // exact server error rather than relying on the UI's generic "check your
-  // email" toast (which hides cooldown rejections).
-  const ctx2 = await import("@playwright/test").then((m) =>
-    m.request.newContext({
-      baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:9997",
-    }),
-  );
-  const res = await ctx2.post("/graphql", {
-    data: {
-      query: `mutation($input: ResetPasswordInput!) { resetPassword(input: $input) }`,
-      variables: { input: { email } },
-    },
-    headers: { "content-type": "application/json" },
-  });
-  const body = (await res.json()) as {
-    data?: { resetPassword?: boolean };
-    errors?: { message: string }[];
-  };
-  await ctx2.dispose();
-
-  // Either the server returns an error or `resetPassword` returns false /
-  // a non-success status. The cooldown surface is "pending-email-change".
-  const message =
-    body.errors?.[0]?.message ?? (body.data?.resetPassword === false ? "false" : "");
-  expect(
-    message.match(/pending-email-change|cooldown|wait/i) ||
-      body.data?.resetPassword === false,
-  ).toBeTruthy();
-
+  await requestReset(email);
+  const latest = await waitForEmailTo(email, { minReceivedAt: startedAt });
+  expect(latest.id).toBe(firstMail.id);
+  await requestReset(uniqueEmail("unknown"));
   await ctx.close();
 });

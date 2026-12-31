@@ -326,15 +326,12 @@ func (s *Scene) buildSceneQuery(ctx context.Context, psql sq.StatementBuilderTyp
 				sortDir = strings.ToUpper(input.Direction.String())
 			}
 
-			secondary := "title"
-			if input.Sort != models.SceneSortEnumTitle {
-				secondary = "id"
-			}
 			nullsClause := ""
 			if input.Sort == models.SceneSortEnumDuration {
 				nullsClause = " NULLS LAST"
 			}
-			query = query.OrderBy(fmt.Sprintf("scenes.%s %s%s, scenes.%s %s", sortField, sortDir, nullsClause, secondary, sortDir))
+			// A unique tie-breaker keeps equal and NULL values stable across pages.
+			query = query.OrderBy(fmt.Sprintf("scenes.%s %s%s, scenes.id %s", sortField, sortDir, nullsClause, sortDir))
 			query = queryhelper.ApplyPagination(query, input.Page, input.PerPage)
 		}
 	}

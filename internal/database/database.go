@@ -43,14 +43,16 @@ func extractSQLCQueryName(query string) string {
 
 // Initialize opens a PostgreSQL connection pool and runs migrations
 func Initialize(databasePath string) *pgxpool.Pool {
+	// Connection errors may contain the DSN. Keep details in the local error field.
+	log := logger.WithContext(context.Background())
 	if err := runMigrations(databasePath); err != nil {
-		logger.Fatal(err)
+		log.WithError(err).Fatal("Database migration failed")
 	}
 
 	// Parse connection string into pgxpool config
 	poolConfig, err := pgxpool.ParseConfig("postgres://" + databasePath)
 	if err != nil {
-		logger.Fatal(err)
+		log.WithError(err).Fatal("Invalid database configuration")
 	}
 
 	// Set connection pool configuration
@@ -67,7 +69,7 @@ func Initialize(databasePath string) *pgxpool.Pool {
 	// Create connection pool
 	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
 	if err != nil {
-		logger.Fatal(err)
+		log.WithError(err).Fatal("Database pool initialization failed")
 	}
 
 	return pool
