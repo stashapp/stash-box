@@ -111,16 +111,9 @@ fmt:
 fix:
 	go fix -tags=integration ./...
 
-# Shared by local lint and GitHub Actions.
-GOLANGCI_LINT_VERSION := $(shell cat .golangci-lint-version)
-GOLANGCI_LINT := $(firstword $(wildcard .go-cache/golangci-lint-$(GOLANGCI_LINT_VERSION)) golangci-lint)
-
 # Runs golangci-lint and checks for Go modernizations without changing files.
 lint:
-	@$(GOLANGCI_LINT) version --short | grep -Fxq '$(GOLANGCI_LINT_VERSION)' || { \
-		echo "Install golangci-lint v$(GOLANGCI_LINT_VERSION) to match CI." >&2; exit 1; \
-	}
-	$(GOLANGCI_LINT) run
+	golangci-lint run
 	go fix -diff -tags=integration ./...
 
 pre-ui:

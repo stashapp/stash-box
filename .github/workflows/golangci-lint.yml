@@ -21,7 +21,7 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version-file: .golangci-lint-version
+          version: v2.16.0
       - name: Check modernizations
         run: |
           if ! go fix -diff -tags=integration ./...; then

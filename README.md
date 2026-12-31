@@ -189,8 +189,7 @@ otel:
 
 * [Go](https://golang.org/dl/), minimum version 1.22.
 * [golangci-lint](https://golangci-lint.run/) - Linter aggregator
-    * Install the version pinned in [`.golangci-lint-version`](.golangci-lint-version). Follow the [installation instructions](https://golangci-lint.run/usage/install/) for your platform.
-    * For a project-local installation, place the release binary at `.go-cache/golangci-lint-<version>` using the same version. The Makefile prefers this binary over the one on your PATH.
+    * Follow the [installation instructions](https://golangci-lint.run/usage/install/) for your platform.
     * Run `make lint` before pushing.
 * [PNPM](https://pnpm.io/installation) - PNPM package manager
 
