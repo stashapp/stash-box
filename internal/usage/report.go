@@ -1,20 +1,47 @@
-package api
+package usage
 
 import (
 	"cmp"
 	"context"
 	"fmt"
 	"slices"
-
 	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
-	"github.com/stashapp/stash-box/internal/models"
 )
 
-func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQueryInput) (*models.APIUsageReport, error) {
-	report := &models.APIUsageReport{Windows: []string{}, Rows: []models.APIUsageRow{}, Page: 1}
+type Group int
+
+const (
+	GroupUserAndUserAgent Group = iota
+	GroupUser
+	GroupUserAgent
+)
+
+type Query struct {
+	Window, User, UserAgent *string
+	Group                   Group
+	Page, PerPage           int
+}
+
+type Report struct {
+	Enabled               bool
+	Windows               []string
+	Window                *string
+	Page, Count, Requests int
+	ProcessingTime        time.Duration
+	Rows                  []Row
+}
+
+type Row struct {
+	UserID, Username, UserAgent string
+	Requests                    int
+	ProcessingTime              time.Duration
+}
+
+func (t *Tracker) Report(ctx context.Context, input Query) (*Report, error) {
+	report := &Report{Windows: []string{}, Rows: []Row{}, Page: 1}
 	if t == nil || len(t.windows) == 0 {
 		return report, nil
 	}
@@ -40,10 +67,10 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 	report.Window = &window
 
 	userFilter, agentFilter := normalizeUsageFilter(input.User), normalizeUsageFilter(input.UserAgent)
-	rows := make([]models.APIUsageRow, 0)
+	rows := make([]Row, 0)
 	groups := make(map[string]int)
 	now := time.Since(t.started)
-	var totalTime time.Duration
+
 	var clients []clientUsage
 	for i := range t.shards {
 		shard := &t.shards[i]
@@ -61,7 +88,7 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 			userID := id.String()
 			var username string
 			username, clients = shard.snapshot(id, now-duration, userID, userFilter, clients)
-			if input.Group == models.APIUsageGroupUserAndUserAgent && agentFilter == "" {
+			if input.Group == GroupUserAndUserAgent && agentFilter == "" {
 				rows = slices.Grow(rows, len(clients))
 			}
 			for _, client := range clients {
@@ -70,19 +97,19 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 					continue
 				}
 				// Each snapshot already has one total per user/client pair.
-				row := models.APIUsageRow{
+				row := Row{
 					UserID: userID, Username: username, UserAgent: agent,
-					Requests:              client.requests,
-					ProcessingTimeSeconds: client.elapsed.Seconds(),
+					Requests:       client.requests,
+					ProcessingTime: client.elapsed,
 				}
 				report.Requests += client.requests
-				totalTime += client.elapsed
+				report.ProcessingTime += client.elapsed
 				var key string
 				switch input.Group {
-				case models.APIUsageGroupUser:
+				case GroupUser:
 					key = userID
 					row.UserAgent = ""
-				case models.APIUsageGroupUserAgent:
+				case GroupUserAgent:
 					key = agent
 					row.UserID, row.Username = "", ""
 				default:
@@ -91,7 +118,7 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 				}
 				if index, ok := groups[key]; ok {
 					rows[index].Requests += row.Requests
-					rows[index].ProcessingTimeSeconds += row.ProcessingTimeSeconds
+					rows[index].ProcessingTime += row.ProcessingTime
 				} else {
 					groups[key] = len(rows)
 					rows = append(rows, row)
@@ -100,11 +127,11 @@ func (t *usageTracker) queryReport(ctx context.Context, input models.APIUsageQue
 		}
 	}
 
-	slices.SortFunc(rows, func(a, b models.APIUsageRow) int {
+	slices.SortFunc(rows, func(a, b Row) int {
 		return cmp.Or(cmp.Compare(b.Requests, a.Requests), strings.Compare(a.UserID, b.UserID), strings.Compare(a.UserAgent, b.UserAgent))
 	})
 	report.Count = len(rows)
-	report.ProcessingTimeSeconds = totalTime.Seconds()
+
 	report.Page = min(input.Page, max(1, (len(rows)+input.PerPage-1)/input.PerPage))
 	start := (report.Page - 1) * input.PerPage
 	report.Rows = rows[start:min(start+input.PerPage, len(rows))]
@@ -124,7 +151,7 @@ type clientUsage struct {
 	elapsed  time.Duration
 }
 
-func (s *usageShard) snapshot(id uuid.UUID, cutoff time.Duration, userID, filter string, scratch []clientUsage) (string, []clientUsage) {
+func (s *shard) snapshot(id uuid.UUID, cutoff time.Duration, userID, filter string, scratch []clientUsage) (string, []clientUsage) {
 	scratch = scratch[:0]
 	s.Lock()
 	defer s.Unlock()

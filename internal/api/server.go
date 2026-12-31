@@ -37,6 +37,7 @@ import (
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service"
 	"github.com/stashapp/stash-box/internal/service/user"
+	"github.com/stashapp/stash-box/internal/usage"
 	"github.com/stashapp/stash-box/pkg/logger"
 )
 
@@ -165,13 +166,13 @@ func Start(fac service.Factory, ui embed.FS) {
 		return errors.New(message)
 	}
 
-	usage, err := newUsageTracker(config.C.APIUsageWindows, config.C.APIRateLimits)
+	tracker, err := usage.NewTracker(config.C.APIUsageWindows, config.C.APIRateLimits)
 	if err != nil {
 		logger.Fatal(err)
 		return
 	}
 	resolver := NewResolver(fac)
-	resolver.usage = usage
+	resolver.usage = tracker
 
 	gqlConfig := models.Config{
 		Resolvers: resolver,
@@ -204,9 +205,9 @@ func Start(fac service.Factory, ui embed.FS) {
 	})
 
 	apiRoutes := chi.Router(r)
-	if usage != nil {
-		go usage.cleanup()
-		apiRoutes = r.With(usage.middleware)
+	if tracker != nil {
+		go tracker.RunCleanup()
+		apiRoutes = r.With(usageMiddleware(tracker))
 	}
 	apiRoutes.Handle("/graphql", dataloader.Middleware(fac)(gqlSrv))
 
