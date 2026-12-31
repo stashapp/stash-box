@@ -32,7 +32,7 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, input models.Reset
 	delay := time.Duration(500+rand.Intn(1000)) * time.Millisecond
 	ctx, cancel := context.WithTimeout(ctx, delay)
 	defer cancel()
-	r.services.RequestPasswordReset(ctx, input)
+	r.services.User().RequestPasswordReset(ctx, input)
 	<-ctx.Done()
 	return true, nil
 }

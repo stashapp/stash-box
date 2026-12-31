@@ -780,7 +780,7 @@ func TestEmailCooldown(t *testing.T) {
 		}
 		delivered.Add(1)
 	})
-	wait := dbtest.Factory().WaitForPasswordResets
+	wait := dbtest.Factory().User().WaitForPasswordResets
 	t.Cleanup(wait)
 	t.Cleanup(unblock)
 	roles := []models.RoleEnum{models.RoleEnumRead}

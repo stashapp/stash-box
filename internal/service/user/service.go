@@ -23,17 +23,19 @@ import (
 
 // User handles user-related operations
 type User struct {
-	queries  *queries.Queries
-	withTxn  queries.WithTxnFunc
-	emailMgr *email.Manager
+	queries      *queries.Queries
+	withTxn      queries.WithTxnFunc
+	emailMgr     *email.Manager
+	resetLimiter *PasswordResetLimiter
 }
 
 // NewUser creates a new user service
-func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager) *User {
+func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager, resetLimiter *PasswordResetLimiter) *User {
 	return &User{
-		queries:  queries,
-		withTxn:  withTxn,
-		emailMgr: emailMgr,
+		queries:      queries,
+		withTxn:      withTxn,
+		emailMgr:     emailMgr,
+		resetLimiter: resetLimiter,
 	}
 }
 
