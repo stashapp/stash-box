@@ -18,10 +18,15 @@ jobs:
       - run: mkdir frontend/build && touch frontend/build/dummy
       - name: Generate emoji data
         run: go generate ./internal/search
+      - name: Read golangci-lint version
+        id: lint
+        run: |
+          version=$(make lint-version)
+          echo "version=v$version" >> "$GITHUB_OUTPUT"
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.16.0
+          version: ${{ steps.lint.outputs.version }}
       - name: Check modernizations
         run: |
           if ! go fix -diff -tags=integration ./...; then
