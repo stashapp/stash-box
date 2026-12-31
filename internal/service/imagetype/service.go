@@ -108,7 +108,7 @@ func SetImageAssignments(ctx context.Context, tx *queries.Queries, imageID uuid.
 // seeding fixtures and other trusted callers that already know the result is
 // intended; imageUpdate is the validated path real clients go through
 func (s *ImageType) SetAssignments(ctx context.Context, imageID uuid.UUID, types []models.ImageTypeEnum) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		return SetImageAssignments(ctx, tx, imageID, types)
 	})
 }

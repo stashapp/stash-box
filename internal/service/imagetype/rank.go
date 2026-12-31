@@ -230,7 +230,7 @@ func (s *ImageType) SetPreferences(
 	types []models.ImageTypeEnum,
 	groups []models.ImageTypeGroupEnum,
 ) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		if err := tx.DeleteUserImageTypePreferences(ctx, userID); err != nil {
 			return err
 		}

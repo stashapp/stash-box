@@ -24,8 +24,8 @@ func NewNotification(queries *queries.Queries, withTxn queries.WithTxnFunc) *Not
 }
 
 // WithTxn executes a function within a transaction
-func (s *Notification) WithTxn(fn func(*queries.Queries) error) error {
-	return s.withTxn(fn)
+func (s *Notification) WithTxn(ctx context.Context, fn func(*queries.Queries) error) error {
+	return s.withTxn(ctx, fn)
 }
 
 func (s *Notification) TriggerSceneCreationNotifications(ctx context.Context, sceneID uuid.UUID) error {
@@ -160,13 +160,13 @@ func (s *Notification) MarkRead(ctx context.Context, userID uuid.UUID, notificat
 
 // Maintenance methods
 func (s *Notification) DestroyExpired(ctx context.Context) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		return tx.DestroyExpiredNotifications(ctx)
 	})
 }
 
 func (s *Notification) UpdateNotificationSubscriptions(ctx context.Context, userID uuid.UUID, subscriptions []models.NotificationEnum) error {
-	return s.withTxn(func(tx *queries.Queries) error {
+	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		if err := tx.DeleteUserNotificationSubscriptions(ctx, userID); err != nil {
 			return err
 		}
