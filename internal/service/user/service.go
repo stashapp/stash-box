@@ -5,9 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,17 +23,19 @@ import (
 
 // User handles user-related operations
 type User struct {
-	queries  *queries.Queries
-	withTxn  queries.WithTxnFunc
-	emailMgr *email.Manager
+	queries      *queries.Queries
+	withTxn      queries.WithTxnFunc
+	emailMgr     *email.Manager
+	resetLimiter *PasswordResetLimiter
 }
 
 // NewUser creates a new user service
-func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager) *User {
+func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager, resetLimiter *PasswordResetLimiter) *User {
 	return &User{
-		queries:  queries,
-		withTxn:  withTxn,
-		emailMgr: emailMgr,
+		queries:      queries,
+		withTxn:      withTxn,
+		emailMgr:     emailMgr,
+		resetLimiter: resetLimiter,
 	}
 }
 
@@ -394,11 +394,6 @@ func (s *User) RegenerateAPIKey(ctx context.Context, userID *uuid.UUID) (string,
 func (s *User) ResetPassword(ctx context.Context, input models.ResetPasswordInput) error {
 	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		u, err := tx.FindUserByEmail(ctx, input.Email)
-
-		// Sleep between 500-1500ms to avoid leaking email presence
-		n := rand.Intn(1000)
-		time.Sleep(time.Duration(500+n) * time.Millisecond)
-
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		} else if err != nil {
@@ -660,6 +655,9 @@ func (s *User) RequestChangeEmail(ctx context.Context) (models.UserChangeEmailSt
 		return email.ConfirmOldEmail(ctx, tx, *fullUser, s.emailMgr)
 	})
 
+	if cooldown, ok := errors.AsType[*email.CooldownError](err); ok && cooldown.Wait > 0 {
+		return models.UserChangeEmailStatusError, fmt.Errorf("an email was recently sent to this address. Please wait %s before trying again", cooldown.Wait)
+	}
 	if err != nil {
 		return models.UserChangeEmailStatusError, err
 	}

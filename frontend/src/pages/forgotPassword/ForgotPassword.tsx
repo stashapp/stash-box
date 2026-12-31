@@ -54,10 +54,11 @@ const ForgotPassword: FC = () => {
     return (
       <div className="LoginPrompt">
         <div className="align-self-center col-8 mx-auto">
-          <h5>Pasword reset</h5>
+          <h5>Password reset</h5>
           <p>
-            If a matching account was found an email was sent to {resetEmail} to
-            allow you to reset your password.
+            If an account matches {resetEmail}, check your inbox for a reset
+            link. If you recently requested an email, please wait before trying
+            again. We limit how often we send emails to the same address.
           </p>
           <a href="/login">Return to login</a>
         </div>
