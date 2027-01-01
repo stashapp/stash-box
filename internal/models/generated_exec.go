@@ -778,6 +778,7 @@ type ComplexityRoot struct {
 		AddedAliases   func(childComplexity int) int
 		AddedImages    func(childComplexity int) int
 		AddedUrls      func(childComplexity int) int
+		Aliases        func(childComplexity int) int
 		Images         func(childComplexity int) int
 		Name           func(childComplexity int) int
 		Parent         func(childComplexity int) int
@@ -1222,6 +1223,7 @@ type StudioEditResolver interface {
 	AddedImages(ctx context.Context, obj *StudioEdit) ([]*Image, error)
 	RemovedImages(ctx context.Context, obj *StudioEdit) ([]*Image, error)
 
+	Aliases(ctx context.Context, obj *StudioEdit) ([]string, error)
 	Images(ctx context.Context, obj *StudioEdit) ([]Image, error)
 	Urls(ctx context.Context, obj *StudioEdit) ([]URL, error)
 }
@@ -4918,6 +4920,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StudioEdit.AddedUrls(childComplexity), true
+	case "StudioEdit.aliases":
+		if e.ComplexityRoot.StudioEdit.Aliases == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StudioEdit.Aliases(childComplexity), true
 	case "StudioEdit.images":
 		if e.ComplexityRoot.StudioEdit.Images == nil {
 			break
@@ -7245,6 +7253,7 @@ type StudioEdit {
   added_aliases: [String!]
   removed_aliases: [String!]
 
+  aliases: [String!]!
   images: [Image!]!
   urls: [URL!]!
 }
@@ -28196,6 +28205,29 @@ func (ec *executionContext) fieldContext_StudioEdit_removed_aliases(_ context.Co
 	return graphql.NewScalarFieldContext("StudioEdit", field, false, false, "String")
 }
 
+func (ec *executionContext) _StudioEdit_aliases(ctx context.Context, field graphql.CollectedField, obj *StudioEdit) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StudioEdit_aliases(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.StudioEdit().Aliases(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StudioEdit_aliases(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StudioEdit", field, true, true, "String")
+}
+
 func (ec *executionContext) _StudioEdit_images(ctx context.Context, field graphql.CollectedField, obj *StudioEdit) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -43137,6 +43169,12 @@ func (ec *executionContext) _StudioEdit(ctx context.Context, sel ast.SelectionSe
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "aliases":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._StudioEdit_aliases(ctx, field, obj)
+				})
 		case "images":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,

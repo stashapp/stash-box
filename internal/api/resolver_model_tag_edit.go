@@ -17,5 +17,5 @@ func (r *tagEditResolver) Category(ctx context.Context, obj *models.TagEdit) (*m
 }
 
 func (r *tagEditResolver) Aliases(ctx context.Context, obj *models.TagEdit) ([]string, error) {
-	return r.services.Edit().GetMergedStudioAliases(ctx, obj.EditID)
+	return r.services.Edit().GetMergedTagAliases(ctx, obj.EditID)
 }

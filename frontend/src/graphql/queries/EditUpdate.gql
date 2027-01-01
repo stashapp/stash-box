@@ -103,6 +103,7 @@ query EditUpdate($id: ID!) {
         draft_id
       }
       ... on StudioEdit {
+        aliases
         name
         urls {
           ...URLFragment

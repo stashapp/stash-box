@@ -567,6 +567,10 @@ func (s *Edit) GetMergedPerformerAliases(ctx context.Context, id uuid.UUID) ([]s
 	return s.queries.GetEditPerformerAliases(ctx, id)
 }
 
+func (s *Edit) GetMergedTagAliases(ctx context.Context, id uuid.UUID) ([]string, error) {
+	return s.queries.GetMergedTagAliasesForEdit(ctx, id)
+}
+
 func (s *Edit) GetMergedStudioAliases(ctx context.Context, id uuid.UUID) ([]string, error) {
 	return s.queries.GetMergedStudioAliasesForEdit(ctx, id)
 }

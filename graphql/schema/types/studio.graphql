@@ -61,6 +61,7 @@ type StudioEdit {
   added_aliases: [String!]
   removed_aliases: [String!]
 
+  aliases: [String!]!
   images: [Image!]!
   urls: [URL!]!
 }
