@@ -2,10 +2,10 @@ package api
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
@@ -28,7 +28,7 @@ func (r *queryResolver) QueryScenes(ctx context.Context, input models.SceneQuery
 
 func (r *queryResolver) FindScenesBySceneFingerprints(ctx context.Context, sceneFingerprints [][]models.FingerprintQueryInput) ([][]*models.Scene, error) {
 	if len(sceneFingerprints) > 40 {
-		return nil, errors.New("too many scenes")
+		return nil, errutil.Public("too many scenes")
 	}
 
 	sceneFingerprints = filterMD5FingerprintQueryInputs(sceneFingerprints)

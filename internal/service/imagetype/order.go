@@ -6,6 +6,7 @@ import (
 
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 )
 
 // UpdateOrder rewrites sort_order on both tables from list position and
@@ -79,16 +80,16 @@ func validateComplete[T comparable](field string, submitted []T, all []T) error 
 	seen := make(map[T]struct{}, len(submitted))
 	for _, value := range submitted {
 		if _, ok := known[value]; !ok {
-			return fmt.Errorf("%s contains unknown value %v", field, value)
+			return errutil.Publicf("%s contains unknown value %v", field, value)
 		}
 		if _, duplicate := seen[value]; duplicate {
-			return fmt.Errorf("%s lists %v more than once", field, value)
+			return errutil.Publicf("%s lists %v more than once", field, value)
 		}
 		seen[value] = struct{}{}
 	}
 
 	if len(submitted) != len(all) {
-		return fmt.Errorf("%s must list all %d values in order, got %d", field, len(all), len(submitted))
+		return errutil.Publicf("%s must list all %d values in order, got %d", field, len(all), len(submitted))
 	}
 
 	return nil

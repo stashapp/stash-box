@@ -3,10 +3,10 @@ package edit
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
@@ -50,7 +50,7 @@ func (m *TagEditProcessor) modifyEdit(input models.TagEditInput, inputArgs utils
 	dbTag, err := m.queries.FindTag(m.context, tagID)
 
 	if err != nil {
-		return err
+		return entityLookupError(err, "tag", tagID)
 	}
 
 	tag := converter.TagToModel(dbTag)
@@ -88,7 +88,7 @@ func (m *TagEditProcessor) mergeEdit(input models.TagEditInput, inputArgs utils.
 	dbTag, err := m.queries.FindTag(m.context, tagID)
 
 	if err != nil {
-		return fmt.Errorf("%w: target tag %s: %w", ErrEntityNotFound, tagID.String(), err)
+		return entityLookupError(err, "tag", tagID)
 	}
 
 	tag := converter.TagToModel(dbTag)
@@ -98,9 +98,9 @@ func (m *TagEditProcessor) mergeEdit(input models.TagEditInput, inputArgs utils.
 			return ErrMergeTargetIsSource
 		}
 
-		_, err := m.queries.FindTag(m.context, tagID)
+		_, err := m.queries.FindTag(m.context, sourceID)
 		if err != nil {
-			return fmt.Errorf("%w: source tag %s: %w", ErrEntityNotFound, sourceID.String(), err)
+			return entityLookupError(err, "source tag", sourceID)
 		}
 
 		mergeSources = append(mergeSources, sourceID)
@@ -139,7 +139,7 @@ func (m *TagEditProcessor) destroyEdit(input models.TagEditInput) error {
 	dbTag, err := m.queries.FindTag(m.context, tagID)
 
 	if err != nil {
-		return err
+		return entityLookupError(err, "tag", tagID)
 	}
 
 	tag := converter.TagToModel(dbTag)
@@ -191,7 +191,7 @@ func (m *TagEditProcessor) apply() error {
 		}
 		dbTag, err := m.queries.FindTag(m.context, res.ID)
 		if err != nil {
-			return fmt.Errorf("%w: tag %s", ErrEntityNotFound, res.ID.String())
+			return entityLookupError(err, "tag", res.ID)
 		}
 		tag = converter.TagToModelPtr(dbTag)
 	}
@@ -211,7 +211,7 @@ func (m *TagEditProcessor) apply() error {
 			ID: UUID,
 		}
 		if data.New.Name == nil {
-			return errors.New("missing tag name")
+			return errutil.Public("missing tag name")
 		}
 		newTag.CopyFromTagEdit(*data.New, &models.TagEdit{})
 
@@ -292,10 +292,10 @@ func (m *TagEditProcessor) apply() error {
 func (m *TagEditProcessor) mergeInto(sourceID uuid.UUID, targetID uuid.UUID) error {
 	tag, err := m.queries.FindTag(m.context, sourceID)
 	if err != nil {
-		return fmt.Errorf("merge source tag not found, %v: %v"+sourceID.String(), err)
+		return entityLookupError(err, "source tag", sourceID)
 	}
 	if tag.Deleted {
-		return errors.New("merge source tag is deleted, %v" + sourceID.String())
+		return errutil.Publicf("merge source tag is deleted: %s", sourceID)
 	}
 	_, err = m.queries.SoftDeleteTag(m.context, sourceID)
 	if err != nil {

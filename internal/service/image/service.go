@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
@@ -24,11 +25,11 @@ import (
 	"github.com/stashapp/stash-box/internal/storage"
 )
 
-var errOrganized = errors.New("image is organized; withdraw the mark before changing it")
+var errOrganized = errutil.Public("image is organized; withdraw the mark before changing it")
 
 const maxUploadBytes = int64(10 * 1024 * 1024)
 
-var errUploadTooBig = errors.New("file too big")
+var errUploadTooBig = errutil.Public("file too big")
 
 type Image struct {
 	queries *queries.Queries
@@ -49,7 +50,7 @@ func (s *Image) WithTxn(ctx context.Context, fn func(*queries.Queries) error) er
 
 func (s *Image) Create(ctx context.Context, input models.ImageCreateInput) (*models.Image, error) {
 	if input.Crop != nil && input.File == nil {
-		return nil, errors.New("crop requires a file upload")
+		return nil, errutil.Public("crop requires a file upload")
 	}
 
 	if input.File != nil {
@@ -76,7 +77,7 @@ func (s *Image) Create(ctx context.Context, input models.ImageCreateInput) (*mod
 	}
 
 	if input.URL == nil {
-		return nil, errors.New("missing URL or file")
+		return nil, errutil.Public("missing URL or file")
 	}
 
 	id, err := newImageID()
@@ -158,7 +159,7 @@ func (s *Image) Update(ctx context.Context, input models.ImageUpdateInput) (*mod
 		return nil, err
 	}
 	if existing == nil {
-		return nil, errors.New("image not found")
+		return nil, errutil.Public("image not found")
 	}
 
 	assigned, err := imagetype.ImageAssignedTypes(ctx, s.queries, input.ID)
@@ -237,7 +238,7 @@ func (s *Image) SetOrganized(ctx context.Context, input models.ImageSetOrganized
 		return nil, err
 	}
 	if existing == nil {
-		return nil, errors.New("image not found")
+		return nil, errutil.Public("image not found")
 	}
 	if existing.Organized == input.Organized {
 		// Idempotent restatement: no row rewrite, nothing worth recording
@@ -426,7 +427,7 @@ func (s *Image) Recrop(ctx context.Context, input models.ImageRecropInput) (*mod
 		return nil, err
 	}
 	if source == nil {
-		return nil, errors.New("image not found")
+		return nil, errutil.Public("image not found")
 	}
 	if source.Organized {
 		return nil, errOrganized
@@ -454,7 +455,7 @@ func (s *Image) Recrop(ctx context.Context, input models.ImageRecropInput) (*mod
 			return nil, err
 		}
 		if cropTarget == nil {
-			return nil, errors.New("original image not found")
+			return nil, errutil.Public("original image not found")
 		}
 	}
 
@@ -490,7 +491,7 @@ func (s *Image) Destroy(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if image == nil {
-		return errors.New("image not found")
+		return errutil.Public("image not found")
 	}
 
 	if err := s.queries.DeleteImage(ctx, id); err != nil {

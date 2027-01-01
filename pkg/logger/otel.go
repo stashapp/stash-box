@@ -3,10 +3,12 @@ package logger
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/sirupsen/logrus"
 	"github.com/stashapp/stash-box/internal/config"
 	"go.opentelemetry.io/contrib/bridges/otellogrus"
@@ -99,8 +101,16 @@ func initTelemetry() func(context.Context) error {
 	}
 }
 
-// applicationHook keeps raw errors and arbitrary fields local. In particular,
-// GraphQL validation errors may quote submitted values.
+// Only errors deliberately hidden from clients opt into exception export.
+// Ordinary WithError calls may contain submitted values and remain local.
+type internalError struct{ error }
+
+// InternalError logs an unexpected failure to Logrus and the configured OTLP
+// exporter. Never use it for request validation or credential errors.
+func InternalError(entry *logrus.Entry, err error, message string) {
+	entry.WithError(internalError{err}).Error(message)
+}
+
 type applicationHook struct{ logrus.Hook }
 
 func (h applicationHook) Fire(entry *logrus.Entry) error {
@@ -113,7 +123,19 @@ func (h applicationHook) Fire(entry *logrus.Entry) error {
 		safe.Data = logrus.Fields{}
 		for key, v := range entry.Data {
 			switch key {
-			case "user.name", "graphql.operation.name", "graphql.field.name", "graphql.error.kind":
+			case logrus.ErrorKey:
+				if failure, ok := v.(internalError); ok {
+					cause := failure.error
+					for errors.Unwrap(cause) != nil {
+						cause = errors.Unwrap(cause)
+					}
+					safe.Data["exception.message"] = failure.Error()
+					safe.Data["exception.type"] = fmt.Sprintf("%T", cause)
+					if db, ok := errors.AsType[*pgconn.PgError](failure.error); ok {
+						safe.Data["db.response.status_code"] = db.SQLState()
+					}
+				}
+			case "user.name", "graphql.operation.name", "graphql.field.name", "graphql.error.kind", "edit.id":
 				safe.Data[key] = v
 			}
 		}

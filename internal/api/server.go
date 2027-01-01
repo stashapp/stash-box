@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"embed"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/klauspost/compress/flate"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -22,6 +24,7 @@ import (
 	"github.com/ravilushqa/otelgqlgen"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/99designs/gqlgen/graphql/errcode"
 	gqlHandler "github.com/99designs/gqlgen/graphql/handler"
 	gqlExtension "github.com/99designs/gqlgen/graphql/handler/extension"
 	gqlTransport "github.com/99designs/gqlgen/graphql/handler/transport"
@@ -47,6 +50,46 @@ var githash string
 var buildtype string
 
 const APIKeyHeader = "ApiKey"
+
+func presentGraphQLError(ctx context.Context, err error) *gqlerror.Error {
+	original := graphql.DefaultErrorPresenter(ctx, err)
+	// Keep gqlgen's own document parsing and validation errors.
+	switch original.Extensions["code"] {
+	case errcode.ParseFailed, errcode.ValidationFailed:
+		logGraphQLError(ctx, err)
+		return original
+	}
+	// gqlgen adds the argument path when coercion fails before the resolver.
+	// Such errors can quote input, so never export them as internal exceptions.
+	if field := graphql.GetFieldContext(ctx); field != nil && len(original.Path) > len(field.Path()) {
+		logGraphQLError(ctx, err)
+		return &gqlerror.Error{Path: original.Path, Locations: original.Locations, Message: "Invalid input"}
+	}
+	// Only forward routing information and explicitly public messages.
+	safe := &gqlerror.Error{Path: original.Path, Locations: original.Locations}
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		safe.Message = "Request canceled"
+	case errors.Is(err, sql.ErrNoRows):
+		logger.InternalError(graphqlLog(ctx).WithField("graphql.error.kind", "not_found"), err, "GraphQL error")
+		safe.Message = "Resource not found"
+		return safe
+	case errors.Is(err, auth.ErrUnauthorized):
+		safe.Message = auth.ErrUnauthorized.Error()
+	case errors.Is(err, models.ErrInvalidDate):
+		safe.Message = models.ErrInvalidDate.Error()
+	default:
+		if message, ok := errutil.PublicMessage(err); ok {
+			safe.Message = message
+		} else {
+			safe.Message = "Internal server error"
+			logger.InternalError(graphqlLog(ctx).WithField("graphql.error.kind", "internal"), err, "GraphQL error")
+			return safe
+		}
+	}
+	logGraphQLError(ctx, err)
+	return safe
+}
 
 func getUserAndRoles(ctx context.Context, fac service.Factory, userID string) (*auth.AuthUser, []models.RoleEnum, error) {
 	if userID == "" {
@@ -159,11 +202,8 @@ func Start(fac service.Factory, ui embed.FS) {
 	r.Use(BaseURLMiddleware)
 
 	recoverFunc := func(ctx context.Context, err any) error {
-		graphqlLog(ctx).WithField("panic", err).Error("GraphQL panic")
 		debug.PrintStack()
-
-		message := fmt.Sprintf("Internal system error. Error <%v>", err)
-		return errors.New(message)
+		return fmt.Errorf("GraphQL panic: %v", err)
 	}
 
 	tracker, err := usage.NewTracker(config.C.APIUsageWindows, config.C.APIRateLimits)
@@ -189,30 +229,8 @@ func Start(fac service.Factory, ui embed.FS) {
 	gqlSrv.AddTransport(gqlTransport.MultipartForm{})
 	gqlSrv.Use(gqlExtension.Introspection{})
 	gqlSrv.Use(otelgqlgen.Middleware(otelgqlgen.WithCreateSpanFromFields(func(*graphql.FieldContext) bool { return false })))
-	otelConfig := config.GetOTelConfig()
-	logsEnabled := otelConfig != nil && otelConfig.Logs
-	if logsEnabled {
-		gqlSrv.AroundRootFields(trackRootCancellation)
-	}
-	gqlSrv.SetErrorPresenter(func(ctx context.Context, e error) *gqlerror.Error {
-		err := graphql.DefaultErrorPresenter(ctx, e)
-
-		if logsEnabled {
-			logGraphQLError(ctx, err)
-			return err
-		}
-
-		// Get username from context if available
-		username := "anonymous"
-		if user := auth.GetCurrentUser(ctx); user != nil {
-			username = user.Name
-		}
-
-		// Log the error at debug level with username
-		logger.Debugf("GraphQL error [user: %s]: %v", username, err)
-
-		return err
-	})
+	gqlSrv.AroundRootFields(trackRootCancellation)
+	gqlSrv.SetErrorPresenter(presentGraphQLError)
 
 	apiRoutes := chi.Router(r)
 	if tracker != nil {

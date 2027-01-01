@@ -3,10 +3,10 @@ package edit
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
@@ -55,7 +55,7 @@ func (m *StudioEditProcessor) modifyEdit(input models.StudioEditInput, inputArgs
 	dbStudio, err := m.queries.FindStudio(m.context, studioID)
 
 	if err != nil {
-		return err
+		return entityLookupError(err, "studio", studioID)
 	}
 
 	studio := converter.StudioToModel(dbStudio)
@@ -133,7 +133,7 @@ func (m *StudioEditProcessor) mergeEdit(input models.StudioEditInput, inputArgs 
 	dbStudio, err := m.queries.FindStudio(m.context, studioID)
 
 	if err != nil {
-		return fmt.Errorf("%w: target studio %s: %w", ErrEntityNotFound, studioID.String(), err)
+		return entityLookupError(err, "studio", studioID)
 	}
 
 	studio := converter.StudioToModel(dbStudio)
@@ -141,7 +141,7 @@ func (m *StudioEditProcessor) mergeEdit(input models.StudioEditInput, inputArgs 
 	for _, sourceID := range input.Edit.MergeSourceIds {
 		_, err := m.queries.FindStudio(m.context, sourceID)
 		if err != nil {
-			return fmt.Errorf("%w: source studio %s, %w", ErrEntityNotFound, sourceID.String(), err)
+			return entityLookupError(err, "source studio", sourceID)
 		}
 
 		if studioID == sourceID {
@@ -183,7 +183,7 @@ func (m *StudioEditProcessor) destroyEdit(input models.StudioEditInput) error {
 	studioID := *input.Edit.ID
 	dbStudio, err := m.queries.FindStudio(m.context, studioID)
 	if err != nil {
-		return err
+		return entityLookupError(err, "studio", studioID)
 	}
 
 	studio := converter.StudioToModel(dbStudio)
@@ -215,7 +215,7 @@ func (m *StudioEditProcessor) apply() error {
 		dbStudio, err := m.queries.FindStudio(m.context, res.ID)
 
 		if err != nil {
-			return fmt.Errorf("%w: studio %s: %w", ErrEntityNotFound, res.ID.String(), err)
+			return entityLookupError(err, "studio", res.ID)
 		}
 		studio = converter.StudioToModelPtr(dbStudio)
 	}
@@ -235,7 +235,7 @@ func (m *StudioEditProcessor) apply() error {
 			ID: studioID,
 		}
 		if data.New.Name == nil {
-			return errors.New("missing studio name")
+			return errutil.Public("missing studio name")
 		}
 		newStudio.CopyFromStudioEdit(*data.New, &models.StudioEdit{})
 
@@ -411,10 +411,10 @@ func (m StudioEditProcessor) updateImagesFromEdit(studio *models.Studio, data *m
 func (m *StudioEditProcessor) mergeInto(sourceID uuid.UUID, targetID uuid.UUID) error {
 	studio, err := m.queries.FindStudio(m.context, sourceID)
 	if err != nil {
-		return fmt.Errorf("merge source studio not found, %v: %w"+sourceID.String(), err)
+		return entityLookupError(err, "source studio", sourceID)
 	}
 	if studio.Deleted {
-		return fmt.Errorf("merge source studio is deleted, %v: %w"+sourceID.String(), err)
+		return errutil.Publicf("merge source studio is deleted: %s", sourceID)
 	}
 
 	_, err = m.queries.SoftDeleteStudio(m.context, studio.ID)

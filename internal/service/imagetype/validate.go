@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
@@ -43,7 +44,7 @@ func ValidateImageAssignment(
 
 		// Existing labels may be retained even after their types are disabled.
 		if _, had := assigned[imageType]; !vocab.enabled[key] && !had {
-			return fmt.Errorf("image type %s is not enabled on this instance", imageType)
+			return errutil.Publicf("image type %s is not enabled on this instance", imageType)
 		}
 	}
 
@@ -56,13 +57,13 @@ func (v rules) validateCombination(imageID uuid.UUID, types []models.ImageTypeEn
 
 	for _, imageType := range types {
 		if _, duplicate := seenTypes[imageType]; duplicate {
-			return fmt.Errorf("image %s lists %s more than once", imageID, imageType)
+			return errutil.Publicf("image %s lists %s more than once", imageID, imageType)
 		}
 		seenTypes[imageType] = struct{}{}
 
 		groupKey := v.groupOf[string(imageType)]
 		if other, used := typeInGroup[groupKey]; used && v.exclusive[groupKey] {
-			return fmt.Errorf("image %s cannot be both %s and %s: %s allows at most one",
+			return errutil.Publicf("image %s cannot be both %s and %s: %s allows at most one",
 				imageID, other, imageType, groupKey)
 		}
 		typeInGroup[groupKey] = imageType
@@ -132,7 +133,7 @@ func conflictBetween(imageID uuid.UUID, types []models.ImageTypeEnum, conflicts 
 	for i, first := range types {
 		for _, second := range types[i+1:] {
 			if _, forbidden := conflicts[conflictKey(first, second)]; forbidden {
-				return fmt.Errorf("image %s cannot be both %s and %s", imageID, first, second)
+				return errutil.Publicf("image %s cannot be both %s and %s", imageID, first, second)
 			}
 		}
 	}
@@ -141,7 +142,7 @@ func conflictBetween(imageID uuid.UUID, types []models.ImageTypeEnum, conflicts 
 
 func validateImageDate(imageID uuid.UUID, date *string) error {
 	if err := models.ValidateFuzzyString(date); err != nil {
-		return fmt.Errorf("image %s has an invalid date %q: expected YYYY, YYYY-MM or YYYY-MM-DD",
+		return errutil.Publicf("image %s has an invalid date %q: expected YYYY, YYYY-MM or YYYY-MM-DD",
 			imageID, *date)
 	}
 

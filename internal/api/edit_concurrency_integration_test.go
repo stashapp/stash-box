@@ -203,5 +203,5 @@ func TestFailedApplicationRollsBackTargetOnly(t *testing.T) {
 	comments, err := svc.GetComments(admin.ctx, id)
 	require.NoError(t, err)
 	require.Len(t, comments, 1)
-	require.Contains(t, comments[0].Text, "SQLSTATE 23503")
+	require.Equal(t, "###### Edit application failed: ######\nAn internal error occurred.", comments[0].Text)
 }

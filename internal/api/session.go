@@ -4,11 +4,11 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/gorilla/sessions"
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/service"
 	"github.com/stashapp/stash-box/internal/service/user"
-
-	"github.com/gorilla/sessions"
+	"github.com/stashapp/stash-box/pkg/logger"
 )
 
 const cookieName = "stashbox"
@@ -37,12 +37,17 @@ func setSessionCookieOptions(session *sessions.Session, maxAge int) {
 	}
 }
 
+func internalServerError(w http.ResponseWriter, r *http.Request, err error) {
+	logger.InternalError(logger.WithContext(r.Context()), err, "HTTP request failed")
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+}
+
 func handleLogin(fac service.Factory) func(http.ResponseWriter, *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		newSession, err := sessionStore.Get(r, cookieName)
 
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, err)
 			return
 		}
 
@@ -53,10 +58,10 @@ func handleLogin(fac service.Factory) func(http.ResponseWriter, *http.Request) {
 		userID, err := fac.User().Authenticate(r.Context(), username, password)
 
 		if errors.Is(err, user.ErrAccessDenied) {
-			http.Error(w, err.Error(), http.StatusUnauthorized)
+			http.Error(w, user.ErrAccessDenied.Error(), http.StatusUnauthorized)
 			return
 		} else if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, err)
 			return
 		}
 
@@ -65,7 +70,7 @@ func handleLogin(fac service.Factory) func(http.ResponseWriter, *http.Request) {
 
 		err = newSession.Save(r, w)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, err)
 			return
 		}
 	}
@@ -74,7 +79,7 @@ func handleLogin(fac service.Factory) func(http.ResponseWriter, *http.Request) {
 func handleLogout(w http.ResponseWriter, r *http.Request) {
 	session, err := sessionStore.Get(r, cookieName)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		internalServerError(w, r, err)
 		return
 	}
 
@@ -83,7 +88,7 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 
 	err = session.Save(r, w)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		internalServerError(w, r, err)
 		return
 	}
 
@@ -96,7 +101,7 @@ func getSessionUserID(w http.ResponseWriter, r *http.Request) (string, error) {
 	if err != nil {
 		setSessionCookieOptions(session, -1)
 		if err = session.Save(r, w); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, err)
 		}
 		return "", nil
 	}

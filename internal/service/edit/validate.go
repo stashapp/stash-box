@@ -3,38 +3,43 @@ package edit
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 	studioservice "github.com/stashapp/stash-box/internal/service/studio"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
-var ErrEditAlreadyApplied = errors.New("edit already applied")
-var ErrInvalidVoteStatus = errors.New("invalid vote status")
-var ErrEditNotFound = errors.New("edit not found")
-var ErrEntityNotFound = errors.New("entity not found")
-var ErrEntityDeleted = errors.New("entity is deleted")
-var ErrInvalidDraft = errors.New("invalid draft id")
-var ErrInvalidImage = errors.New("invalid image id")
-var ErrInvalidStudio = errors.New("invalid studio id")
-var ErrInvalidPerformer = errors.New("invalid performer id")
-var ErrInvalidTag = errors.New("invalid tag id")
-var ErrInvalidSite = errors.New("invalid url site id")
+var ErrEditAlreadyApplied = errutil.Public("edit already applied")
+var ErrInvalidVoteStatus = errutil.Public("invalid vote status")
+var ErrCommentNotFound = errutil.Public("comment not found")
+var ErrEditNotFound = errutil.Public("edit not found")
+var ErrEntityNotFound = errutil.Public("entity not found")
+var ErrEntityDeleted = errutil.Public("entity is deleted")
+var ErrInvalidDraft = errutil.Public("invalid draft id")
+var ErrInvalidImage = errutil.Public("invalid image id")
+var ErrInvalidStudio = errutil.Public("invalid studio id")
+var ErrInvalidPerformer = errutil.Public("invalid performer id")
+var ErrInvalidTag = errutil.Public("invalid tag id")
+var ErrInvalidSite = errutil.Public("invalid url site id")
 
 type editEntity interface {
 	IsDeleted() bool
 }
 
+func entityLookupError(err error, kind string, id uuid.UUID) error {
+	return errutil.ReplaceNotFound(err, errutil.Publicf("%w: %s %s", ErrEntityNotFound, kind, id))
+}
+
 func validateEditEntity(entity *editEntity, id uuid.UUID, typeName string) error {
 	if entity == nil {
-		return fmt.Errorf("%w: %s %s", ErrEntityNotFound, typeName, id.String())
+		return errutil.Publicf("%w: %s %s", ErrEntityNotFound, typeName, id.String())
 	}
 	if (*entity).IsDeleted() {
-		return fmt.Errorf("%w: %s %s", ErrEntityDeleted, typeName, id.String())
+		return errutil.Publicf("%w: %s %s", ErrEntityDeleted, typeName, id.String())
 	}
 
 	return nil
@@ -56,7 +61,7 @@ func validateEditPrerequisites(edit *models.Edit) error {
 	var status models.VoteStatusEnum
 	utils.ResolveEnumString(edit.Status, &status)
 	if status != models.VoteStatusEnumPending {
-		return fmt.Errorf("%w: %s", ErrInvalidVoteStatus, edit.Status)
+		return errutil.Publicf("%w: %s", ErrInvalidVoteStatus, edit.Status)
 	}
 
 	return nil
@@ -76,19 +81,25 @@ func validateSceneEditInput(ctx context.Context, queries *queries.Queries, input
 	if input.Details.StudioID != nil {
 		_, err := queries.FindStudio(ctx, *input.Details.StudioID)
 		if err != nil {
-			return fmt.Errorf("%w: %s", ErrInvalidStudio, *input.Details.StudioID)
+			return errutil.Publicf("%w: %s", ErrInvalidStudio, *input.Details.StudioID)
 		}
 	}
 	if len(input.Details.ImageIds) > 0 {
 		images, err := queries.FindImagesByIds(ctx, input.Details.ImageIds)
-		if err != nil || len(images) < len(input.Details.ImageIds) {
-			return fmt.Errorf("%w: %w", ErrInvalidImage, err)
+		if err != nil {
+			return err
+		}
+		if len(images) < len(input.Details.ImageIds) {
+			return ErrInvalidImage
 		}
 	}
 	if len(input.Details.TagIds) > 0 {
 		tags, err := queries.FindTagsByIds(ctx, input.Details.TagIds)
-		if err != nil || len(tags) < len(input.Details.TagIds) {
-			return fmt.Errorf("%w: %w", ErrInvalidTag, err)
+		if err != nil {
+			return err
+		}
+		if len(tags) < len(input.Details.TagIds) {
+			return ErrInvalidTag
 		}
 	}
 	if len(input.Details.Performers) > 0 {
@@ -97,8 +108,11 @@ func validateSceneEditInput(ctx context.Context, queries *queries.Queries, input
 			ids = append(ids, appearance.PerformerID)
 		}
 		performers, err := queries.FindPerformersByIds(ctx, ids)
-		if err != nil || len(performers) < len(ids) {
-			return fmt.Errorf("%w: %w", ErrInvalidPerformer, err)
+		if err != nil {
+			return err
+		}
+		if len(performers) < len(ids) {
+			return ErrInvalidPerformer
 		}
 	}
 
@@ -118,8 +132,11 @@ func validatePerformerEditInput(ctx context.Context, queries *queries.Queries, i
 
 	if len(input.Details.ImageIds) > 0 {
 		images, err := queries.FindImagesByIds(ctx, input.Details.ImageIds)
-		if err != nil || len(images) < len(input.Details.ImageIds) {
-			return fmt.Errorf("%w: %w", ErrInvalidImage, err)
+		if err != nil {
+			return err
+		}
+		if len(images) < len(input.Details.ImageIds) {
+			return ErrInvalidImage
 		}
 	}
 
@@ -128,14 +145,17 @@ func validatePerformerEditInput(ctx context.Context, queries *queries.Queries, i
 
 func validateDraftID(ctx context.Context, queries *queries.Queries, draftID uuid.UUID, editID uuid.UUID, update bool) error {
 	if !update {
-		_, err := queries.FindDraft(ctx, draftID)
+		draft, err := queries.FindDraft(ctx, draftID)
 		if err != nil {
-			return fmt.Errorf("%w: %s", ErrInvalidDraft, draftID)
+			return errutil.ReplaceNotFound(err, ErrInvalidDraft)
+		}
+		if current := auth.GetCurrentUser(ctx); current == nil || current.ID != draft.UserID {
+			return ErrInvalidDraft
 		}
 	} else {
 		edit, err := queries.FindEdit(ctx, editID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 
 		type Data struct {
@@ -151,7 +171,7 @@ func validateDraftID(ctx context.Context, queries *queries.Queries, draftID uuid
 		}
 
 		if data.New.DraftID == nil || *data.New.DraftID != draftID {
-			return fmt.Errorf("%w: %s", ErrInvalidDraft, draftID)
+			return errutil.Publicf("%w: %s", ErrInvalidDraft, draftID)
 		}
 	}
 
@@ -173,8 +193,11 @@ func validateStudioEditInput(ctx context.Context, queries *queries.Queries, inpu
 
 	if len(input.Details.ImageIds) > 0 {
 		images, err := queries.FindImagesByIds(ctx, input.Details.ImageIds)
-		if err != nil || len(images) < len(input.Details.ImageIds) {
-			return fmt.Errorf("%w: %w", ErrInvalidImage, err)
+		if err != nil {
+			return err
+		}
+		if len(images) < len(input.Details.ImageIds) {
+			return ErrInvalidImage
 		}
 	}
 
@@ -192,7 +215,7 @@ func validateURLs(ctx context.Context, queries *queries.Queries, urls []models.U
 	}
 	sites, err := queries.FindSitesByIds(ctx, ids)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidSite, err)
+		return err
 	}
 
 	siteMap := make(map[uuid.UUID]bool, len(sites))
@@ -202,7 +225,7 @@ func validateURLs(ctx context.Context, queries *queries.Queries, urls []models.U
 
 	for _, id := range ids {
 		if !siteMap[id] {
-			return fmt.Errorf("%w", ErrInvalidSite)
+			return ErrInvalidSite
 		}
 	}
 

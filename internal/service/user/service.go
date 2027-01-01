@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/stashapp/stash-box/pkg/logger"
 
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/config"
@@ -23,19 +25,19 @@ import (
 
 // User handles user-related operations
 type User struct {
-	queries      *queries.Queries
-	withTxn      queries.WithTxnFunc
-	emailMgr     *email.Manager
-	resetLimiter *PasswordResetLimiter
+	queries     *queries.Queries
+	withTxn     queries.WithTxnFunc
+	emailMgr    *email.Manager
+	mailLimiter *AccountMailLimiter
 }
 
 // NewUser creates a new user service
-func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager, resetLimiter *PasswordResetLimiter) *User {
+func NewUser(queries *queries.Queries, withTxn queries.WithTxnFunc, emailMgr *email.Manager, mailLimiter *AccountMailLimiter) *User {
 	return &User{
-		queries:      queries,
-		withTxn:      withTxn,
-		emailMgr:     emailMgr,
-		resetLimiter: resetLimiter,
+		queries:     queries,
+		withTxn:     withTxn,
+		emailMgr:    emailMgr,
+		mailLimiter: mailLimiter,
 	}
 }
 
@@ -210,39 +212,56 @@ func (s *User) LoadRoles(ctx context.Context, userIDs []uuid.UUID) ([][]string, 
 // NewUser registers a new user. It returns the activation key only if
 // email verification is not required, otherwise it returns nil.
 func (s *User) NewUser(ctx context.Context, emailAddr string, inviteKey *uuid.UUID) (*uuid.UUID, error) {
-	// ensure user or pending activation with email does not already exist
 	if err := validateUserEmail(emailAddr); err != nil {
 		return nil, err
 	}
+	if !config.GetRequireActivation() {
+		return s.register(ctx, emailAddr, inviteKey, false)
+	}
 
-	var err error
-	var activationKey *uuid.UUID
-	err = s.withTxn(ctx, func(tx *queries.Queries) error {
-		if err := validateExistingEmail(ctx, tx, emailAddr); err != nil {
-			return err
+	// Only check public inputs before responding. Account lookups and SMTP
+	// run together in the background, including for duplicate registrations.
+	if err := validateInviteKey(ctx, s.queries, inviteKey); err != nil {
+		return nil, err
+	}
+	if !s.mailLimiter.registrations.TryAcquire(1) {
+		return nil, errutil.Public("Registration is busy. Please try again later.")
+	}
+	go func() {
+		defer s.mailLimiter.registrations.Release(1)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if _, err := s.register(ctx, emailAddr, inviteKey, true); err != nil {
+			if _, ok := errutil.PublicMessage(err); !ok {
+				logger.InternalError(logger.WithContext(ctx), err, "Registration email request failed")
+			}
 		}
+	}()
+	return nil, nil
+}
 
+func (s *User) register(ctx context.Context, emailAddr string, inviteKey *uuid.UUID, sendEmail bool) (*uuid.UUID, error) {
+	var activationKey *uuid.UUID
+	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		if err := validateInviteKey(ctx, tx, inviteKey); err != nil {
 			return err
 		}
-
-		// generate an activation key and email
-		activationToken, err := generateActivationKey(ctx, tx, emailAddr, inviteKey)
+		if err := validateExistingEmail(ctx, tx, emailAddr); err != nil {
+			if sendEmail && (errors.Is(err, errEmailInUse) || errors.Is(err, errActivationPending)) {
+				return nil
+			}
+			return err
+		}
+		token, err := generateActivationKey(ctx, tx, emailAddr, inviteKey)
 		if err != nil {
 			return err
 		}
-
-		// if activation is not required, return the activation key to the frontend
-		// so it can auto-navigate to the activation page
-		if !config.GetRequireActivation() {
-			activationKey = &activationToken.ID
-			return nil
+		if sendEmail {
+			return email.SendNewUserEmail(emailAddr, token.ID, s.emailMgr)
 		}
-
-		// if activation is required, send the email and return nil
-		return email.SendNewUserEmail(emailAddr, activationToken.ID, s.emailMgr)
+		activationKey = &token.ID
+		return nil
 	})
-
 	return activationKey, err
 }
 
@@ -264,7 +283,7 @@ func (s *User) Update(ctx context.Context, input models.UserUpdateInput) (*model
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingUser, err := tx.FindUser(ctx, input.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrUserNotExist)
 		}
 
 		// Validate changes and permissions
@@ -316,7 +335,7 @@ func (s *User) Delete(ctx context.Context, input models.UserDestroyInput) error 
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingUser, err := tx.FindUser(ctx, input.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrUserNotExist)
 		}
 
 		if err := validateDelete(existingUser); err != nil {
@@ -352,6 +371,9 @@ func (s *User) Delete(ctx context.Context, input models.UserDestroyInput) error 
 
 func (s *User) RegenerateAPIKey(ctx context.Context, userID *uuid.UUID) (string, error) {
 	currentUser := auth.GetCurrentUser(ctx)
+	if currentUser == nil {
+		return "", auth.ErrUnauthorized
+	}
 
 	if userID != nil {
 		if currentUser.ID != *userID {
@@ -370,7 +392,7 @@ func (s *User) RegenerateAPIKey(ctx context.Context, userID *uuid.UUID) (string,
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		user, err := tx.FindUser(ctx, *userID)
 		if err != nil {
-			return fmt.Errorf("error finding user: %w", err)
+			return errutil.ReplaceNotFound(err, ErrUserNotExist)
 		}
 
 		key, err = generateAPIKey(user.ID.String())
@@ -443,7 +465,7 @@ func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUser
 			}
 			return err
 		}
-		if token.Type != models.UserTokenTypeNewUser {
+		if token.Type != models.UserTokenTypeNewUser || !token.ExpiresAt.After(time.Now()) {
 			return ErrInvalidActivationKey
 		}
 
@@ -453,9 +475,10 @@ func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUser
 		}
 
 		var invitedBy *uuid.UUID
+		var limitedInvite bool
 		if config.GetRequireInvite() {
 			if data.InviteKey == nil {
-				return errors.New("cannot find invite key")
+				return ErrInvalidInviteKey
 			}
 
 			invite, err := tx.FindInviteKey(ctx, *data.InviteKey)
@@ -466,7 +489,11 @@ func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUser
 				return err
 			}
 
+			if !inviteAvailable(invite) {
+				return ErrInvalidInviteKey
+			}
 			invitedBy = &invite.GeneratedBy
+			limitedInvite = invite.Uses != nil
 		}
 
 		createInput := models.UserCreateInput{
@@ -495,12 +522,11 @@ func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUser
 			return err
 		}
 
-		if config.GetRequireInvite() {
-			// decrement the invite key uses
+		if limitedInvite {
+			// A concurrent activation may have consumed the last use.
 			usesLeft, err := tx.InviteKeyUsed(ctx, *data.InviteKey)
-			// Ignore "no rows" error - this happens when the invite key has unlimited uses (NULL)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return err
+			if err != nil {
+				return errutil.ReplaceNotFound(err, ErrInvalidInviteKey)
 			}
 
 			// if all used up, then delete the invite key
@@ -526,6 +552,9 @@ func (s *User) GenerateInviteCodes(ctx context.Context, input *models.GenerateIn
 	}
 
 	currentUser := auth.GetCurrentUser(ctx)
+	if currentUser == nil {
+		return nil, auth.ErrUnauthorized
+	}
 	var ret []uuid.UUID
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		keys, err := generateInviteKeys(ctx, tx, currentUser.ID, input, requireToken)
@@ -549,6 +578,9 @@ func (s *User) GenerateInviteCode(ctx context.Context) (*uuid.UUID, error) {
 	}
 
 	currentUser := auth.GetCurrentUser(ctx)
+	if currentUser == nil {
+		return nil, auth.ErrUnauthorized
+	}
 
 	var ret *uuid.UUID
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
@@ -587,6 +619,9 @@ func (s *User) RescindInviteCode(ctx context.Context, inviteKeyID uuid.UUID) err
 	tokenManagerErr := auth.ValidateManageInvites(ctx)
 
 	currentUser := auth.GetCurrentUser(ctx)
+	if currentUser == nil {
+		return auth.ErrUnauthorized
+	}
 	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		userID := currentUser.ID
 
@@ -594,7 +629,7 @@ func (s *User) RescindInviteCode(ctx context.Context, inviteKeyID uuid.UUID) err
 		if tokenManagerErr == nil {
 			inviteKey, err := tx.FindInviteKey(ctx, inviteKeyID)
 			if err != nil {
-				return err
+				return errutil.ReplaceNotFound(err, ErrInvalidInviteKey)
 			}
 
 			userID = inviteKey.GeneratedBy
@@ -656,7 +691,7 @@ func (s *User) RequestChangeEmail(ctx context.Context) (models.UserChangeEmailSt
 	})
 
 	if cooldown, ok := errors.AsType[*email.CooldownError](err); ok && cooldown.Wait > 0 {
-		return models.UserChangeEmailStatusError, fmt.Errorf("an email was recently sent to this address. Please wait %s before trying again", cooldown.Wait)
+		return models.UserChangeEmailStatusError, errutil.Publicf("an email was recently sent to this address. Please wait %s before trying again", cooldown.Wait)
 	}
 	if err != nil {
 		return models.UserChangeEmailStatusError, err
@@ -669,9 +704,12 @@ func (s *User) ValidateChangeEmail(ctx context.Context, tokenID uuid.UUID, email
 
 		token, err := tx.FindUserToken(ctx, tokenID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrInvalidEmailToken)
 		}
 
+		if token.Type != models.UserTokenTypeConfirmOldEmail || !token.ExpiresAt.After(time.Now()) {
+			return ErrInvalidEmailToken
+		}
 		data, err := getUserTokenData(token)
 		if err != nil {
 			return err
@@ -679,14 +717,14 @@ func (s *User) ValidateChangeEmail(ctx context.Context, tokenID uuid.UUID, email
 
 		currentUser := auth.GetCurrentUser(ctx)
 		if data.UserID != currentUser.ID {
-			return fmt.Errorf("invalid token")
+			return ErrInvalidEmailToken
 		}
 
 		// ConfirmNewEmail reads .Name for the email template; fetch the full
 		// row instead of relying on the slim cached AuthUser.
 		fullUser, err := tx.FindUser(ctx, currentUser.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrUserNotExist)
 		}
 		return email.ConfirmNewEmail(ctx, tx, *converter.UserToModelPtr(fullUser), emailAddr, s.emailMgr)
 	})
@@ -701,9 +739,12 @@ func (s *User) ConfirmChangeEmail(ctx context.Context, tokenID uuid.UUID) (model
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		token, err := tx.FindUserToken(ctx, tokenID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrInvalidEmailToken)
 		}
 
+		if token.Type != models.UserTokenTypeConfirmNewEmail || !token.ExpiresAt.After(time.Now()) {
+			return ErrInvalidEmailToken
+		}
 		data, err := getChangeEmailTokenData(token)
 		if err != nil {
 			return err
@@ -711,7 +752,7 @@ func (s *User) ConfirmChangeEmail(ctx context.Context, tokenID uuid.UUID) (model
 
 		currentUser := auth.GetCurrentUser(ctx)
 		if data.UserID != currentUser.ID {
-			return fmt.Errorf("invalid token")
+			return ErrInvalidEmailToken
 		}
 
 		return email.ChangeEmail(ctx, tx, data)
@@ -819,11 +860,15 @@ func (s *User) CreateSystemUsers(ctx context.Context) {
 // returns the id of the user.
 func (s *User) Authenticate(ctx context.Context, username string, password string) (string, error) {
 	user, err := s.queries.FindUserByName(ctx, username)
-	if err != nil {
+	missing := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !missing {
 		return "", err
 	}
-
-	if !isPasswordCorrect(user.PasswordHash, password) {
+	hash := user.PasswordHash
+	if missing {
+		hash = dummyPasswordHash
+	}
+	if !isPasswordCorrect(hash, password) || missing {
 		return "", ErrAccessDenied
 	}
 

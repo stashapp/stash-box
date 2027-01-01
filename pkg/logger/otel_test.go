@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -143,4 +145,32 @@ func attr(attrs []*common.KeyValue, key string) *common.AnyValue {
 		}
 	}
 	return nil
+}
+
+func TestOTLPInternalError(t *testing.T) {
+	endpoint, receiver := startLogReceiver(t)
+	output := setupTelemetry(t, config.OTelConfig{Endpoint: endpoint, Logs: true})
+	shutdown := initTelemetry()
+	ctx, span := otel.Tracer("test").Start(t.Context(), "mutation")
+	cause := fmt.Errorf("applying edit: %w", &pgconn.PgError{Severity: "ERROR", Message: "foreign key violation", Code: "23503"})
+	entry := WithContext(ctx).WithFields(logrus.Fields{"graphql.error.kind": "internal", "edit.id": "test-edit", "password": "secret"})
+	InternalError(entry, cause, "Edit application failed")
+	span.End()
+	require.NoError(t, shutdown(t.Context()))
+	require.Contains(t, output.String(), cause.Error())
+	require.Len(t, receiver.requests, 1)
+	req := <-receiver.requests
+	require.NotContains(t, req.String(), "secret")
+	records := req.ResourceLogs[0].ScopeLogs[0].LogRecords
+	require.Len(t, records, 1)
+	r := records[0]
+	require.Equal(t, logs.SeverityNumber_SEVERITY_NUMBER_ERROR, r.SeverityNumber)
+	require.Equal(t, cause.Error(), attr(r.Attributes, "exception.message").GetStringValue())
+	require.Equal(t, "*pgconn.PgError", attr(r.Attributes, "exception.type").GetStringValue())
+	require.Equal(t, "23503", attr(r.Attributes, "db.response.status_code").GetStringValue())
+	require.Equal(t, "internal", attr(r.Attributes, "graphql.error.kind").GetStringValue())
+	require.Equal(t, "test-edit", attr(r.Attributes, "edit.id").GetStringValue())
+	traceID, spanID := span.SpanContext().TraceID(), span.SpanContext().SpanID()
+	require.Equal(t, traceID[:], r.TraceId)
+	require.Equal(t, spanID[:], r.SpanId)
 }

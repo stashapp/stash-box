@@ -2,9 +2,9 @@ package edit
 
 import (
 	"context"
-	"errors"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
@@ -12,10 +12,10 @@ import (
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
-var ErrNoChanges = errors.New("edit contains no changes")
-var ErrMergeIDMissing = errors.New("merge target ID is required")
-var ErrMergeTargetIsSource = errors.New("merge target cannot be used as source")
-var ErrNoMergeSources = errors.New("no merge sources found")
+var ErrNoChanges = errutil.Public("edit contains no changes")
+var ErrMergeIDMissing = errutil.Public("merge target ID is required")
+var ErrMergeTargetIsSource = errutil.Public("merge target cannot be used as source")
+var ErrNoMergeSources = errutil.Public("no merge sources found")
 
 // InputSpecifiedFunc is function that returns true if the qualified field name
 // was specified in the input. Used to distinguish between nil/empty fields and

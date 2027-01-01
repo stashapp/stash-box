@@ -46,13 +46,13 @@ import (
 
 // Factory provides access to all services with centralized database connection management
 type Factory struct {
-	phash        *mihamming.Store
-	search       *search.Store
-	db           *pgxpool.Pool
-	searchTxn    queries.WithTxnFunc
-	withTxn      queries.WithTxnFunc
-	resetLimiter *user.PasswordResetLimiter
-	emailMgr     *email.Manager
+	phash       *mihamming.Store
+	search      *search.Store
+	db          *pgxpool.Pool
+	searchTxn   queries.WithTxnFunc
+	withTxn     queries.WithTxnFunc
+	mailLimiter *user.AccountMailLimiter
+	emailMgr    *email.Manager
 }
 
 // NewFactory creates a new service factory with the given database pool and email manager
@@ -60,13 +60,13 @@ func NewFactory(pool *pgxpool.Pool, emailMgr *email.Manager) *Factory {
 	index := search.New(pool)
 
 	return &Factory{
-		search:       index,
-		db:           pool,
-		withTxn:      createWithTxnFunc(pool, nil),
-		searchTxn:    createWithTxnFunc(pool, index.Committed),
-		emailMgr:     emailMgr,
-		resetLimiter: user.NewPasswordResetLimiter(),
-		phash:        mihamming.NewStore(pool, config.GetPHashDistance()),
+		search:      index,
+		db:          pool,
+		withTxn:     createWithTxnFunc(pool, nil),
+		searchTxn:   createWithTxnFunc(pool, index.Committed),
+		emailMgr:    emailMgr,
+		mailLimiter: user.NewAccountMailLimiter(),
+		phash:       mihamming.NewStore(pool, config.GetPHashDistance()),
 	}
 }
 
@@ -92,7 +92,7 @@ func (f *Factory) Studio() *studio.Studio {
 
 // User returns a UserService instance
 func (f *Factory) User() *user.User {
-	return user.NewUser(queries.New(f.db), f.withTxn, f.emailMgr, f.resetLimiter)
+	return user.NewUser(queries.New(f.db), f.withTxn, f.emailMgr, f.mailLimiter)
 }
 
 // UserToken returns a UserTokenService instance

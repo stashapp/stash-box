@@ -66,7 +66,7 @@ func (s *Site) Update(ctx context.Context, input models.SiteUpdateInput) (*model
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbSite, err := tx.GetSite(ctx, input.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, errutil.Public("site not found"))
 		}
 		updatedSite := converter.SiteToModel(dbSite)
 		converter.UpdateSiteFromUpdateInput(&updatedSite, input)
@@ -138,7 +138,7 @@ func (s *Site) UpdateCategory(ctx context.Context, input models.SiteCategoryUpda
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingCategory, err := tx.FindSiteCategory(ctx, input.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, errutil.Public("site category not found"))
 		}
 
 		updatedCategory := converter.UpdateSiteCategoryFromUpdateInput(existingCategory, input)

@@ -722,9 +722,9 @@ func TestNewUser(t *testing.T) {
 func startMailServer(t *testing.T, onMessage func()) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	original := config.C
+	original := *config.C
 	t.Cleanup(func() {
-		config.C = original
+		*config.C = original
 		listener.Close()
 	})
 	config.C.EmailHost = "127.0.0.1"

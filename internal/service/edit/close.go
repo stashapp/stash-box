@@ -12,6 +12,7 @@ import (
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/pkg/logger"
 )
 
@@ -88,7 +89,7 @@ func (s *Edit) processEdit(ctx context.Context, id uuid.UUID, decide editDecisio
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		row, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 		edit := converter.EditToModelPtr(row)
 		if err := validateEditPresence(edit); err != nil {

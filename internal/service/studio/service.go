@@ -190,7 +190,7 @@ func (s *Studio) Update(ctx context.Context, input models.StudioUpdateInput) (*m
 		// Get the existing studio and modify it
 		existingStudio, err := tx.FindStudio(ctx, input.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, errutil.Public("studio not found"))
 		}
 
 		// Populate studio from the input
@@ -232,10 +232,10 @@ func (s *Studio) Favorite(ctx context.Context, id uuid.UUID, favorite bool) erro
 	return s.withTxn(ctx, func(tx *queries.Queries) error {
 		studio, err := tx.FindStudio(ctx, id)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, errutil.Public("studio not found"))
 		}
 		if studio.Deleted {
-			return fmt.Errorf("studio is deleted, unable to make favorite")
+			return errutil.Public("studio is deleted, unable to make favorite")
 		}
 
 		if favorite {

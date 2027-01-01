@@ -2,10 +2,10 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/models"
 )
@@ -24,7 +24,7 @@ func changelogArgs(afterID *uuid.UUID, limit *int) (uuid.UUID, int32, error) {
 	l := defaultChangelogLimit
 	if limit != nil {
 		if *limit < 1 || *limit > maxChangelogLimit {
-			return uuid.Nil, 0, fmt.Errorf("limit must be between 1 and %d", maxChangelogLimit)
+			return uuid.Nil, 0, errutil.Publicf("limit must be between 1 and %d", maxChangelogLimit)
 		}
 		l = *limit
 	}

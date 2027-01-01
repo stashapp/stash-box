@@ -94,8 +94,11 @@ const Register: FC<Props> = ({ config }) => {
     return (
       <div className="LoginPrompt">
         <div className="align-self-center col-8 mx-auto">
-          <h5>Invite key accepted</h5>
-          <p>Please check your email to complete your registration.</p>
+          <h5>Registration requested</h5>
+          <p>
+            If you can register with this address, check your inbox for an
+            activation link.
+          </p>
           <a href={ROUTE_LOGIN}>Return to login</a>
         </div>
       </div>

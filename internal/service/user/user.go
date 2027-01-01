@@ -2,7 +2,6 @@ package user
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/gofrs/uuid"
@@ -10,6 +9,7 @@ import (
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 )
 
 const (
@@ -26,26 +26,26 @@ const (
 )
 
 var (
-	ErrUserNotExist                    = errors.New("user not found")
-	ErrEmptyUsername                   = errors.New("empty username")
-	ErrUsernameHasWhitespace           = errors.New("username has leading or trailing whitespace")
-	ErrUsernameMatchesEmail            = errors.New("username is the same as email")
-	ErrUsernameTaken                   = errors.New("username already used")
-	ErrEmptyEmail                      = errors.New("empty email")
-	ErrEmailHasWhitespace              = errors.New("email has leading or trailing whitespace")
-	ErrInvalidEmail                    = errors.New("not a valid email address")
-	ErrPasswordTooShort                = fmt.Errorf("password length < %d", minPasswordLength)
-	ErrPasswordTooLong                 = fmt.Errorf("password > %d", maxPasswordLength)
-	ErrPasswordInsufficientUniqueChars = fmt.Errorf("password has < %d unique characters", minUniqueChars)
-	ErrBannedPassword                  = errors.New("password matches a common password")
-	ErrPasswordUsername                = errors.New("password matches username")
-	ErrPasswordEmail                   = errors.New("password matches email")
-	ErrDeleteSystemUser                = errors.New("system users cannot be deleted")
-	ErrChangeModUser                   = errors.New("mod user cannot be modified")
-	ErrChangeRootName                  = errors.New("cannot change root username")
-	ErrChangeRootRoles                 = errors.New("cannot change root roles")
-	ErrAccessDenied                    = errors.New("access denied")
-	ErrCurrentPasswordIncorrect        = errors.New("current password incorrect")
+	ErrUserNotExist                    = errutil.Public("user not found")
+	ErrEmptyUsername                   = errutil.Public("empty username")
+	ErrUsernameHasWhitespace           = errutil.Public("username has leading or trailing whitespace")
+	ErrUsernameMatchesEmail            = errutil.Public("username is the same as email")
+	ErrUsernameTaken                   = errutil.Public("username already used")
+	ErrEmptyEmail                      = errutil.Public("empty email")
+	ErrEmailHasWhitespace              = errutil.Public("email has leading or trailing whitespace")
+	ErrInvalidEmail                    = errutil.Public("not a valid email address")
+	ErrPasswordTooShort                = errutil.Publicf("password length < %d", minPasswordLength)
+	ErrPasswordTooLong                 = errutil.Publicf("password > %d", maxPasswordLength)
+	ErrPasswordInsufficientUniqueChars = errutil.Publicf("password has < %d unique characters", minUniqueChars)
+	ErrBannedPassword                  = errutil.Public("password matches a common password")
+	ErrPasswordUsername                = errutil.Public("password matches username")
+	ErrPasswordEmail                   = errutil.Public("password matches email")
+	ErrDeleteSystemUser                = errutil.Public("system users cannot be deleted")
+	ErrChangeModUser                   = errutil.Public("mod user cannot be modified")
+	ErrChangeRootName                  = errutil.Public("cannot change root username")
+	ErrChangeRootRoles                 = errutil.Public("cannot change root roles")
+	ErrAccessDenied                    = errutil.Public("access denied")
+	ErrCurrentPasswordIncorrect        = errutil.Public("current password incorrect")
 )
 
 var rootUserRoles []models.RoleEnum = []models.RoleEnum{
