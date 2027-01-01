@@ -11,7 +11,9 @@ import (
 )
 
 var ErrNoInviteTokens = errutil.Public("no invite tokens available")
-var ErrInvalidInviteKey = errutil.Public("invalid or expired invite key")
+var ErrInvalidInviteKey = errutil.Public("invalid invite key")
+var ErrExpiredInviteKey = errutil.Public("invite key expired")
+var ErrUsedInviteKey = errutil.Public("invite key already used")
 
 type Finder interface {
 	Find(id uuid.UUID) (*models.User, error)
@@ -131,7 +133,8 @@ func generateInviteKeys(ctx context.Context, tx *queries.Queries, userID uuid.UU
 				newKey.Uses = &uses
 			}
 			if input.TTL != nil {
-				expires := time.Now().Add(time.Duration(*input.TTL) * time.Second)
+				// pgx reads the timezone-less expire_time column as UTC.
+				expires := time.Now().UTC().Add(time.Duration(*input.TTL) * time.Second)
 				newKey.ExpireTime = &expires
 			}
 		}

@@ -26,11 +26,11 @@ func TestMissingMutationRecords(t *testing.T) {
 	s := asAdmin(t)
 	id := uuid.Must(uuid.NewV4()).String()
 	for _, tc := range []struct{ field, want string }{
-		{`newUser(input:{email:"notfound@example.com",invite_key:$id})`, "invalid or expired invite key"},
+		{`newUser(input:{email:"notfound@example.com",invite_key:$id})`, "invalid invite key"},
 		{`changePassword(input:{reset_key:$id,new_password:"TestPassword#2024"})`, "invalid or expired password reset key"},
 		{`validateChangeEmail(token:$id,email:"notfound@example.com")`, "invalid or expired email change token"},
 		{`confirmChangeEmail(token:$id)`, "invalid or expired email change token"},
-		{`rescindInviteCode(code:$id)`, "invalid or expired invite key"},
+		{`rescindInviteCode(code:$id)`, "invalid invite key"},
 		{`grantInvite(input:{user_id:$id,amount:1})`, "user not found"},
 		{`editComment(input:{id:$id,comment:"test"}){id}`, "edit not found"},
 		{`cancelEdit(input:{id:$id}){id}`, "edit not found"},
@@ -97,7 +97,7 @@ func TestPrivateRecordsLookMissing(t *testing.T) {
 	for _, id := range []uuid.UUID{*code, missing} {
 		var resp struct{ RescindInviteCode bool }
 		err := other.client.Post(`mutation($id:ID!){rescindInviteCode(code:$id)}`, &resp, client.Var("id", id.String()))
-		require.ErrorContains(t, err, "invalid or expired invite key")
+		require.ErrorContains(t, err, "invalid invite key")
 	}
 	_, err = owner.resolver.Mutation().RescindInviteCode(owner.ctx, *code)
 	require.NoError(t, err)
@@ -136,17 +136,32 @@ func TestVerifiedSignupPrivacy(t *testing.T) {
 		return *key
 	}
 	address := "verified-signup@example.com"
+	expired, err := admin.resolver.Mutation().GenerateInviteCodes(admin.ctx, &models.GenerateInviteCodeInput{TTL: new(-60)})
+	require.NoError(t, err)
+	require.Len(t, expired, 1)
 	unknown := uuid.Must(uuid.NewV4())
 	for _, email := range []string{userDB.admin.Email, address} {
-		require.ErrorContains(t, signup(email, unknown), "invalid or expired invite key")
+		require.ErrorContains(t, signup(email, unknown), "invalid invite key")
+		require.ErrorContains(t, signup(email, expired[0]), "invite key expired")
 	}
-	key := newCode()
+	active, err := admin.resolver.Mutation().GenerateInviteCodes(admin.ctx, &models.GenerateInviteCodeInput{TTL: new(300), Uses: new(1)})
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	key := active[0]
+	listed, err := dbtest.Factory().UserToken().FindActiveInviteKeysForUser(admin.ctx, userDB.admin.ID)
+	require.NoError(t, err)
+	var ids []uuid.UUID
+	for _, invite := range listed {
+		ids = append(ids, invite.ID)
+	}
+	require.Contains(t, ids, key)
+	require.NotContains(t, ids, expired[0])
 	require.NoError(t, signup(address, key))
 	unblock()
 	wait()
 	require.EqualValues(t, 1, sent.Load())
-	require.ErrorContains(t, signup(address, key), "invalid or expired invite key")
 	for _, email := range []string{userDB.admin.Email, address} {
+		require.ErrorContains(t, signup(email, key), "invite key already used")
 		require.NoError(t, signup(email, newCode()))
 		wait()
 	}

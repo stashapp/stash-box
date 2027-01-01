@@ -217,46 +217,47 @@ func validateExistingEmail(ctx context.Context, tx *queries.Queries, emailAddr s
 	return errEmailInUse
 }
 
-func inviteAvailable(key queries.InviteKey) bool {
-	return (key.ExpireTime == nil || key.ExpireTime.After(time.Now())) && (key.Uses == nil || *key.Uses > 0)
+// Activation consumes its own reservation, so only signup counts pending tokens.
+func validateInviteStatus(key queries.InviteKey) error {
+	if key.ExpireTime != nil && !key.ExpireTime.After(time.Now()) {
+		return ErrExpiredInviteKey
+	}
+	if key.Uses != nil && *key.Uses <= 0 {
+		return ErrUsedInviteKey
+	}
+	return nil
 }
 
 func validateInviteKey(ctx context.Context, tx *queries.Queries, inviteKey *uuid.UUID) error {
-	if config.GetRequireInvite() {
-		if inviteKey == nil {
-			return errutil.Public("invite key required")
-		}
-
-		key, err := tx.FindInviteKey(ctx, *inviteKey)
-		if err != nil {
-			return errutil.ReplaceNotFound(err, ErrInvalidInviteKey)
-		}
-
-		// Reject expired and exhausted keys with the same message as unknown keys.
-		if !inviteAvailable(key) {
-			return ErrInvalidInviteKey
-		}
-
-		// ensure key isn't already used
-		if key.Uses == nil {
-			return nil
-		}
-		tokens, err := tx.FindUserTokensByInviteKey(ctx, *inviteKey)
-		if err != nil {
-			return err
-		}
-
-		remaining := int(*key.Uses)
-		now := time.Now()
-		for _, token := range tokens {
-			if token.ExpiresAt.After(now) {
-				remaining--
-				if remaining == 0 {
-					return ErrInvalidInviteKey
-				}
+	if !config.GetRequireInvite() {
+		return nil
+	}
+	if inviteKey == nil {
+		return errutil.Public("invite key required")
+	}
+	key, err := tx.FindInviteKey(ctx, *inviteKey)
+	if err != nil {
+		return errutil.ReplaceNotFound(err, ErrInvalidInviteKey)
+	}
+	if err := validateInviteStatus(key); err != nil {
+		return err
+	}
+	if key.Uses == nil {
+		return nil
+	}
+	tokens, err := tx.FindUserTokensByInviteKey(ctx, *inviteKey)
+	if err != nil {
+		return err
+	}
+	remaining := int(*key.Uses)
+	now := time.Now()
+	for _, token := range tokens {
+		if token.ExpiresAt.After(now) {
+			remaining--
+			if remaining == 0 {
+				return ErrUsedInviteKey
 			}
 		}
 	}
-
 	return nil
 }

@@ -489,8 +489,8 @@ func (s *User) ActivateNewUser(ctx context.Context, input models.ActivateNewUser
 				return err
 			}
 
-			if !inviteAvailable(invite) {
-				return ErrInvalidInviteKey
+			if err := validateInviteStatus(invite); err != nil {
+				return err
 			}
 			invitedBy = &invite.GeneratedBy
 			limitedInvite = invite.Uses != nil
