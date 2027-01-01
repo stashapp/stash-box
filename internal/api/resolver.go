@@ -6,10 +6,12 @@ import (
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service"
+	"github.com/stashapp/stash-box/internal/usage"
 )
 
 type Resolver struct {
 	services service.Factory
+	usage    *usage.Tracker
 }
 
 func NewResolver(fac service.Factory) *Resolver {

@@ -43,6 +43,7 @@ describe("Admin", () => {
     renderAdmin("/admin", true);
     for (const path of [
       "image-types",
+      "api-usage",
       "users",
       "audits",
       "categories",

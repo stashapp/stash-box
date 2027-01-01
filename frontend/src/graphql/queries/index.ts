@@ -1,5 +1,7 @@
 import { useLazyQuery, useQuery } from "@apollo/client/react";
 import {
+  ApiUsageDocument,
+  type ApiUsageQueryVariables,
   CategoriesDocument,
   CategoryDocument,
   type CategoryQueryVariables,
@@ -413,4 +415,11 @@ export const useUnorganizedImages = (
 ) =>
   useQuery(UnorganizedImagesDocument, {
     variables,
+  });
+
+export const useApiUsage = (variables: ApiUsageQueryVariables) =>
+  useQuery(ApiUsageDocument, {
+    variables,
+    fetchPolicy: "no-cache",
+    notifyOnNetworkStatusChange: true,
   });

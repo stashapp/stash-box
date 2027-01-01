@@ -79,6 +79,8 @@ There are two ways to authenticate a user in Stash-box: a session or an API key.
 | `require_activation` | `false` | If true, users are required to verify their email address before creating an account. Requires `email_from`, `email_host`, and `host_url` to be set. |
 | `activation_expiry` | `7200` (2 hours) | The time - in seconds - after which an activation key (emailed to the user for email verification or password reset purposes) expires. |
 | `email_cooldown` | `300` (5 minutes) | The time - in seconds - that a user must wait before submitting an activation or reset password request for a specific email address. |
+| `api_usage_windows` | `[]` (disabled) | Reporting windows for GraphQL requests made with an API key, e.g. `["1h", "24h"]`. Admins can view request counts and processing time by account and client. |
+| `api_rate_limits` | `[]` (disabled) | Per-account limits for GraphQL requests made with an API key, e.g. `["60/m", "10000/h"]`. All limits apply over sliding windows shared across clients. |
 | `default_user_roles` | `READ`, `VOTE`, `EDIT` | The roles assigned to new users when registering. This field must be expressed as a yaml array. |
 | `guidelines_url` | (none) | URL to link to a set of guidelines for users contributing edits. Should be in the form of `https://hostname.com`. |
 | `vote_promotion_threshold` | (none) | Number of approved edits before a user automatically has the `VOTE` role assigned. Leave empty to disable. |

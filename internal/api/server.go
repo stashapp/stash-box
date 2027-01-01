@@ -37,6 +37,7 @@ import (
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/service"
 	"github.com/stashapp/stash-box/internal/service/user"
+	"github.com/stashapp/stash-box/internal/usage"
 	"github.com/stashapp/stash-box/pkg/logger"
 )
 
@@ -107,8 +108,6 @@ func authenticateHandler(fac service.Factory) func(http.Handler) http.Handler {
 				return
 			}
 
-			// TODO - increment api key counters
-
 			ctx = context.WithValue(ctx, auth.ContextUser, u)
 			ctx = context.WithValue(ctx, auth.ContextRoles, roles)
 
@@ -167,8 +166,16 @@ func Start(fac service.Factory, ui embed.FS) {
 		return errors.New(message)
 	}
 
+	tracker, err := usage.NewTracker(config.C.APIUsageWindows, config.C.APIRateLimits)
+	if err != nil {
+		logger.Fatal(err)
+		return
+	}
+	resolver := NewResolver(fac)
+	resolver.usage = tracker
+
 	gqlConfig := models.Config{
-		Resolvers: NewResolver(fac),
+		Resolvers: resolver,
 		Directives: models.DirectiveRoot{
 			IsUserOwner: IsUserOwnerDirective,
 			HasRole:     HasRoleDirective,
@@ -207,7 +214,12 @@ func Start(fac service.Factory, ui embed.FS) {
 		return err
 	})
 
-	r.Handle("/graphql", dataloader.Middleware(fac)(gqlSrv))
+	apiRoutes := chi.Router(r)
+	if tracker != nil {
+		go tracker.RunCleanup()
+		apiRoutes = r.With(usageMiddleware(tracker))
+	}
+	apiRoutes.Handle("/graphql", dataloader.Middleware(fac)(gqlSrv))
 
 	if !config.GetIsProduction() {
 		r.Handle("/playground", gqlPlayground.Handler("GraphQL playground", "/graphql"))
