@@ -2,10 +2,10 @@ package edit
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 
 	"github.com/gofrs/uuid"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
@@ -53,7 +53,7 @@ func (m *PerformerEditProcessor) modifyEdit(input models.PerformerEditInput, inp
 	dbPerformer, err := m.queries.FindPerformer(m.context, performerID)
 
 	if err != nil {
-		return err
+		return entityLookupError(err, "performer", performerID)
 	}
 
 	performer := converter.PerformerToModel(dbPerformer)
@@ -95,14 +95,14 @@ func (m *PerformerEditProcessor) mergeEdit(input models.PerformerEditInput, inpu
 	dbPerformer, err := m.queries.FindPerformer(m.context, performerID)
 
 	if err != nil {
-		return fmt.Errorf("performer with id %v not found: %w", *input.Edit.ID, err)
+		return entityLookupError(err, "performer", performerID)
 	}
 
 	var mergeSources []uuid.UUID
 	for _, sourceID := range input.Edit.MergeSourceIds {
 		_, err := m.queries.FindPerformer(m.context, sourceID)
 		if err != nil {
-			return fmt.Errorf("performer with id %v not found: %w", sourceID, err)
+			return entityLookupError(err, "source performer", sourceID)
 		}
 		if performerID == sourceID {
 			return ErrMergeTargetIsSource
@@ -157,7 +157,7 @@ func (m *PerformerEditProcessor) destroyEdit(input models.PerformerEditInput) er
 	performerID := *input.Edit.ID
 	dbPerformer, err := m.queries.FindPerformer(m.context, performerID)
 	if err != nil {
-		return err
+		return entityLookupError(err, "performer", performerID)
 	}
 
 	performer := converter.PerformerToModel(dbPerformer)
@@ -188,7 +188,7 @@ func (m *PerformerEditProcessor) apply() error {
 		}
 		dbPerformer, err := m.queries.FindPerformer(m.context, performerID.ID)
 		if err != nil {
-			return fmt.Errorf("%w: performer, %s: %w", ErrEntityNotFound, performerID, err)
+			return entityLookupError(err, "performer", performerID.ID)
 		}
 
 		performer = converter.PerformerToModelPtr(dbPerformer)
@@ -278,12 +278,12 @@ func (m *PerformerEditProcessor) applyMerge(performer *models.Performer, data *m
 func (m *PerformerEditProcessor) mergeInto(sourceID uuid.UUID, targetID uuid.UUID, setAliases bool) error {
 	dbPerformer, err := m.queries.FindPerformer(m.context, sourceID)
 	if err != nil {
-		return fmt.Errorf("%w: source performer, %s: %w", ErrEntityNotFound, sourceID.String(), err)
+		return entityLookupError(err, "source performer", sourceID)
 	}
 
 	dbTarget, err := m.queries.FindPerformer(m.context, targetID)
 	if err != nil {
-		return fmt.Errorf("%w: target performer %s, %w", ErrEntityNotFound, targetID.String(), err)
+		return entityLookupError(err, "target performer", targetID)
 	}
 
 	performer := converter.PerformerToModelPtr(dbPerformer)
@@ -526,10 +526,10 @@ func (m *PerformerEditProcessor) UpdateScenePerformerAlias(performerID uuid.UUID
 
 func (m *PerformerEditProcessor) MergeInto(source *models.Performer, target *models.Performer, setAliases bool) error {
 	if source.Deleted {
-		return fmt.Errorf("merge source performer is deleted: %s", source.ID.String())
+		return errutil.Publicf("merge source performer is deleted: %s", source.ID.String())
 	}
 	if target.Deleted {
-		return fmt.Errorf("merge target performer is deleted: %s", target.ID.String())
+		return errutil.Publicf("merge target performer is deleted: %s", target.ID.String())
 	}
 
 	if _, err := m.SoftDelete(*source); err != nil {

@@ -21,18 +21,17 @@ import (
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
-var ErrUnauthorizedUpdate = fmt.Errorf("only the creator can update edits")
-var ErrUpdateClosedEdit = fmt.Errorf("only pending edits can be updated")
-var ErrClosedEdit = fmt.Errorf("votes can only be cast on pending edits")
-var ErrUnauthorizedBot = fmt.Errorf("you do not have permission to submit bot edits")
-var ErrUpdateLimit = fmt.Errorf("edit update limit reached")
-var ErrSceneDraftRequired = fmt.Errorf("scenes have to be submitted through drafts")
-var ErrPendingEdit = fmt.Errorf("cannot delete pending edit - only closed edits can be deleted")
-var ErrAmendPendingEdit = fmt.Errorf("cannot amend pending edit - only closed edits can be amended")
-var ErrNoChangesToAmend = fmt.Errorf("must specify at least one field or item to remove")
-var ErrAmendEmptyResult = fmt.Errorf("cannot remove all fields - edit must retain some content")
-var ErrHidePrimaryComment = fmt.Errorf("cannot hide the edit's primary comment")
-var ErrUnauthorizedDraft = fmt.Errorf("you do not have permission to delete this draft")
+var ErrUnauthorizedUpdate = errutil.Public("only the creator can update edits")
+var ErrUpdateClosedEdit = errutil.Public("only pending edits can be updated")
+var ErrClosedEdit = errutil.Public("votes can only be cast on pending edits")
+var ErrUnauthorizedBot = errutil.Public("you do not have permission to submit bot edits")
+var ErrUpdateLimit = errutil.Public("edit update limit reached")
+var ErrSceneDraftRequired = errutil.Public("scenes have to be submitted through drafts")
+var ErrPendingEdit = errutil.Public("cannot delete pending edit - only closed edits can be deleted")
+var ErrAmendPendingEdit = errutil.Public("cannot amend pending edit - only closed edits can be amended")
+var ErrNoChangesToAmend = errutil.Public("must specify at least one field or item to remove")
+var ErrAmendEmptyResult = errutil.Public("cannot remove all fields - edit must retain some content")
+var ErrHidePrimaryComment = errutil.Public("cannot hide the edit's primary comment")
 
 func destroySubmittedDraft(ctx context.Context, tx *queries.Queries, draftID uuid.UUID, userID uuid.UUID) error {
 	draft, err := tx.FindDraft(ctx, draftID)
@@ -41,7 +40,7 @@ func destroySubmittedDraft(ctx context.Context, tx *queries.Queries, draftID uui
 	}
 
 	if draft.UserID != userID {
-		return ErrUnauthorizedDraft
+		return ErrInvalidDraft
 	}
 
 	return tx.DeleteDraft(ctx, draftID)
@@ -125,7 +124,7 @@ func (s *Edit) DeleteWithAudit(ctx context.Context, input models.DeleteEditInput
 		// Fetch the edit to verify it exists and is closed
 		dbEdit, err := tx.FindEdit(ctx, input.ID)
 		if err != nil {
-			return fmt.Errorf("failed to find edit: %w", err)
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 
 		// Verify edit is closed
@@ -206,7 +205,7 @@ func (s *Edit) AmendEdit(ctx context.Context, input models.AmendEditInput) (*mod
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEdit(ctx, input.ID)
 		if err != nil {
-			return fmt.Errorf("failed to find edit: %w", err)
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 
 		if dbEdit.ClosedAt == nil {
@@ -317,7 +316,7 @@ func (s *Edit) UpdateComment(ctx context.Context, input models.UpdateEditComment
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		comment, err := tx.FindEditComment(ctx, input.ID)
 		if err != nil {
-			return fmt.Errorf("failed to find comment: %w", err)
+			return errutil.ReplaceNotFound(err, ErrCommentNotFound)
 		}
 
 		if config.GetModAuditRetentionDays() > 0 {
@@ -362,7 +361,7 @@ func (s *Edit) HideComment(ctx context.Context, input models.HideEditCommentInpu
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		comment, err := tx.FindEditComment(ctx, input.ID)
 		if err != nil {
-			return fmt.Errorf("failed to find comment: %w", err)
+			return errutil.ReplaceNotFound(err, ErrCommentNotFound)
 		}
 
 		// The primary (submission) comment holds the edit's description and can't be hidden
@@ -472,25 +471,25 @@ func (s *Edit) GetEditTarget(ctx context.Context, id uuid.UUID) (models.EditTarg
 	case models.TargetTypeEnumTag.String():
 		tag, err := s.queries.FindTag(ctx, res.ID)
 		if err != nil {
-			return nil, err
+			return nil, errutil.ReplaceNotFound(err, ErrEntityNotFound)
 		}
 		return converter.TagToModelPtr(tag), nil
 	case models.TargetTypeEnumPerformer.String():
 		performer, err := s.queries.FindPerformer(ctx, res.ID)
 		if err != nil {
-			return nil, err
+			return nil, errutil.ReplaceNotFound(err, ErrEntityNotFound)
 		}
 		return converter.PerformerToModelPtr(performer), nil
 	case models.TargetTypeEnumStudio.String():
 		studio, err := s.queries.FindStudio(ctx, res.ID)
 		if err != nil {
-			return nil, err
+			return nil, errutil.ReplaceNotFound(err, ErrEntityNotFound)
 		}
 		return converter.StudioToModelPtr(studio), nil
 	case models.TargetTypeEnumScene.String():
 		scene, err := s.queries.FindScene(ctx, res.ID)
 		if err != nil {
-			return nil, err
+			return nil, errutil.ReplaceNotFound(err, ErrEntityNotFound)
 		}
 		return converter.SceneToModelPtr(scene), nil
 	default:
@@ -714,8 +713,11 @@ func (s *Edit) CreateSceneEdit(ctx context.Context, input models.SceneEditInput)
 	// For scene create, check if draft exist if draft is required
 	if config.GetRequireSceneDraft() && input.Edit.Operation == models.OperationEnumCreate {
 		if input.Details != nil && input.Details.DraftID != nil {
-			_, err := s.queries.FindDraft(ctx, *input.Details.DraftID)
+			draft, err := s.queries.FindDraft(ctx, *input.Details.DraftID)
 			if err != nil {
+				return nil, errutil.ReplaceNotFound(err, ErrSceneDraftRequired)
+			}
+			if draft.UserID != currentUser.ID {
 				return nil, ErrSceneDraftRequired
 			}
 		} else {
@@ -758,7 +760,7 @@ func (s *Edit) UpdateSceneEdit(ctx context.Context, id uuid.UUID, input models.S
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 
 		edit = converter.EditToModelPtr(dbEdit)
@@ -826,7 +828,7 @@ func (s *Edit) UpdateStudioEdit(ctx context.Context, id uuid.UUID, input models.
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 
 		edit = converter.EditToModelPtr(dbEdit)
@@ -900,7 +902,7 @@ func (s *Edit) UpdateTagEdit(ctx context.Context, id uuid.UUID, input models.Tag
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 
 		edit = converter.EditToModelPtr(dbEdit)
@@ -974,7 +976,7 @@ func (s *Edit) UpdatePerformerEdit(ctx context.Context, id uuid.UUID, input mode
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		dbEdit, err := tx.FindEditForUpdate(ctx, id)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrEditNotFound)
 		}
 
 		edit = converter.EditToModelPtr(dbEdit)
@@ -1002,7 +1004,7 @@ func (s *Edit) UpdatePerformerEdit(ctx context.Context, id uuid.UUID, input mode
 func (s *Edit) CreateComment(ctx context.Context, input models.EditCommentInput) (*models.Edit, *models.EditComment, error) {
 	edit, err := s.queries.FindEdit(ctx, input.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, errutil.ReplaceNotFound(err, ErrEditNotFound)
 	}
 
 	var comment *models.EditComment

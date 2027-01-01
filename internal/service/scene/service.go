@@ -369,7 +369,7 @@ func (s *Scene) Update(ctx context.Context, input models.SceneUpdateInput) (*mod
 	// Get the existing scene and modify it
 	dbScene, err := s.queries.FindScene(ctx, input.ID)
 	if err != nil {
-		return nil, err
+		return nil, errutil.ReplaceNotFound(err, errutil.Public("scene not found"))
 	}
 	updatedScene := converter.SceneToModel(dbScene)
 
@@ -452,7 +452,7 @@ func (s *Scene) SubmitFingerprint(ctx context.Context, input models.FingerprintS
 		}
 
 		if !submissionExists {
-			return false, errors.New("fingerprint has no submissions")
+			return false, errutil.Public("fingerprint has no submissions")
 		}
 	}
 
@@ -620,19 +620,19 @@ func (s *Scene) MoveFingerprintSubmissions(ctx context.Context, input models.Mov
 		// Validate source scene exists and is not deleted
 		sourceScene, err := txnQueries.FindScene(ctx, input.SourceSceneID)
 		if err != nil {
-			return fmt.Errorf("source scene not found: %w", err)
+			return errutil.ReplaceNotFound(err, errutil.Public("source scene not found"))
 		}
 		if sourceScene.Deleted {
-			return fmt.Errorf("source scene is deleted")
+			return errutil.Public("source scene is deleted")
 		}
 
 		// Validate target scene exists and is not deleted
 		targetScene, err := txnQueries.FindScene(ctx, input.TargetSceneID)
 		if err != nil {
-			return fmt.Errorf("target scene not found: %w", err)
+			return errutil.ReplaceNotFound(err, errutil.Public("target scene not found"))
 		}
 		if targetScene.Deleted {
-			return fmt.Errorf("target scene is deleted")
+			return errutil.Public("target scene is deleted")
 		}
 
 		// Move each fingerprint
@@ -658,7 +658,7 @@ func (s *Scene) MoveFingerprintSubmissions(ctx context.Context, input models.Mov
 				return fmt.Errorf("failed to move fingerprint %s (%s): %w", fp.Hash.Hex(), fp.Algorithm, err)
 			}
 			if len(pruned)+len(moved) == 0 {
-				return fmt.Errorf("fingerprint %s (%s) not found on source scene", fp.Hash.Hex(), fp.Algorithm)
+				return errutil.Publicf("fingerprint %s (%s) not found on source scene", fp.Hash.Hex(), fp.Algorithm)
 			}
 
 			// Pruned submissions were merged into an existing target submission; pruned reports are just dropped.
@@ -685,10 +685,10 @@ func (s *Scene) DeleteFingerprintSubmissions(ctx context.Context, input models.D
 		// Validate scene exists and is not deleted
 		scene, err := txnQueries.FindScene(ctx, input.SceneID)
 		if err != nil {
-			return fmt.Errorf("scene not found: %w", err)
+			return errutil.ReplaceNotFound(err, errutil.Public("scene not found"))
 		}
 		if scene.Deleted {
-			return fmt.Errorf("scene is deleted")
+			return errutil.Public("scene is deleted")
 		}
 
 		// Delete submissions for each fingerprint
@@ -702,7 +702,7 @@ func (s *Scene) DeleteFingerprintSubmissions(ctx context.Context, input models.D
 				return fmt.Errorf("failed to delete fingerprint submissions %s (%s): %w", fp.Hash.Hex(), fp.Algorithm, err)
 			}
 			if rowsAffected == 0 {
-				return fmt.Errorf("fingerprint %s (%s) not found on scene", fp.Hash.Hex(), fp.Algorithm)
+				return errutil.Publicf("fingerprint %s (%s) not found on scene", fp.Hash.Hex(), fp.Algorithm)
 			}
 		}
 

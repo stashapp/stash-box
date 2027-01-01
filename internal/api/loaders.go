@@ -2,11 +2,11 @@ package api
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/dataloader"
 	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 )
 
 func tagList(ctx context.Context, tagIDs []uuid.UUID) ([]models.Tag, error) {
@@ -48,7 +48,7 @@ func loadByIDs[T any](ids []uuid.UUID, loadAll func([]uuid.UUID) ([]*T, []error)
 		return nil, nil
 	}
 	if len(ids) > maxBulkFindIDs {
-		return nil, fmt.Errorf("too many ids: %d, maximum is %d", len(ids), maxBulkFindIDs)
+		return nil, errutil.Publicf("too many ids: %d, maximum is %d", len(ids), maxBulkFindIDs)
 	}
 
 	result, errors := loadAll(ids)

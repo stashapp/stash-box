@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/stashapp/stash-box/internal/service/errutil"
+
 	sq "github.com/Masterminds/squirrel"
 	"github.com/gofrs/uuid"
 
@@ -119,7 +121,7 @@ func (s *Scene) buildSceneQuery(ctx context.Context, psql sq.StatementBuilderTyp
 		for _, hash := range input.Fingerprints.Value {
 			h, err := models.UnmarshalFingerprintHash(hash)
 			if err != nil {
-				return query, fmt.Errorf("invalid fingerprint hash %q: %w", hash, err)
+				return query, errutil.Publicf("invalid fingerprint hash %q", hash)
 			}
 			if _, dup := seen[h.Int64()]; dup {
 				continue
@@ -158,7 +160,7 @@ func (s *Scene) buildSceneQuery(ctx context.Context, psql sq.StatementBuilderTyp
 				HAVING COUNT(DISTINCT FP.hash) = %d
 			) fingerprint_filter ON scenes.id = fingerprint_filter.scene_id`, placeholders, len(args)), args...)
 		default:
-			return query, fmt.Errorf("unsupported modifier %s for scene_fingerprints.hash", input.Fingerprints.Modifier)
+			return query, errutil.Publicf("unsupported modifier %s", input.Fingerprints.Modifier)
 		}
 	}
 
@@ -207,7 +209,7 @@ func (s *Scene) buildSceneQuery(ctx context.Context, psql sq.StatementBuilderTyp
 		case models.CriterionModifierExcludes:
 			query = query.Where(sq.Or{sq.Expr("scenes.studio_id IS NULL"), sq.NotEq{"scenes.studio_id": input.Studios.Value}})
 		default:
-			return query, fmt.Errorf("unsupported modifier %s for scenes.studio_id", input.Studios.Modifier)
+			return query, errutil.Publicf("unsupported modifier %s", input.Studios.Modifier)
 		}
 	}
 
@@ -227,7 +229,7 @@ func (s *Scene) buildSceneQuery(ctx context.Context, psql sq.StatementBuilderTyp
 		case models.CriterionModifierNotNull:
 			query = query.Where("scenes.date IS NOT NULL")
 		default:
-			return query, fmt.Errorf("unsupported modifier %s for scenes.date", input.Date.Modifier)
+			return query, errutil.Publicf("unsupported modifier %s", input.Date.Modifier)
 		}
 	}
 

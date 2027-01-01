@@ -2,10 +2,10 @@ package api
 
 import (
 	"context"
-	"errors"
 
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/models"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 )
 
 func (r *mutationResolver) SceneCreate(ctx context.Context, input models.SceneCreateInput) (*models.Scene, error) {
@@ -41,7 +41,7 @@ func (r *mutationResolver) SubmitFingerprint(ctx context.Context, input models.F
 func (r *mutationResolver) SubmitFingerprints(ctx context.Context, input []models.FingerprintBatchSubmission) ([]models.FingerprintSubmissionResult, error) {
 	// Validate max 1000 fingerprints
 	if len(input) > 1000 {
-		return nil, errors.New("maximum of 1000 fingerprints allowed per batch")
+		return nil, errutil.Public("maximum of 1000 fingerprints allowed per batch")
 	}
 
 	// Filter out MD5 fingerprints

@@ -233,6 +233,7 @@ func createTestRunner(t *testing.T, u *models.User, roles []models.RoleEnum) *te
 			HasRole:     api.HasRoleDirective,
 		},
 	}))
+	gqlHandler.SetErrorPresenter(api.PresentGraphQLError)
 	var handlerFunc http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
 		// re-create context for each request
 		ctx := context.TODO()

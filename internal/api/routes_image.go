@@ -71,7 +71,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 			if _, err := io.Copy(w, reader); err != nil {
 				logger.Debugf("failed to read cached image: %v", err)
 				w.Header().Set("Cache-Control", "no-store")
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				internalServerError(w, r, err)
 			}
 			return
 		}
@@ -86,7 +86,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.NotFound(w, r)
 		} else {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, err)
 		}
 		return
 	}
@@ -101,7 +101,8 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 	tracing.RecordError(readSpan, err)
 	readSpan.End()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		logger.InternalError(logger.WithContext(ctx), err, "Image read failed")
+		http.NotFound(w, r)
 		return
 	}
 	defer reader.Close()
@@ -120,7 +121,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 		tracing.RecordError(span, err)
 		span.End()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, err)
 			return
 		}
 
@@ -129,7 +130,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 		tracing.RecordError(writeSpan, werr)
 		writeSpan.End()
 		if werr != nil {
-			http.Error(w, werr.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, werr)
 		}
 		if cacheManager != nil {
 			_ = cacheManager.Write(databaseImage.ID, requestedSize, data)
@@ -146,7 +147,7 @@ func (rs imageRoutes) image(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := io.Copy(w, reader); err != nil {
 		tracing.RecordError(writeSpan, err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		internalServerError(w, r, err)
 	}
 }
 
@@ -161,12 +162,17 @@ func (rs imageRoutes) siteImage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	site, err := rs.fac.Site().GetByID(ctx, siteID)
 	if err != nil {
+		internalServerError(w, r, err)
+		return
+	}
+	if site == nil {
+		http.NotFound(w, r)
 		return
 	}
 
 	data, err := storage.GetSiteIcon(r.Context(), *site)
 	if err != nil {
-		logger.Error("Couldn't get favicon:", err)
+		logger.InternalError(logger.WithContext(ctx), err, "Favicon read failed")
 	}
 
 	if data == nil {

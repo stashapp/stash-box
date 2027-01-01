@@ -3,11 +3,11 @@ package edit
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
@@ -55,7 +55,7 @@ func (m *SceneEditProcessor) modifyEdit(input models.SceneEditInput, inputArgs u
 	dbScene, err := m.queries.FindScene(m.context, sceneID)
 
 	if err != nil {
-		return err
+		return entityLookupError(err, "scene", sceneID)
 	}
 
 	scene := converter.SceneToModel(dbScene)
@@ -255,7 +255,7 @@ func (m *SceneEditProcessor) mergeEdit(input models.SceneEditInput, inputArgs ut
 	dbScene, err := m.queries.FindScene(m.context, sceneID)
 
 	if err != nil {
-		return fmt.Errorf("%w: target scene, %s: %w", ErrEntityNotFound, sceneID.String(), err)
+		return entityLookupError(err, "scene", sceneID)
 	}
 
 	scene := converter.SceneToModel(dbScene)
@@ -263,7 +263,7 @@ func (m *SceneEditProcessor) mergeEdit(input models.SceneEditInput, inputArgs ut
 	for _, sourceID := range input.Edit.MergeSourceIds {
 		_, err := m.queries.FindScene(m.context, sourceID)
 		if err != nil {
-			return fmt.Errorf("%w: source scene, %s: %w", ErrEntityNotFound, sourceID.String(), err)
+			return entityLookupError(err, "source scene", sourceID)
 		}
 
 		if sceneID == sourceID {
@@ -311,7 +311,7 @@ func (m *SceneEditProcessor) destroyEdit(input models.SceneEditInput, inputArgs 
 	sceneID := *input.Edit.ID
 	dbScene, err := m.queries.FindScene(m.context, sceneID)
 	if err != nil {
-		return err
+		return entityLookupError(err, "scene", sceneID)
 	}
 
 	var entity editEntity = converter.SceneToModel(dbScene)
@@ -341,7 +341,7 @@ func (m *SceneEditProcessor) apply() error {
 		}
 		dbScene, err := m.queries.FindScene(m.context, res.ID)
 		if err != nil {
-			return fmt.Errorf("%w: scene, %s: %w", ErrEntityNotFound, res.ID.String(), err)
+			return entityLookupError(err, "scene", res.ID)
 		}
 
 		scene = converter.SceneToModelPtr(dbScene)
@@ -445,12 +445,12 @@ func (m *SceneEditProcessor) applyMerge(scene *models.Scene, data *models.SceneE
 func (m *SceneEditProcessor) mergeInto(sourceID uuid.UUID, targetID uuid.UUID) error {
 	scene, err := m.queries.FindScene(m.context, sourceID)
 	if err != nil {
-		return fmt.Errorf("%w: source scene, %s: %w", ErrEntityNotFound, sourceID.String(), err)
+		return entityLookupError(err, "source scene", sourceID)
 	}
 
 	target, err := m.queries.FindScene(m.context, targetID)
 	if err != nil {
-		return fmt.Errorf("%w: target scene, %s: %w", ErrEntityNotFound, targetID.String(), err)
+		return entityLookupError(err, "target scene", targetID)
 	}
 
 	return m.MergeInto(scene, target)
@@ -635,10 +635,10 @@ func (m *SceneEditProcessor) getOrCreateFingerprintID(hash models.FingerprintHas
 
 func (m *SceneEditProcessor) MergeInto(source queries.Scene, target queries.Scene) error {
 	if source.Deleted {
-		return fmt.Errorf("merge source scene is deleted: %s", source.ID.String())
+		return errutil.Publicf("merge source scene is deleted: %s", source.ID.String())
 	}
 	if target.Deleted {
-		return fmt.Errorf("merge target scene is deleted: %s", target.ID.String())
+		return errutil.Publicf("merge target scene is deleted: %s", target.ID.String())
 	}
 
 	if _, err := m.queries.SoftDeleteScene(m.context, source.ID); err != nil {

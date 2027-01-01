@@ -2,17 +2,18 @@ package user
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 )
 
-var ErrNoInviteTokens = errors.New("no invite tokens available")
-var ErrInvalidInviteKey = errors.New("invalid or expired invite key")
+var ErrNoInviteTokens = errutil.Public("no invite tokens available")
+var ErrInvalidInviteKey = errutil.Public("invalid invite key")
+var ErrExpiredInviteKey = errutil.Public("invite key expired")
+var ErrUsedInviteKey = errutil.Public("invite key already used")
 
 type Finder interface {
 	Find(id uuid.UUID) (*models.User, error)
@@ -28,7 +29,7 @@ func grantInviteTokens(ctx context.Context, tx *queries.Queries, userID uuid.UUI
 	u, err := tx.FindUser(ctx, userID)
 
 	if err != nil {
-		return 0, err
+		return 0, errutil.ReplaceNotFound(err, ErrUserNotExist)
 	}
 
 	// don't accept negative numbers
@@ -58,7 +59,7 @@ func repealInviteTokens(ctx context.Context, tx *queries.Queries, userID uuid.UU
 	u, err := tx.FindUser(ctx, userID)
 
 	if err != nil {
-		return 0, err
+		return 0, errutil.ReplaceNotFound(err, ErrUserNotExist)
 	}
 
 	// don't accept negative numbers
@@ -102,7 +103,7 @@ func generateInviteKeys(ctx context.Context, tx *queries.Queries, userID uuid.UU
 		if useToken {
 			u, err := tx.FindUser(ctx, userID)
 			if err != nil {
-				return nil, err
+				return nil, errutil.ReplaceNotFound(err, ErrUserNotExist)
 			}
 
 			if u.InviteTokens <= 0 {
@@ -132,7 +133,8 @@ func generateInviteKeys(ctx context.Context, tx *queries.Queries, userID uuid.UU
 				newKey.Uses = &uses
 			}
 			if input.TTL != nil {
-				expires := time.Now().Add(time.Duration(*input.TTL) * time.Second)
+				// pgx reads the timezone-less expire_time column as UTC.
+				expires := time.Now().UTC().Add(time.Duration(*input.TTL) * time.Second)
 				newKey.ExpireTime = &expires
 			}
 		}
@@ -154,11 +156,11 @@ func rescindInviteKey(ctx context.Context, tx *queries.Queries, key uuid.UUID, u
 	// ensure userID matches that of the invite key
 	k, err := tx.FindInviteKey(ctx, key)
 	if err != nil {
-		return err
+		return errutil.ReplaceNotFound(err, ErrInvalidInviteKey)
 	}
 
 	if k.GeneratedBy != userID {
-		return fmt.Errorf("invalid key")
+		return ErrInvalidInviteKey
 	}
 
 	// TODO - ensure key is not already activated
@@ -173,7 +175,7 @@ func rescindInviteKey(ctx context.Context, tx *queries.Queries, key uuid.UUID, u
 	if refundToken {
 		_, err := tx.FindUser(ctx, userID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, ErrUserNotExist)
 		}
 
 		_, err = grantInviteTokens(ctx, tx, userID, 1)

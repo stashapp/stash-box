@@ -3,9 +3,10 @@ package edit
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/stashapp/stash-box/internal/service/errutil"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/gofrs/uuid"
@@ -105,7 +106,7 @@ func (s *Edit) buildEditQuery(psql sq.StatementBuilderType, filter models.EditQu
 	// Filter by target ID
 	if filter.TargetID != nil {
 		if filter.TargetType == nil || *filter.TargetType == "" {
-			return query, errors.New("TargetType is required when TargetID filter is used")
+			return query, errutil.Public("TargetType is required when TargetID filter is used")
 		}
 
 		jsonID, _ := json.Marshal(*filter.TargetID)

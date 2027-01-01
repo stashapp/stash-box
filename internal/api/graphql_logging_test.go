@@ -12,6 +12,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/pkg/logger"
 )
 
@@ -46,4 +47,18 @@ func TestLogGraphQLCancellationOncePerRoot(t *testing.T) {
 	}
 	require.Equal(t, 2, strings.Count(output.String(), "graphql.error.kind="))
 	require.Equal(t, 2, strings.Count(output.String(), "unrelated error"))
+}
+
+func TestCensoredGraphQLErrorLogging(t *testing.T) {
+	output := captureGraphQLLogs(t)
+	logger.WithContext(t.Context()).Logger.SetLevel(logrus.InfoLevel)
+	ctx := t.Context()
+	got := presentGraphQLError(ctx, errors.New("database unavailable"))
+	require.Equal(t, "Internal server error", got.Message)
+	require.Contains(t, output.String(), "database unavailable")
+	require.Contains(t, output.String(), "level=error")
+	output.Reset()
+	got = presentGraphQLError(ctx, auth.ErrUnauthorized)
+	require.Equal(t, auth.ErrUnauthorized.Error(), got.Message)
+	require.Empty(t, output.String())
 }

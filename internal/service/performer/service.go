@@ -3,7 +3,6 @@ package performer
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -295,6 +294,10 @@ func (s *Performer) Update(ctx context.Context, input models.PerformerUpdateInpu
 			return err
 		}
 
+		if updatedPerformer == nil {
+			return errutil.Public("performer not found")
+		}
+
 		// Populate performer from the input
 		converter.UpdatePerformerFromUpdateInput(updatedPerformer, input)
 
@@ -344,11 +347,11 @@ func (s *Performer) Delete(ctx context.Context, id uuid.UUID) error {
 func (s *Performer) Favorite(ctx context.Context, userID uuid.UUID, performerID uuid.UUID, favorite bool) error {
 	performer, err := s.queries.FindPerformer(ctx, performerID)
 	if err != nil {
-		return fmt.Errorf("performer not found")
+		return errutil.Public("performer not found")
 	}
 
 	if performer.Deleted {
-		return fmt.Errorf("performer is deleted, unable to make favorite")
+		return errutil.Public("performer is deleted, unable to make favorite")
 	}
 
 	if favorite {

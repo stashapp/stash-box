@@ -148,7 +148,7 @@ func (s *Tag) Update(ctx context.Context, input models.TagUpdateInput) (*models.
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingTag, err := tx.FindTag(ctx, input.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, errutil.Public("tag not found"))
 		}
 
 		params := converter.UpdateTagFromUpdateInput(existingTag, input)
@@ -189,7 +189,7 @@ func (s *Tag) UpdateCategory(ctx context.Context, input models.TagCategoryUpdate
 	err := s.withTxn(ctx, func(tx *queries.Queries) error {
 		existingCategory, err := tx.FindTagCategory(ctx, input.ID)
 		if err != nil {
-			return err
+			return errutil.ReplaceNotFound(err, errutil.Public("tag category not found"))
 		}
 
 		updatedCategory := converter.UpdateTagCategoryFromUpdateInput(existingCategory, input)

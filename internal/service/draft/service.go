@@ -2,7 +2,6 @@ package draft
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/auth"
@@ -81,7 +80,7 @@ func (s *Draft) FindStudio(ctx context.Context, draftStudio *models.DraftEntity)
 	if draftStudio.ID != nil {
 		studio, err := s.queries.FindStudioWithRedirect(ctx, *draftStudio.ID)
 		if err != nil {
-			return nil, err
+			return nil, errutil.ReplaceNotFound(err, errutil.Public("studio not found"))
 		}
 
 		// Return the converted studio
@@ -196,14 +195,16 @@ func (s *Draft) SubmitPerformer(ctx context.Context, input models.PerformerDraft
 	return &status, err
 }
 
+var errDraftNotFound = errutil.Public("draft not found")
+
 func (s *Draft) Destroy(ctx context.Context, user *auth.AuthUser, id uuid.UUID) (bool, error) {
 	draft, err := s.queries.FindDraft(ctx, id)
 	if err != nil {
-		return false, err
+		return false, errutil.ReplaceNotFound(err, errDraftNotFound)
 	}
 
 	if user == nil || draft.UserID != user.ID {
-		return false, fmt.Errorf("unauthorized")
+		return false, errDraftNotFound
 	}
 
 	err = s.queries.DeleteDraft(ctx, id)

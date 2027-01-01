@@ -13,6 +13,7 @@ import (
 	"github.com/stashapp/stash-box/internal/config"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
@@ -186,6 +187,9 @@ func validatePassword(username string, emailAddr string, password string) error 
 	return nil
 }
 
+var errEmailInUse = errutil.Public("email already in use")
+var errActivationPending = errutil.Public("email already has a pending activation")
+
 func validateExistingEmail(ctx context.Context, tx *queries.Queries, emailAddr string) error {
 	// Check if a user with this email already exists
 	_, err := tx.FindUserByEmail(ctx, emailAddr)
@@ -198,8 +202,8 @@ func validateExistingEmail(ctx context.Context, tx *queries.Queries, emailAddr s
 
 		// Filter to only new user tokens (pending activations)
 		for _, token := range tokens {
-			if token.Type == models.UserTokenTypeNewUser {
-				return errors.New("email already has a pending activation")
+			if token.Type == models.UserTokenTypeNewUser && token.ExpiresAt.After(time.Now()) {
+				return errActivationPending
 			}
 		}
 
@@ -210,32 +214,50 @@ func validateExistingEmail(ctx context.Context, tx *queries.Queries, emailAddr s
 		return err
 	}
 
-	return errors.New("email already in use")
+	return errEmailInUse
+}
+
+// Activation consumes its own reservation, so only signup counts pending tokens.
+func validateInviteStatus(key queries.InviteKey) error {
+	if key.ExpireTime != nil && !key.ExpireTime.After(time.Now()) {
+		return ErrExpiredInviteKey
+	}
+	if key.Uses != nil && *key.Uses <= 0 {
+		return ErrUsedInviteKey
+	}
+	return nil
 }
 
 func validateInviteKey(ctx context.Context, tx *queries.Queries, inviteKey *uuid.UUID) error {
-	if config.GetRequireInvite() {
-		if inviteKey == nil {
-			return errors.New("invite key required")
-		}
-
-		key, err := tx.FindInviteKey(ctx, *inviteKey)
-		if err != nil {
-			return err
-		}
-
-		// ensure invite key is not expired
-		if key.ExpireTime != nil && key.ExpireTime.Before(time.Now()) {
-			return errors.New("invite key expired")
-		}
-
-		// ensure key isn't already used
-		t, _ := tx.FindUserTokensByInviteKey(ctx, *inviteKey)
-
-		if key.Uses != nil && len(t) >= int(*key.Uses) {
-			return errors.New("key already used")
+	if !config.GetRequireInvite() {
+		return nil
+	}
+	if inviteKey == nil {
+		return errutil.Public("invite key required")
+	}
+	key, err := tx.FindInviteKey(ctx, *inviteKey)
+	if err != nil {
+		return errutil.ReplaceNotFound(err, ErrInvalidInviteKey)
+	}
+	if err := validateInviteStatus(key); err != nil {
+		return err
+	}
+	if key.Uses == nil {
+		return nil
+	}
+	tokens, err := tx.FindUserTokensByInviteKey(ctx, *inviteKey)
+	if err != nil {
+		return err
+	}
+	remaining := int(*key.Uses)
+	now := time.Now()
+	for _, token := range tokens {
+		if token.ExpiresAt.After(now) {
+			remaining--
+			if remaining == 0 {
+				return ErrUsedInviteKey
+			}
 		}
 	}
-
 	return nil
 }

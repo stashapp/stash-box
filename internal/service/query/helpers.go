@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 
+	"github.com/stashapp/stash-box/internal/service/errutil"
+
 	sq "github.com/Masterminds/squirrel"
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -55,7 +57,7 @@ func SearchPagination(limit, page, perPage *int) (PageParams, error) {
 	size := defaultSearchLimit
 	if perPage != nil && *perPage > 0 {
 		if *perPage > MaxPerPage {
-			return PageParams{}, fmt.Errorf("per_page must be at most %d", MaxPerPage)
+			return PageParams{}, errutil.Publicf("per_page must be at most %d", MaxPerPage)
 		}
 		size = *perPage
 	} else if limit != nil && *limit > 0 {
@@ -79,7 +81,7 @@ func SearchLimit(limit *int) (int, error) {
 		return defaultSearchLimit, nil
 	}
 	if *limit > MaxPerPage {
-		return 0, fmt.Errorf("limit must be at most %d", MaxPerPage)
+		return 0, errutil.Publicf("limit must be at most %d", MaxPerPage)
 	}
 	return *limit, nil
 }

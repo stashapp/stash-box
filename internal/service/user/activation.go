@@ -2,16 +2,19 @@ package user
 
 import (
 	"context"
-	"errors"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stashapp/stash-box/internal/converter"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stashapp/stash-box/internal/queries"
+	"github.com/stashapp/stash-box/internal/service/errutil"
 	"github.com/stashapp/stash-box/pkg/utils"
 )
 
-var ErrInvalidActivationKey = errors.New("invalid activation key")
+var ErrInvalidResetKey = errutil.Public("invalid or expired password reset key")
+var ErrInvalidEmailToken = errutil.Public("invalid or expired email change token")
+var ErrInvalidActivationKey = errutil.Public("invalid activation key")
 
 func generateActivationKey(ctx context.Context, tx *queries.Queries, emailAddr string, inviteKey *uuid.UUID) (queries.UserToken, error) {
 	data := models.NewUserTokenData{
@@ -47,11 +50,11 @@ func generateResetPasswordActivationKey(ctx context.Context, tx *queries.Queries
 func activateResetPassword(ctx context.Context, tx *queries.Queries, id uuid.UUID, newPassword string) error {
 	token, err := tx.FindUserToken(ctx, id)
 	if err != nil {
-		return err
+		return errutil.ReplaceNotFound(err, ErrInvalidResetKey)
 	}
 
-	if token.Type != models.UserTokenTypeResetPassword {
-		return ErrInvalidActivationKey
+	if token.Type != models.UserTokenTypeResetPassword || !token.ExpiresAt.After(time.Now()) {
+		return ErrInvalidResetKey
 	}
 
 	var data models.UserTokenData
@@ -62,7 +65,7 @@ func activateResetPassword(ctx context.Context, tx *queries.Queries, id uuid.UUI
 
 	user, err := tx.FindUser(ctx, data.UserID)
 	if err != nil {
-		return err
+		return errutil.ReplaceNotFound(err, ErrInvalidResetKey)
 	}
 
 	err = validatePassword(user.Name, user.Email, newPassword)

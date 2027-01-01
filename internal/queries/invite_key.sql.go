@@ -55,7 +55,7 @@ func (q *Queries) DeleteInviteKey(ctx context.Context, id uuid.UUID) error {
 }
 
 const destroyExpiredInvites = `-- name: DestroyExpiredInvites :exec
-DELETE FROM invite_keys WHERE expire_time IS NOT NULL AND expire_time < NOW()
+DELETE FROM invite_keys WHERE expire_time IS NOT NULL AND expire_time <= (NOW() AT TIME ZONE 'UTC')
 `
 
 func (q *Queries) DestroyExpiredInvites(ctx context.Context) error {
@@ -72,7 +72,7 @@ LEFT JOIN (
   GROUP BY data->>'invite_key'
 ) AS used ON used.invite_key = i.id
 WHERE i.generated_by = $1
-AND (i.expire_time IS NULL OR i.expire_time > NOW())
+AND (i.expire_time IS NULL OR i.expire_time > (NOW() AT TIME ZONE 'UTC'))
 AND (used.invite_key IS NULL OR i.uses IS NULL OR used.count < i.uses)
 `
 
