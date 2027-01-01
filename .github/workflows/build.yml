@@ -162,5 +162,6 @@ jobs:
     - name: Release Docker
       if: ${{ github.event_name == 'release' && github.ref != 'refs/tags/latest-develop' }}
       run: |
-        docker build -t stashapp/stash-box:latest -f ./docker/ci/x86_64/Dockerfile ./dist
+        docker build -t "stashapp/stash-box:$GITHUB_REF_NAME" -t stashapp/stash-box:latest -f ./docker/ci/x86_64/Dockerfile ./dist
+        docker push "stashapp/stash-box:$GITHUB_REF_NAME"
         docker push stashapp/stash-box:latest
