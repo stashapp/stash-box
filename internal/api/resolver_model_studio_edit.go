@@ -32,3 +32,7 @@ func (r *studioEditResolver) Images(ctx context.Context, obj *models.StudioEdit)
 func (r *studioEditResolver) Urls(ctx context.Context, obj *models.StudioEdit) ([]models.URL, error) {
 	return r.services.Edit().GetMergedURLs(ctx, obj.EditID)
 }
+
+func (r *studioEditResolver) Aliases(ctx context.Context, obj *models.StudioEdit) ([]string, error) {
+	return r.services.Edit().GetMergedStudioAliases(ctx, obj.EditID)
+}

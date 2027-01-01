@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/stashapp/stash-box/internal/auth"
 	"github.com/stashapp/stash-box/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type editTestRunner struct {
@@ -702,4 +704,46 @@ func (s *editTestRunner) testQueryEditsCountWithVoteFilter() {
 func TestQueryEditsCountWithVoteFilter(t *testing.T) {
 	pt := createEditTestRunner(t)
 	pt.testQueryEditsCountWithVoteFilter()
+}
+
+func TestPendingEditAliases(t *testing.T) {
+	s := asAdmin(t)
+	studio, err := s.createTestStudio(&models.StudioCreateInput{
+		Name: s.generateStudioName(), Aliases: []string{"studio kept", "studio removed"},
+	})
+	require.NoError(t, err)
+	studioID := studio.UUID()
+	studioDetails := models.StudioEditDetailsInput{Aliases: []string{"studio kept", "studio added"}}
+	studioEdit, err := s.createTestStudioEdit(models.OperationEnumModify, &studioDetails, &models.EditInput{
+		ID: &studioID, Operation: models.OperationEnumModify,
+	})
+	require.NoError(t, err)
+
+	tag, err := s.createTestTag(&models.TagCreateInput{
+		Name: s.generateTagName(), Aliases: []string{"tag kept", "tag removed"},
+	})
+	require.NoError(t, err)
+	tagID := tag.UUID()
+	tagDetails := models.TagEditDetailsInput{Aliases: []string{"tag kept", "tag added"}}
+	tagEdit, err := s.createTestTagEdit(models.OperationEnumModify, &tagDetails, &models.EditInput{
+		ID: &tagID, Operation: models.OperationEnumModify,
+	})
+	require.NoError(t, err)
+
+	type editResult struct {
+		Details struct {
+			Aliases []string `json:"aliases"`
+		} `json:"details"`
+	}
+	var resp struct {
+		Studio editResult `json:"studio"`
+		Tag    editResult `json:"tag"`
+	}
+	err = s.client.Post(fmt.Sprintf(`{
+		studio: findEdit(id: "%s") { details { ... on StudioEdit { aliases } } }
+		tag: findEdit(id: "%s") { details { ... on TagEdit { aliases } } }
+	}`, studioEdit.ID, tagEdit.ID), &resp)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, studioDetails.Aliases, resp.Studio.Details.Aliases)
+	assert.ElementsMatch(t, tagDetails.Aliases, resp.Tag.Details.Aliases)
 }
